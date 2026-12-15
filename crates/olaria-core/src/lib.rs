@@ -7,4 +7,6 @@ pub mod document;
 pub mod dotnet;
 mod fsutil;
 pub mod project;
+pub mod recent;
+pub mod settings;
 pub mod solution;
