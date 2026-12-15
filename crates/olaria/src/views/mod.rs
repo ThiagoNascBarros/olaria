@@ -2,6 +2,7 @@
 
 pub mod editor;
 pub mod go_to_file;
+pub mod menu_bar;
 pub mod new_project;
 pub mod start;
 
@@ -12,14 +13,16 @@ use gpui_kit::{
     fill, point, px, size,
 };
 
+use crate::theme::ui;
+
 /// O pote da Olaria, desenhado com as cores do tema.
 pub fn logo(side: f32, cx: &App) -> impl IntoElement {
     let (clay, stripe) = (cx.theme().primary, cx.theme().primary_foreground);
-    let unit = side / 20.;
-    div().flex_none().size(px(side)).child(
+    div().flex_none().size(ui(side)).child(
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
+                let unit = f32::from(bounds.size.width) / 20.;
                 let at = |x: f32, y: f32| bounds.origin + point(px(x * unit), px(y * unit));
                 let mut pot = gpui_kit::PathBuilder::fill();
                 pot.move_to(at(6., 2.));

@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     div,
     prelude::FluentBuilder as _,
-    px, relative,
+    relative,
 };
 use olaria_core::{
     dotnet::SdkVersion,
@@ -26,7 +26,7 @@ use olaria_core::{
 use super::display_path;
 use crate::{
     assets::AppIcon,
-    theme::{accents, editor_background},
+    theme::{accents, editor_background, ui},
 };
 
 const DEFAULT_NAME: &str = "ConsoleApp1";
@@ -199,7 +199,7 @@ impl NewProjectView {
             .border_2()
             .border_color(cx.theme().primary)
             .rounded(cx.theme().radius_lg)
-            .child(Icon::new(AppIcon::Console).size(px(30.)).text_color(cx.theme().primary))
+            .child(Icon::new(AppIcon::Console).size(ui(30.)).text_color(cx.theme().primary))
             .child(
                 v_flex()
                     .flex_1()
@@ -217,7 +217,7 @@ impl NewProjectView {
                             .flex_none()
                             .self_start()
                             .px_2()
-                            .rounded(px(4.))
+                            .rounded(ui(4.))
                             .bg(cx.theme().muted)
                             .text_xs()
                             .font_weight(FontWeight::BOLD)
@@ -226,7 +226,7 @@ impl NewProjectView {
                             .child("C#"),
                     ),
             )
-            .child(Icon::new(AppIcon::Checkmark).size(px(20.)).text_color(cx.theme().primary))
+            .child(Icon::new(AppIcon::Checkmark).size(ui(20.)).text_color(cx.theme().primary))
     }
 
     fn render_preview(&self, cx: &App) -> impl IntoElement + use<> {
@@ -258,9 +258,9 @@ impl NewProjectView {
             .child(div().pb_1().truncate().text_color(cx.theme().muted_foreground).child(typed))
             .children(lines.into_iter().map(|(depth, (icon, color, name))| {
                 h_flex()
-                    .h(px(28.))
+                    .h(ui(28.))
                     .gap_2()
-                    .pl(px(depth as f32 * 20.))
+                    .pl(ui(depth as f32 * 20.))
                     .child(Icon::new(icon).text_color(color))
                     .child(div().min_w_0().truncate().child(name))
             }))
@@ -347,7 +347,7 @@ fn error_line(message: SharedString, cx: &App) -> impl IntoElement + use<> {
         .items_start()
         .gap_2()
         .text_color(cx.theme().danger)
-        .child(Icon::new(AppIcon::Error).mt(px(2.)))
+        .child(Icon::new(AppIcon::Error).mt(ui(2.)))
         .child(div().flex_1().min_w_0().child(message))
 }
 
@@ -383,7 +383,7 @@ impl Render for NewProjectView {
         v_flex().size_full().overflow_y_scrollbar().child(
             v_flex()
                 .w_full()
-                .max_w(px(1120.))
+                .max_w(ui(1120.))
                 .mx_auto()
                 .px_6()
                 .py_8()
@@ -404,7 +404,7 @@ impl Render for NewProjectView {
                         )
                         .child(
                             div()
-                                .text_size(px(26.))
+                                .text_size(ui(26.))
                                 .line_height(relative(1.2))
                                 .font_semibold()
                                 .child("Criar um projeto"),
@@ -417,7 +417,7 @@ impl Render for NewProjectView {
                         .gap_12()
                         .child(
                             v_flex()
-                                .w(px(400.))
+                                .w(ui(400.))
                                 .gap_3()
                                 .child(heading("Modelo"))
                                 .child(self.render_template(cx))
@@ -427,7 +427,7 @@ impl Render for NewProjectView {
                         .child(
                             v_flex()
                                 .flex_1()
-                                .min_w(px(400.))
+                                .min_w(ui(400.))
                                 .gap_5()
                                 .child(heading("Configuração"))
                                 .child(field(

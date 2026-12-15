@@ -21,7 +21,7 @@ use gpui_kit::{
 use crate::{
     assets::AppIcon,
     debugger::{Debugger, VariableRow},
-    theme::{accents, editor_background},
+    theme::{accents, editor_background, ui},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,19 +101,19 @@ impl DebugPanel {
                     this.debugger.update(cx, |debugger, cx| debugger.toggle_variable(&toggle, cx));
                 }));
             h_flex()
-                .h(px(24.))
+                .h(ui(24.))
                 .px_2()
                 .gap_2()
                 .border_b_1()
                 .border_color(cx.theme().border.opacity(0.4))
                 .child(
                     h_flex()
-                        .w(px(260.))
+                        .w(ui(260.))
                         .flex_none()
-                        .pl(px(16. * depth as f32))
+                        .pl(ui(16. * depth as f32))
                         .child(
                             div()
-                                .w(px(22.))
+                                .w(ui(22.))
                                 .flex_none()
                                 .when(variable.reference != 0, |slot| slot.child(chevron)),
                         )
@@ -131,7 +131,7 @@ impl DebugPanel {
                 )
                 .child(
                     div()
-                        .w(px(220.))
+                        .w(ui(220.))
                         .flex_none()
                         .truncate()
                         .text_color(cx.theme().muted_foreground)
@@ -143,7 +143,7 @@ impl DebugPanel {
                         Button::new(("remove", index))
                             .ghost()
                             .xsmall()
-                            .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
+                            .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                             .accessibility_label(format!("Remover {expression}"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.debugger.update(cx, |debugger, cx| {
@@ -168,7 +168,7 @@ impl DebugPanel {
             Button::new(("frame", index))
                 .ghost()
                 .w_full()
-                .h(px(24.))
+                .h(ui(24.))
                 .px_2()
                 .rounded(px(0.))
                 .accessibility_label(format!("Pilha: {}", frame.name))
@@ -179,7 +179,7 @@ impl DebugPanel {
                     h_flex()
                         .w_full()
                         .gap_2()
-                        .child(div().w(px(16.)).flex_none().when(index == current, |slot| {
+                        .child(div().w(ui(16.)).flex_none().when(index == current, |slot| {
                             slot.child(
                                 Icon::new(AppIcon::CurrentLine)
                                     .small()
@@ -215,7 +215,7 @@ impl DebugPanel {
             let label = format!("{name}, linha {}", point.line + 1);
             let open = OpenBreakpoint(point.path.clone(), point.line);
             h_flex()
-                .h(px(26.))
+                .h(ui(26.))
                 .px_2()
                 .gap_2()
                 .child(Icon::new(AppIcon::Breakpoint).small().text_color(accents(cx).breakpoint))
@@ -236,7 +236,7 @@ impl DebugPanel {
                     Button::new(("delete", index))
                         .ghost()
                         .xsmall()
-                        .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
+                        .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                         .accessibility_label(format!("Remover o ponto de {label}"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.debugger.update(cx, |debugger, cx| {

@@ -1,10 +1,11 @@
 //! Temas claro e escuro da Olaria.
 
 use gpui_kit::{
-    App, Hsla, Result, Window,
+    App, Global, Hsla, Pixels, Rems, Result, Window,
     component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry},
+    px, rems,
 };
-use olaria_core::settings::ThemeChoice;
+use olaria_core::settings::{Settings, ThemeChoice};
 
 const THEMES: &str = include_str!("../assets/themes/olaria.json");
 
@@ -23,12 +24,51 @@ pub fn install(cx: &mut App) -> Result<()> {
     Ok(())
 }
 
-pub fn apply(choice: ThemeChoice, window: &mut Window, cx: &mut App) {
-    match choice {
+pub fn apply(settings: &Settings, window: &mut Window, cx: &mut App) {
+    match settings.theme {
         ThemeChoice::System => Theme::sync_system_appearance(Some(window), cx),
         ThemeChoice::Light => Theme::change(ThemeMode::Light, Some(window), cx),
         ThemeChoice::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
     }
+    let (smallest, largest) = EDITOR_ZOOM_RANGE;
+    cx.set_global(EditorZoom(f32::from(settings.editor_zoom.clamp(smallest, largest)) / 100.));
+    // O arquivo de preferências pode ter sido editado à mão.
+    let scale = f32::from(settings.app_scale.clamp(APP_SCALES[0], APP_SCALES[5])) / 100.;
+    Theme::update(cx, |theme| {
+        // O kit mede a interface inteira em relação a `font_size`.
+        theme.font_size = px(BASE_SIZE * scale);
+        theme.mono_font_size = px(CODE_SIZE * scale);
+    });
+    cx.refresh_windows();
+}
+
+/// Tamanhos da interface, em porcentagem.
+pub const APP_SCALES: [u16; 6] = [80, 90, 100, 110, 130, 150];
+/// Tamanhos do código oferecidos no menu, em porcentagem.
+pub const EDITOR_ZOOMS: [u16; 6] = [50, 75, 100, 125, 150, 200];
+/// Menor e maior tamanho do código com a roda do mouse.
+pub const EDITOR_ZOOM_RANGE: (u16, u16) = (50, 300);
+
+const BASE_SIZE: f32 = 16.;
+const CODE_SIZE: f32 = 13.;
+
+struct EditorZoom(f32);
+
+impl Global for EditorZoom {}
+
+/// Tamanho da fonte do código, já com a escala e o zoom.
+pub fn code_size(cx: &App) -> Pixels {
+    cx.theme().mono_font_size * cx.try_global::<EditorZoom>().map_or(1., |zoom| zoom.0)
+}
+
+/// Uma medida da interface, em pixels na escala de 100%. Cresce com ela.
+pub fn ui(size: f32) -> Rems {
+    rems(size / BASE_SIZE)
+}
+
+/// Como [`ui`], para o que só aceita pixels.
+pub fn ui_px(size: f32, cx: &App) -> Pixels {
+    cx.theme().font_size * (size / BASE_SIZE)
 }
 
 /// Cores com significado fixo na interface. Veja `specs/02-identidade-visual.md`.

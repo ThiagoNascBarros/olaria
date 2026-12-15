@@ -17,7 +17,10 @@ use gpui_kit::{
 };
 use olaria_core::problem::{Problem, Severity};
 
-use crate::{assets::AppIcon, theme::editor_background};
+use crate::{
+    assets::AppIcon,
+    theme::{editor_background, ui},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenProblem(pub PathBuf, pub (u32, u32));
@@ -112,7 +115,7 @@ impl ProblemsPanel {
         Button::new(("problem", index))
             .ghost()
             .w_full()
-            .h(px(26.))
+            .h(ui(26.))
             .px_3()
             .rounded(px(0.))
             .accessibility_label(format!("{} {message}, {name} linha {line}", problem.code))
@@ -122,17 +125,17 @@ impl ProblemsPanel {
                     .w_full()
                     .gap_3()
                     .child(Icon::new(icon).small().text_color(color))
-                    .child(div().flex_none().w(px(72.)).child(problem.code.clone()))
+                    .child(div().flex_none().w(ui(72.)).child(problem.code.clone()))
                     .child(div().flex_1().min_w_0().truncate().child(message))
                     .child(
                         div()
                             .flex_none()
-                            .max_w(px(320.))
+                            .max_w(ui(320.))
                             .truncate()
                             .text_color(cx.theme().muted_foreground)
                             .child(name),
                     )
-                    .child(div().flex_none().w(px(44.)).text_right().child(line.to_string())),
+                    .child(div().flex_none().w(ui(44.)).text_right().child(line.to_string())),
             )
     }
 }

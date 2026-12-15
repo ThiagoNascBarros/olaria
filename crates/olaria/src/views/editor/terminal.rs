@@ -37,11 +37,13 @@ use gpui_kit::{
     px,
 };
 
-use crate::{assets::AppIcon, theme::editor_background};
+use crate::{
+    assets::AppIcon,
+    theme::{editor_background, ui},
+};
 
-const FONT_SIZE: f32 = 13.;
-const LINE_HEIGHT: f32 = 19.;
-const PADDING: f32 = 8.;
+/// Altura da linha em relação à fonte.
+const LINE_HEIGHT: f32 = 19. / 13.;
 
 /// O que rodar no terminal.
 #[derive(Debug, Clone, Default)]
@@ -100,6 +102,7 @@ pub struct TerminalPanel {
     exit: Option<SharedString>,
     size: GridSize,
     cell_width: Pixels,
+    line_height: Pixels,
     bounds: Bounds<Pixels>,
     focus_handle: FocusHandle,
     _task: Task<()>,
@@ -146,6 +149,7 @@ impl TerminalPanel {
             exit,
             size,
             cell_width: px(8.),
+            line_height: px(19.),
             bounds: Bounds::default(),
             focus_handle: cx.focus_handle(),
             _task: task,
@@ -196,7 +200,7 @@ impl TerminalPanel {
         match event {
             Event::PtyWrite(text) => self.write(text.into_bytes()),
             Event::TextAreaSizeRequest(format) => {
-                let text = format(window_size(self.size, self.cell_width));
+                let text = format(window_size(self.size, self.cell_width, self.line_height));
                 self.write(text.into_bytes());
             }
             Event::ClipboardStore(_, text) => {
@@ -263,7 +267,7 @@ impl TerminalPanel {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(LINE_HEIGHT)).y / px(LINE_HEIGHT);
+        let delta = event.delta.pixel_delta(self.line_height).y / self.line_height;
         let lines = if delta > 0. { delta.ceil() } else { delta.floor() } as i32;
         let mode = *self.terminal.lock().mode();
         if mode.contains(TermMode::ALT_SCREEN) {
@@ -282,7 +286,7 @@ impl TerminalPanel {
     /// Célula sob o ponteiro e o lado dela.
     fn point_at(&self, position: gpui_kit::Point<Pixels>) -> (Point, Side) {
         let x = ((position.x - self.bounds.origin.x) / self.cell_width).max(0.);
-        let y = ((position.y - self.bounds.origin.y) / px(LINE_HEIGHT)).max(0.);
+        let y = ((position.y - self.bounds.origin.y) / self.line_height).max(0.);
         let column = (x as usize).min(self.size.columns.saturating_sub(1));
         let line = (y as usize).min(self.size.lines.saturating_sub(1));
         let offset = self.terminal.lock().grid().display_offset();
@@ -329,19 +333,24 @@ impl TerminalPanel {
         }
     }
 
-    fn fit(&mut self, bounds: Bounds<Pixels>, cell_width: Pixels, cx: &mut Context<Self>) {
+    fn fit(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        (cell_width, line_height): (Pixels, Pixels),
+        cx: &mut Context<Self>,
+    ) {
         self.bounds = bounds;
         let size = GridSize {
             columns: ((bounds.size.width / cell_width) as usize).max(2),
-            lines: ((bounds.size.height / px(LINE_HEIGHT)) as usize).max(1),
+            lines: ((bounds.size.height / line_height) as usize).max(1),
         };
-        if size == self.size && cell_width == self.cell_width {
+        if (size, cell_width, line_height) == (self.size, self.cell_width, self.line_height) {
             return;
         }
-        (self.size, self.cell_width) = (size, cell_width);
+        (self.size, self.cell_width, self.line_height) = (size, cell_width, line_height);
         self.terminal.lock().resize(size);
         if let Some(sender) = &self.sender {
-            sender.send(Msg::Resize(window_size(size, cell_width))).ok();
+            sender.send(Msg::Resize(window_size(size, cell_width, line_height))).ok();
         }
         cx.notify();
     }
@@ -429,7 +438,7 @@ fn start(
         drain_on_exit: true,
         env: environment,
     };
-    let pty = tty::new(&options, window_size(size, px(8.)), 0)?;
+    let pty = tty::new(&options, window_size(size, px(8.), px(19.)), 0)?;
     let device = rustix::pty::ptsname(pty.file(), Vec::new())?;
     let device = PathBuf::from(OsString::from_vec(device.into_bytes()));
     let event_loop = EventLoop::new(terminal, proxy, pty, true, false)?;
@@ -438,12 +447,12 @@ fn start(
     Ok((sender, device))
 }
 
-fn window_size(size: GridSize, cell_width: Pixels) -> WindowSize {
+fn window_size(size: GridSize, cell_width: Pixels, line_height: Pixels) -> WindowSize {
     WindowSize {
         num_lines: size.lines as u16,
         num_cols: size.columns as u16,
         cell_width: f32::from(cell_width) as u16,
-        cell_height: LINE_HEIGHT as u16,
+        cell_height: f32::from(line_height) as u16,
     }
 }
 
@@ -576,7 +585,7 @@ impl Panel for TerminalPanel {
         h_flex()
             .gap_1p5()
             .when(self.is_running() && self.command.program.is_some(), |tab| {
-                tab.child(Icon::new(AppIcon::Play).size(px(12.)).text_color(cx.theme().success))
+                tab.child(Icon::new(AppIcon::Play).size(ui(12.)).text_color(cx.theme().success))
             })
             .child(title.clone())
             .child(
@@ -584,7 +593,7 @@ impl Panel for TerminalPanel {
                     Button::new("close")
                         .ghost()
                         .xsmall()
-                        .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
+                        .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                         .tooltip("Encerrar e fechar")
                         .accessibility_label(format!("Fechar terminal {title}"))
                         .on_click(cx.listener(|_, _, _, cx| {
@@ -613,21 +622,23 @@ impl Focusable for TerminalPanel {
 impl Render for TerminalPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let family = cx.theme().mono_font_family.clone();
+        let font_size = cx.theme().mono_font_size;
+        let line_height = font_size * LINE_HEIGHT;
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&font(family.clone()));
-        let cell_width = text_system.ch_advance(font_id, px(FONT_SIZE)).unwrap_or(px(8.));
+        let cell_width = text_system.ch_advance(font_id, font_size).unwrap_or(px(8.));
         let focused = self.focus_handle.is_focused(window);
         let this = cx.entity();
         let rows = self.lines(focused, cx).into_iter().map(|(text, styles)| {
             div()
-                .h(px(LINE_HEIGHT))
+                .h(line_height)
                 .whitespace_nowrap()
                 .child(StyledText::new(text).with_highlights(styles))
         });
         v_flex()
             .id("terminal")
             .size_full()
-            .p(px(PADDING))
+            .p(ui(8.))
             .bg(editor_background(cx))
             .key_context("Terminal")
             .track_focus(&self.focus_handle)
@@ -639,8 +650,8 @@ impl Render for TerminalPanel {
                     .relative()
                     .overflow_hidden()
                     .font_family(family)
-                    .text_size(px(FONT_SIZE))
-                    .line_height(px(LINE_HEIGHT))
+                    .text_size(font_size)
+                    .line_height(line_height)
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
                     .on_mouse_move(cx.listener(Self::on_mouse_move))
                     .on_scroll(cx.listener(Self::on_scroll))
@@ -648,7 +659,9 @@ impl Render for TerminalPanel {
                         canvas(
                             move |bounds, window, _| {
                                 window.on_next_frame(move |_, cx| {
-                                    this.update(cx, |this, cx| this.fit(bounds, cell_width, cx));
+                                    this.update(cx, |this, cx| {
+                                        this.fit(bounds, (cell_width, line_height), cx)
+                                    });
                                 });
                             },
                             |_, _, _, _| {},

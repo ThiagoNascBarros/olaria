@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     div,
     prelude::FluentBuilder as _,
-    px, relative,
+    relative,
 };
 use jiff::{Zoned, tz::TimeZone};
 use olaria_core::recent::{self, RecentEntry, RecentGroup};
@@ -24,7 +24,7 @@ use olaria_core::recent::{self, RecentEntry, RecentGroup};
 use super::{display_path, logo};
 use crate::{
     assets::AppIcon,
-    theme::{accents, editor_background},
+    theme::{accents, editor_background, ui},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,7 +119,7 @@ impl StartView {
                     .ghost()
                     .flex_1()
                     .min_w_0()
-                    .h(px(52.))
+                    .h(ui(52.))
                     .px_3()
                     .accessibility_label(format!("Abrir {name} em {folder}"))
                     .on_click(emit(cx, StartEvent::Open(path.clone())))
@@ -127,7 +127,7 @@ impl StartView {
                         h_flex()
                             .size_full()
                             .gap_3()
-                            .child(Icon::new(icon).size(px(22.)).text_color(color))
+                            .child(Icon::new(icon).size(ui(22.)).text_color(color))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -190,7 +190,7 @@ impl StartView {
     ) -> impl IntoElement + use<> {
         Button::new(id)
             .w_full()
-            .h(px(68.))
+            .h(ui(68.))
             .px_4()
             .bg(cx.theme().popover)
             .border_1()
@@ -202,7 +202,7 @@ impl StartView {
                 h_flex()
                     .size_full()
                     .gap_4()
-                    .child(Icon::new(icon).size(px(26.)).text_color(cx.theme().primary))
+                    .child(Icon::new(icon).size(ui(26.)).text_color(cx.theme().primary))
                     .child(
                         v_flex()
                             .items_start()
@@ -250,7 +250,7 @@ impl Render for StartView {
         v_flex().size_full().overflow_y_scrollbar().child(
             v_flex()
                 .w_full()
-                .max_w(px(1120.))
+                .max_w(ui(1120.))
                 .mx_auto()
                 .px_6()
                 .py_10()
@@ -260,7 +260,7 @@ impl Render for StartView {
                         v_flex()
                             .child(
                                 div()
-                                    .text_size(px(34.))
+                                    .text_size(ui(34.))
                                     .line_height(relative(1.2))
                                     .font_semibold()
                                     .child("Olaria"),
@@ -280,7 +280,7 @@ impl Render for StartView {
                         .child(
                             v_flex()
                                 .flex_1()
-                                .min_w(px(400.))
+                                .min_w(ui(400.))
                                 .gap_2()
                                 .child(div().px_3().child(heading("Abrir recente")))
                                 .child(
@@ -297,7 +297,7 @@ impl Render for StartView {
                         )
                         .child(
                             v_flex()
-                                .w(px(400.))
+                                .w(ui(400.))
                                 .gap_3()
                                 .child(heading("Começar"))
                                 .child(self.render_action(

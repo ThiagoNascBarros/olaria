@@ -3,9 +3,9 @@
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    App, AppContext as _, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window,
+    ScrollEvent, SharedString, Styled as _, Subscription, Window, canvas,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -15,11 +15,13 @@ use gpui_kit::{
             Editor, EditorState, GutterColumn, InputEvent, InputHitArea, LineDecorationCollection,
             RopeExt as _, TabSize,
         },
+        v_flex,
     },
     div,
     prelude::FluentBuilder as _,
     px,
 };
+use jiff::Zoned;
 use lsp_types::{Position, Range as LspRange, TextEdit};
 use olaria_core::{
     document::Document,
@@ -32,6 +34,7 @@ use super::response::SendMarks;
 use crate::{
     assets::AppIcon,
     language::{FileEdits, OpenTexts},
+    theme::{code_size, ui},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +49,24 @@ pub enum DocumentEvent {
     ApplyEdits(FileEdits, OpenTexts),
     /// Clique na margem, ao lado desta linha, a partir de 0.
     GutterClicked(usize),
+    /// Como resolver o que impediu o salvamento automático.
+    Resolve(ConflictChoice),
+    /// Aumentar ou diminuir o código com a roda do mouse.
+    Zoom(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictChoice {
+    Compare,
+    UseDisk,
+    KeepMine,
+}
+
+/// Por que o salvamento automático parou nesta aba.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveProblem {
+    ChangedOnDisk,
+    Failed(SharedString),
 }
 
 pub struct DocumentPanel {
@@ -54,6 +75,8 @@ pub struct DocumentPanel {
     /// Texto que está no disco, para saber se há alteração a salvar.
     saved: SharedString,
     dirty: bool,
+    problem: Option<SaveProblem>,
+    saved_at: Option<Zoned>,
     /// Botões de enviar na margem de um arquivo `.http`.
     send_marks: Option<LineDecorationCollection>,
     _subscriptions: [Subscription; 2],
@@ -98,6 +121,8 @@ impl DocumentPanel {
             editor,
             saved,
             dirty: false,
+            problem: None,
+            saved_at: None,
             _subscriptions: subscriptions,
         };
         this.update_send_marks(cx);
@@ -114,6 +139,20 @@ impl DocumentPanel {
 
     pub fn text(&self, cx: &App) -> SharedString {
         self.editor.read(cx).value()
+    }
+
+    pub fn problem(&self) -> Option<&SaveProblem> {
+        self.problem.as_ref()
+    }
+
+    pub fn set_problem(&mut self, problem: Option<SaveProblem>, cx: &mut Context<Self>) {
+        self.problem = problem;
+        cx.notify();
+    }
+
+    /// Hora da última gravação desde que a aba foi aberta.
+    pub fn saved_at(&self) -> Option<&Zoned> {
+        self.saved_at.as_ref()
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -236,8 +275,14 @@ impl DocumentPanel {
 
     /// Registra que `text` foi gravado. O usuário pode ter digitado mais durante a gravação.
     pub fn mark_saved(&mut self, document: Document, text: SharedString, cx: &mut Context<Self>) {
+        self.saved_at = Some(Zoned::now());
+        self.set_saved(document, text, cx);
+    }
+
+    fn set_saved(&mut self, document: Document, text: SharedString, cx: &mut Context<Self>) {
         self.document = document;
         self.saved = text;
+        self.problem = None;
         self.update_dirty(cx);
     }
 
@@ -251,7 +296,7 @@ impl DocumentPanel {
     ) {
         let text = SharedString::from(text);
         self.editor.update(cx, |editor, cx| editor.set_value(text.clone(), window, cx));
-        self.mark_saved(document, text, cx);
+        self.set_saved(document, text, cx);
         cx.emit(DocumentEvent::Edited);
     }
 
@@ -276,9 +321,53 @@ impl DocumentPanel {
         }
     }
 
+    fn render_problem(
+        &self,
+        problem: &SaveProblem,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let is_conflict = *problem == SaveProblem::ChangedOnDisk;
+        let message = match problem {
+            SaveProblem::ChangedOnDisk => {
+                "Outro programa mudou este arquivo. O salvamento automático está em pausa até você \
+                 escolher."
+                    .into()
+            }
+            SaveProblem::Failed(error) => format!("Não foi possível salvar: {error}"),
+        };
+        let choose = |id: &'static str, label: &'static str, choice: ConflictChoice| {
+            Button::new(id)
+                .small()
+                .label(label)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(DocumentEvent::Resolve(choice))))
+        };
+        h_flex()
+            .flex_none()
+            .px_3()
+            .py_1p5()
+            .gap_2()
+            .bg(cx.theme().warning.opacity(0.14))
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(Icon::new(AppIcon::Warning).text_color(cx.theme().warning))
+            .child(div().flex_1().min_w_0().child(message))
+            .when(is_conflict, |bar| {
+                bar.child(choose("compare", "Ver a diferença", ConflictChoice::Compare).outline())
+                    .child(choose("use-disk", "Usar a do disco", ConflictChoice::UseDisk).outline())
+            })
+            .child(match is_conflict {
+                true => choose("keep-mine", "Manter a minha", ConflictChoice::KeepMine).primary(),
+                false => choose("retry", "Tentar de novo", ConflictChoice::KeepMine).primary(),
+            })
+    }
+
     fn update_dirty(&mut self, cx: &mut Context<Self>) {
         let rope = self.editor.read(cx).text();
         self.dirty = rope.len() != self.saved.len() || *rope != *self.saved;
+        if !self.dirty {
+            // Não sobrou nada para salvar.
+            self.problem = None;
+        }
         cx.notify();
     }
 }
@@ -327,7 +416,7 @@ impl Panel for DocumentPanel {
             .gap_1p5()
             .child(name.clone())
             .when(self.dirty, |title| {
-                title.child(div().size(px(7.)).rounded_full().bg(cx.theme().primary))
+                title.child(div().size(ui(7.)).rounded_full().bg(cx.theme().primary))
             })
             .child(
                 // Sem isto, o clique no botão também seleciona ou arrasta a aba.
@@ -335,7 +424,7 @@ impl Panel for DocumentPanel {
                     Button::new("close")
                         .ghost()
                         .xsmall()
-                        .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
+                        .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                         .tooltip("Fechar (Ctrl+W)")
                         .accessibility_label(match self.dirty {
                             true => format!("Fechar {name}, com alterações não salvas"),
@@ -367,8 +456,10 @@ impl Focusable for DocumentPanel {
 impl Render for DocumentPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
-        div()
+        let this = cx.entity();
+        v_flex()
             .size_full()
+            .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
             .capture_any_mouse_down(cx.listener(move |_, event: &MouseDownEvent, _, cx| {
                 let hit = editor.read(cx).hit_test(event.position);
                 if let Some(hit) = hit
@@ -383,8 +474,36 @@ impl Render for DocumentPanel {
                 }
             }))
             .child(
-                // Sem isto, o editor usaria a borda dos campos, forte demais para um painel.
-                Editor::new(&self.editor).h_full().border_color(cx.theme().border),
+                // Antes do editor, que de outro modo rolaria o texto junto com o zoom.
+                canvas(
+                    |bounds, _, _| bounds,
+                    move |_, bounds, window, _| {
+                        window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                            let is_zoom = phase == DispatchPhase::Capture
+                                && event.modifiers.control
+                                && bounds.contains(&event.position);
+                            let delta = event.delta.pixel_delta(px(1.)).y;
+                            if is_zoom {
+                                cx.stop_propagation();
+                                if delta != px(0.) {
+                                    let zoom = DocumentEvent::Zoom(delta > px(0.));
+                                    this.update(cx, |_, cx| cx.emit(zoom));
+                                }
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(
+                div().flex_1().min_h_0().child(
+                    // Sem isto, o editor usaria a borda dos campos, forte demais para um painel.
+                    Editor::new(&self.editor)
+                        .h_full()
+                        .text_size(code_size(cx))
+                        .border_color(cx.theme().border),
+                ),
             )
     }
 }

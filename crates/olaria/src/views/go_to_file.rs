@@ -19,7 +19,10 @@ use gpui_kit::{
 };
 use olaria_core::fuzzy;
 
-use crate::{assets::AppIcon, theme::accents};
+use crate::{
+    assets::AppIcon,
+    theme::{accents, ui},
+};
 
 const VISIBLE: usize = 12;
 
@@ -130,7 +133,7 @@ impl Render for GoToFile {
             Button::new(("file", index))
                 .ghost()
                 .w_full()
-                .h(px(34.))
+                .h(ui(34.))
                 .px_4()
                 .rounded(px(0.))
                 .accessibility_label(file.label.clone())
@@ -161,7 +164,7 @@ impl Render for GoToFile {
             .flex()
             .justify_center()
             .items_start()
-            .pt(px(96.))
+            .pt(ui(96.))
             .bg(cx.theme().overlay)
             .on_mouse_down(
                 MouseButton::Left,
@@ -170,7 +173,7 @@ impl Render for GoToFile {
             .capture_key_down(cx.listener(Self::on_key))
             .child(
                 v_flex()
-                    .w(px(640.))
+                    .w(ui(640.))
                     .pb_2()
                     .bg(cx.theme().popover)
                     .border_1()

@@ -23,7 +23,7 @@ use olaria_core::search::{LineMatch, SearchQuery, SearchResults};
 
 use crate::{
     assets::AppIcon,
-    theme::{accents, editor_background},
+    theme::{accents, editor_background, ui},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +171,7 @@ impl FindPanel {
         let row = Button::new(("find-row", index))
             .ghost()
             .w_full()
-            .h(px(24.))
+            .h(ui(24.))
             .px_3()
             .rounded(px(0.))
             .justify_start()
@@ -203,7 +203,7 @@ impl FindPanel {
                         .child(
                             div()
                                 .flex_none()
-                                .w(px(56.))
+                                .w(ui(56.))
                                 .text_right()
                                 .text_color(muted)
                                 .child((found.line + 1).to_string()),
@@ -312,7 +312,7 @@ impl Render for FindPanel {
                     .p_2()
                     .gap_2()
                     .child(
-                        div().w(px(360.)).child(
+                        div().w(ui(360.)).child(
                             Input::new(&self.text)
                                 .id("find-text")
                                 .small()
@@ -345,7 +345,7 @@ impl Render for FindPanel {
                         cx,
                     ))
                     .child(
-                        div().w(px(180.)).child(
+                        div().w(ui(180.)).child(
                             Input::new(&self.include)
                                 .id("find-include")
                                 .small()

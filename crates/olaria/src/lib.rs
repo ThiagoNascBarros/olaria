@@ -5,6 +5,7 @@ pub mod assets;
 pub mod debugger;
 pub mod dialogs;
 pub mod language;
+pub mod menus;
 pub mod theme;
 pub mod views;
 pub mod workspace;
@@ -18,6 +19,5 @@ pub fn init(cx: &mut App) -> Result<()> {
     assets::load_fonts(cx)?;
     theme::install(cx)?;
     actions::bind_keys(cx);
-    actions::set_menus(false, cx);
     Ok(())
 }

@@ -4,10 +4,12 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
     path::PathBuf,
+    time::Duration,
 };
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
 use olaria_core::{
+    dap::Launch,
     dotnet::DotnetError,
     http,
     msbuild::{self, parse_diagnostic},
@@ -15,6 +17,7 @@ use olaria_core::{
     process::Cancel,
     session::RunChoice,
     solution::SolutionKind,
+    terminal::{ExternalProgram, ExternalState},
     testing,
 };
 
@@ -48,10 +51,31 @@ pub(super) struct RunState {
     pub seen: HashSet<String>,
     pub problems: Vec<Problem>,
     pub program: Option<Entity<TerminalPanel>>,
+    /// Programa em uma janela do terminal do sistema.
+    pub outside: Option<Outside>,
     /// Se o programa depurado já parou alguma vez.
     pub has_stopped: bool,
     pub _debugger: Option<Subscription>,
 }
+
+/// Um programa no terminal do sistema. Descartar o encerra.
+pub(super) struct Outside {
+    program: ExternalProgram,
+    /// O que depurar quando a janela abrir.
+    launch: Option<Launch>,
+    _polling: Task<()>,
+}
+
+impl Outside {
+    pub fn finish(self, message: &str) {
+        // Sem a mensagem, a janela só se fecha.
+        self.program.finish(message).ok();
+    }
+}
+
+/// Intervalo entre as consultas à janela, e quanto esperar que ela abra.
+const POLL: Duration = Duration::from_millis(100);
+const OPEN_ATTEMPTS: usize = 150;
 
 /// Uma chamada ao `dotnet`.
 pub(super) struct DotnetCommand {
@@ -317,21 +341,21 @@ impl Workspace {
                     None => arguments.push("--no-launch-profile".into()),
                 }
                 let name = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                let panel = this.open_terminal(
-                    TerminalCommand {
-                        title: name.into(),
-                        folder: project.parent().unwrap_or(&project).to_path_buf(),
-                        program: Some((this.dotnet.program().to_string_lossy().into(), arguments)),
-                        environment: HashMap::from([
-                            ("DOTNET_NOLOGO".into(), "1".into()),
-                            // Uma alteração que não dá para aplicar reinicia sem perguntar.
-                            ("DOTNET_WATCH_RESTART_ON_RUDE_EDIT".into(), "1".into()),
-                        ]),
-                    },
-                    window,
-                    cx,
-                );
-                this.run.program = panel;
+                let command = TerminalCommand {
+                    title: name.into(),
+                    folder: project.parent().unwrap_or(&project).to_path_buf(),
+                    program: Some((this.dotnet.program().to_string_lossy().into(), arguments)),
+                    environment: HashMap::from([
+                        ("DOTNET_NOLOGO".into(), "1".into()),
+                        // Uma alteração que não dá para aplicar reinicia sem perguntar.
+                        ("DOTNET_WATCH_RESTART_ON_RUDE_EDIT".into(), "1".into()),
+                    ]),
+                };
+                if choice.outside {
+                    this.open_outside(&command, None, window, cx);
+                } else {
+                    this.run.program = this.open_terminal(command, window, cx);
+                }
                 this.update_running(cx);
             })
             .ok();
@@ -357,14 +381,82 @@ impl Workspace {
         if let Some(program) = self.run.program.take() {
             program.update(cx, |program, cx| program.stop(cx));
         }
+        self.run.outside = None;
         self.update_running(cx);
     }
 
     pub(super) fn update_running(&mut self, cx: &mut Context<Self>) {
-        let running = self.run.program.as_ref().is_some_and(|p| p.read(cx).is_running());
+        let outside = self.run.outside.is_some();
+        let inside = self.run.program.as_ref().is_some_and(|p| p.read(cx).is_running());
         if let Some(editor) = self.editor().cloned() {
-            editor.update(cx, |editor, cx| editor.set_running(running, cx));
+            editor.update(cx, |editor, cx| editor.set_running(inside || outside, outside, cx));
         }
+    }
+
+    /// Abre o programa no terminal do sistema. Com `launch`, quem o inicia é o depurador, quando a
+    /// janela estiver pronta.
+    pub(super) fn open_outside(
+        &mut self,
+        command: &TerminalCommand,
+        launch: Option<Launch>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(terminal) = &self.system_terminal else {
+            let message = "Nenhum terminal do sistema foi encontrado. Escolha \"Terminal da \
+                           Olaria\" em Depurar > Executar em.";
+            notify_error(message, window, cx);
+            return;
+        };
+        let TerminalCommand { title, folder, program, environment } = command;
+        let program = match terminal.open(title, folder, program.as_ref(), environment) {
+            Ok(program) => program,
+            Err(error) => {
+                let message = format!("Não foi possível abrir o terminal do sistema: {error}");
+                notify_error(message, window, cx);
+                return;
+            }
+        };
+        let polling = cx.spawn_in(window, async move |this, cx| {
+            for attempt in 0.. {
+                cx.background_executor().timer(POLL).await;
+                let goes_on = this
+                    .update_in(cx, |this, window, cx| this.poll_outside(attempt, window, cx))
+                    .unwrap_or(false);
+                if !goes_on {
+                    return;
+                }
+            }
+        });
+        self.run.outside = Some(Outside { program, launch, _polling: polling });
+    }
+
+    /// Acompanha a janela. Devolve `false` quando não há mais o que acompanhar.
+    fn poll_outside(
+        &mut self,
+        attempt: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(outside) = &mut self.run.outside else { return false };
+        match outside.program.poll() {
+            ExternalState::Starting if attempt < OPEN_ATTEMPTS => return true,
+            ExternalState::Starting => {
+                notify_error("O terminal do sistema não abriu a tempo.", window, cx);
+            }
+            ExternalState::Running(device) => {
+                if let Some(launch) = outside.launch.take() {
+                    if let Some(editor) = self.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.set_debugging(true, window, cx));
+                    }
+                    self.start_debugger(&Launch { terminal: device, ..launch }, window, cx);
+                }
+                return true;
+            }
+            ExternalState::Exited(_) | ExternalState::Closed => {}
+        }
+        self.stop_running(cx);
+        false
     }
 
     /// Envia a requisição da linha de um arquivo `.http`, como está na tela.
