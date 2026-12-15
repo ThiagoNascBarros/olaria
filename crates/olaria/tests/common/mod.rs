@@ -14,8 +14,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, MouseButton, MouseDownEvent,
-    MouseUpEvent, PlatformInput, Window,
+    Action, AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, MouseButton,
+    MouseDownEvent, MouseUpEvent, PlatformInput, Window,
     component::Root,
     px, size,
     test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
@@ -71,6 +71,59 @@ impl Ui {
         fs::create_dir(dir.path().join("home")).unwrap();
         let dotnet = dotnet(dir.path());
         Self::open(dir, dotnet)
+    }
+
+    /// Projeto de console criado pelo SDK de verdade, com `Program.cs` aberto.
+    pub fn open_console(program: &str) -> (Self, PathBuf) {
+        let mut ui = Self::with_dotnet(|_| Dotnet::locate(&std::env::home_dir().unwrap()));
+        let folder = ui.home.join("Loja");
+        let created = Command::new("dotnet")
+            .args(["new", "console", "-n", "Loja", "-o"])
+            .arg(&folder)
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        fs::write(folder.join("Program.cs"), program).unwrap();
+        ui.open_solution(folder.join("Loja.csproj"));
+        ui.double_click("Program.cs");
+        (ui, folder)
+    }
+
+    pub fn open_solution(&mut self, path: PathBuf) {
+        let workspace = self.workspace.clone();
+        self.with(|window, cx| {
+            workspace.update(cx, |workspace, cx| workspace.open_solution(path, window, cx));
+        });
+        self.settle();
+    }
+
+    pub fn act(&mut self, action: impl Action) {
+        self.with(|window, cx| window.dispatch_action(Box::new(action), cx));
+        self.settle();
+    }
+
+    /// Digita uma letra por vez, como uma pessoa.
+    pub fn type_text(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.with(|window, cx| window.input(&letter.to_string(), cx));
+        }
+    }
+
+    pub fn terminal(&mut self) -> String {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).terminal_text(cx))
+    }
+
+    pub fn errors(&mut self) -> Vec<String> {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).problem_codes(cx))
+    }
+
+    /// Conteúdo de todas as sessões gravadas.
+    pub fn saved_sessions(&self) -> String {
+        let dir = self._dir.path().join("state/sessions");
+        let files = fs::read_dir(dir).into_iter().flatten().flatten();
+        files.map(|file| fs::read_to_string(file.path()).unwrap_or_default()).collect()
     }
 
     /// Simula uma queda: abandona a janela sem fechar nada e abre outra com os mesmos dados.
@@ -165,8 +218,12 @@ impl Ui {
     }
 
     fn click_times(&mut self, label: &str, times: usize) {
+        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        self.click_at(position, times);
+    }
+
+    pub fn click_at(&mut self, position: gpui_kit::Point<gpui_kit::Pixels>, times: usize) {
         self.with(|window, cx| {
-            let position = window.find_by_label(label).bounds().center();
             let button = MouseButton::Left;
             window.pointer_move(position, None, cx);
             for click_count in 1..=times {
