@@ -1,0 +1,423 @@
+//! Leitura de soluções (`.slnx`, `.sln`), projetos avulsos e pastas.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs, io,
+    path::{Component, Path, PathBuf},
+};
+
+/// GUID que o formato `.sln` usa para marcar uma pasta de solução.
+const SOLUTION_FOLDER: &str = "2150E333-8FDC-42A3-9474-1A3956D46DE8";
+
+#[derive(Debug, thiserror::Error)]
+pub enum SolutionError {
+    #[error("Não foi possível ler {}: {source}", path.display())]
+    Io { path: PathBuf, source: io::Error },
+    #[error("{} não é uma solução válida: {message}", path.display())]
+    Invalid { path: PathBuf, message: String },
+    #[error("A Olaria abre arquivos .sln, .slnx e .csproj, e {} não é um deles.", .0.display())]
+    Unsupported(PathBuf),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolutionKind {
+    Solution,
+    Project,
+    Folder,
+}
+
+/// O que está aberto na IDE.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Solution {
+    pub name: String,
+    /// Arquivo ou pasta que o usuário abriu.
+    pub path: PathBuf,
+    pub root: PathBuf,
+    pub kind: SolutionKind,
+    /// Vazio quando `kind` é [`SolutionKind::Folder`].
+    pub items: Vec<SolutionItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SolutionItem {
+    Folder { name: String, items: Vec<SolutionItem> },
+    Project(Project),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    pub name: String,
+    pub file: PathBuf,
+    /// `false` quando a solução cita um projeto que não está no disco.
+    pub exists: bool,
+}
+
+impl Project {
+    fn new(root: &Path, relative: &str) -> Self {
+        let file = normalize(&root.join(relative.replace('\\', "/")));
+        let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        Self { name, exists: file.is_file(), file }
+    }
+
+    pub fn dir(&self) -> &Path {
+        self.file.parent().unwrap_or(&self.file)
+    }
+}
+
+impl Solution {
+    /// Abre um arquivo `.slnx`, `.sln`, `.csproj` ou uma pasta.
+    pub fn open(path: &Path) -> Result<Self, SolutionError> {
+        let io_error = |source| SolutionError::Io { path: path.to_path_buf(), source };
+        let path = std::path::absolute(path).map_err(io_error)?;
+        let metadata = fs::metadata(&path).map_err(io_error)?;
+
+        if metadata.is_dir() {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            return Ok(Self {
+                name: name.to_string_lossy().into_owned(),
+                root: path.clone(),
+                path,
+                kind: SolutionKind::Folder,
+                items: Vec::new(),
+            });
+        }
+
+        let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        let root = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+        let invalid = |message: String| SolutionError::Invalid { path: path.clone(), message };
+        let read = || match fs::read(&path) {
+            Ok(bytes) => {
+                Ok(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_owned())
+            }
+            Err(source) => Err(SolutionError::Io { path: path.clone(), source }),
+        };
+
+        let (kind, items) = match extension.as_str() {
+            "slnx" => (SolutionKind::Solution, parse_slnx(&read()?, &root).map_err(invalid)?),
+            "sln" => (SolutionKind::Solution, parse_sln(&read()?, &root).map_err(invalid)?),
+            "csproj" => {
+                let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+                let project = Project::new(&root, &file_name);
+                (SolutionKind::Project, vec![SolutionItem::Project(project)])
+            }
+            _ => return Err(SolutionError::Unsupported(path)),
+        };
+        let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        Ok(Self { name, path, root, kind, items })
+    }
+
+    /// Todos os projetos, de qualquer pasta de solução.
+    pub fn projects(&self) -> Vec<&Project> {
+        fn visit<'a>(items: &'a [SolutionItem], found: &mut Vec<&'a Project>) {
+            for item in items {
+                match item {
+                    SolutionItem::Folder { items, .. } => visit(items, found),
+                    SolutionItem::Project(project) => found.push(project),
+                }
+            }
+        }
+        let mut found = Vec::new();
+        visit(&self.items, &mut found);
+        found
+    }
+}
+
+fn parse_slnx(text: &str, root: &Path) -> Result<Vec<SolutionItem>, String> {
+    let document = roxmltree::Document::parse(text).map_err(|error| error.to_string())?;
+    let solution = document.root_element();
+    if !solution.has_tag_name("Solution") {
+        return Err("falta o elemento Solution".into());
+    }
+    let mut items = Vec::new();
+    for node in solution.children() {
+        if node.has_tag_name("Project") {
+            let path = node.attribute("Path").ok_or("há um Project sem o atributo Path")?;
+            items.push(SolutionItem::Project(Project::new(root, path)));
+        } else if node.has_tag_name("Folder") {
+            // As pastas são listadas em sequência, e o aninhamento está no nome: "/src/api/".
+            let name = node.attribute("Name").ok_or("há um Folder sem o atributo Name")?;
+            let mut level = &mut items;
+            for part in name.split('/').filter(|part| !part.is_empty()) {
+                level = folder_entry(level, part);
+            }
+            for project in node.children().filter(|child| child.has_tag_name("Project")) {
+                let path = project.attribute("Path").ok_or("há um Project sem o atributo Path")?;
+                level.push(SolutionItem::Project(Project::new(root, path)));
+            }
+        }
+    }
+    sort_items(&mut items);
+    Ok(items)
+}
+
+/// Devolve os itens da pasta `name`, criando-a se ainda não existir.
+fn folder_entry<'a>(items: &'a mut Vec<SolutionItem>, name: &str) -> &'a mut Vec<SolutionItem> {
+    let is_match =
+        |item: &SolutionItem| matches!(item, SolutionItem::Folder { name: n, .. } if n == name);
+    let index = items.iter().position(is_match).unwrap_or_else(|| {
+        items.push(SolutionItem::Folder { name: name.to_owned(), items: Vec::new() });
+        items.len() - 1
+    });
+    match &mut items[index] {
+        SolutionItem::Folder { items, .. } => items,
+        SolutionItem::Project(_) => unreachable!("o índice acima é sempre de uma pasta"),
+    }
+}
+
+struct SlnEntry {
+    id: String,
+    name: String,
+    path: String,
+    is_folder: bool,
+}
+
+fn parse_sln(text: &str, root: &Path) -> Result<Vec<SolutionItem>, String> {
+    if !text.contains("Microsoft Visual Studio Solution File") {
+        return Err("falta o cabeçalho do Visual Studio".into());
+    }
+    let mut entries = Vec::new();
+    let mut parents = HashMap::new();
+    let mut in_nested = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with("Project(") {
+            entries.push(parse_sln_project(line).ok_or_else(|| format!("linha inválida: {line}"))?);
+        } else if line.starts_with("GlobalSection(NestedProjects)") {
+            in_nested = true;
+        } else if line.starts_with("EndGlobalSection") {
+            in_nested = false;
+        } else if in_nested && let Some((child, parent)) = line.split_once('=') {
+            parents.insert(guid(child), guid(parent));
+        }
+    }
+
+    let known: HashSet<&str> =
+        entries.iter().filter(|entry| entry.is_folder).map(|entry| entry.id.as_str()).collect();
+    let mut children: HashMap<Option<&str>, Vec<&SlnEntry>> = HashMap::new();
+    for entry in &entries {
+        let parent = parents.get(&entry.id).map(String::as_str).filter(|id| known.contains(id));
+        children.entry(parent).or_default().push(entry);
+    }
+    let mut visited = HashSet::new();
+    let mut items = build_level(None, &children, &mut visited, root);
+    // Pastas aninhadas em ciclo não são alcançadas pela raiz. Melhor mostrá-las do que sumir.
+    for entry in &entries {
+        if visited.insert(entry.id.as_str()) {
+            items.push(to_item(entry, &children, &mut visited, root));
+        }
+    }
+    sort_items(&mut items);
+    Ok(items)
+}
+
+fn build_level<'a>(
+    parent: Option<&str>,
+    children: &HashMap<Option<&str>, Vec<&'a SlnEntry>>,
+    visited: &mut HashSet<&'a str>,
+    root: &Path,
+) -> Vec<SolutionItem> {
+    let mut items = Vec::new();
+    for entry in children.get(&parent).into_iter().flatten().copied() {
+        if visited.insert(entry.id.as_str()) {
+            items.push(to_item(entry, children, visited, root));
+        }
+    }
+    items
+}
+
+fn to_item<'a>(
+    entry: &'a SlnEntry,
+    children: &HashMap<Option<&str>, Vec<&'a SlnEntry>>,
+    visited: &mut HashSet<&'a str>,
+    root: &Path,
+) -> SolutionItem {
+    if entry.is_folder {
+        let items = build_level(Some(&entry.id), children, visited, root);
+        return SolutionItem::Folder { name: entry.name.clone(), items };
+    }
+    SolutionItem::Project(Project { name: entry.name.clone(), ..Project::new(root, &entry.path) })
+}
+
+/// `Project("{tipo}") = "Nome", "caminho\App.csproj", "{id}"`
+fn parse_sln_project(line: &str) -> Option<SlnEntry> {
+    let mut quoted = line.split('"').skip(1).step_by(2);
+    let kind = quoted.next()?;
+    let (name, path, id) = (quoted.next()?, quoted.next()?, quoted.next()?);
+    Some(SlnEntry {
+        id: guid(id),
+        name: name.to_owned(),
+        path: path.to_owned(),
+        is_folder: guid(kind) == SOLUTION_FOLDER,
+    })
+}
+
+fn guid(text: &str) -> String {
+    text.trim().trim_matches(['{', '}']).to_uppercase()
+}
+
+fn sort_items(items: &mut [SolutionItem]) {
+    let key = |item: &SolutionItem| match item {
+        SolutionItem::Folder { name, .. } => (0, name.to_lowercase()),
+        SolutionItem::Project(project) => (1, project.name.to_lowercase()),
+    };
+    items.sort_by_cached_key(key);
+    for item in items {
+        if let SolutionItem::Folder { items, .. } = item {
+            sort_items(items);
+        }
+    }
+}
+
+/// Resolve `.` e `..` sem tocar no disco, para caminhos de projetos que podem não existir.
+fn normalize(path: &Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                result.pop();
+            }
+            other => result.push(other),
+        }
+    }
+    result
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+}
+
+/// Lista uma pasta, com as subpastas primeiro.
+///
+/// Esconde nomes iniciados por ponto e, ao lado de um `.csproj`, as pastas `bin` e `obj`. Lê um
+/// nível por vez, então pastas enormes e links em ciclo não travam a árvore.
+pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        // `is_dir` segue o link; um link quebrado aparece como arquivo.
+        let is_dir = path.is_dir();
+        entries.push(DirEntry { name, path, is_dir });
+    }
+    let is_project =
+        entries.iter().any(|e| !e.is_dir && e.name.to_lowercase().ends_with(".csproj"));
+    if is_project {
+        entries.retain(|e| !(e.is_dir && matches!(e.name.as_str(), "bin" | "obj")));
+    }
+    entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase(), e.name.clone()));
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outline(items: &[SolutionItem]) -> Vec<String> {
+        let mut lines = Vec::new();
+        for item in items {
+            match item {
+                SolutionItem::Folder { name, items } => {
+                    lines.push(format!("{name}/"));
+                    lines.extend(outline(items).into_iter().map(|line| format!("{name}/{line}")));
+                }
+                SolutionItem::Project(project) => lines.push(project.name.clone()),
+            }
+        }
+        lines
+    }
+
+    #[test]
+    fn slnx_builds_nested_folders() {
+        let text = r#"<Solution>
+            <Configurations><Platform Name="x64" /></Configurations>
+            <Folder Name="/src/"><Project Path="src\Api\Api.csproj" /></Folder>
+            <Folder Name="/src/libs/"><Project Path="src/libs/Util.csproj" Type="C#" /></Folder>
+            <Project Path="App.csproj" />
+        </Solution>"#;
+        let items = parse_slnx(text, Path::new("/r")).unwrap();
+        assert_eq!(outline(&items), ["src/", "src/libs/", "src/libs/Util", "src/Api", "App"]);
+    }
+
+    #[test]
+    fn backslash_and_parent_paths_are_normalized() {
+        let project = Project::new(Path::new("/r/sol"), r"..\lib\.\Lib.csproj");
+        assert_eq!(project.file, Path::new("/r/lib/Lib.csproj"));
+        assert!(!project.exists);
+    }
+
+    const SLN: &str = r#"
+Microsoft Visual Studio Solution File, Format Version 12.00
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{AAAA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Loja.Api", "src\Loja.Api\Loja.Api.csproj", "{bbbb}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Solto", "Solto.csproj", "{CCCC}"
+EndProject
+Global
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{BBBB} = {AAAA}
+	EndGlobalSection
+EndGlobal
+"#;
+
+    #[test]
+    fn sln_nests_projects_in_solution_folders() {
+        let items = parse_sln(SLN, Path::new("/r")).unwrap();
+        assert_eq!(outline(&items), ["src/", "src/Loja.Api", "Solto"]);
+    }
+
+    #[test]
+    fn sln_with_cyclic_folders_still_lists_everything() {
+        let text = SLN.replace("{BBBB} = {AAAA}", "{BBBB} = {AAAA}\n{AAAA} = {AAAA}");
+        let items = parse_sln(&text, Path::new("/r")).unwrap();
+        assert_eq!(outline(&items), ["src/", "src/Loja.Api", "Solto"]);
+    }
+
+    #[test]
+    fn invalid_files_are_reported() {
+        assert!(parse_sln("oi", Path::new("/")).is_err());
+        assert!(parse_slnx("<Solution>", Path::new("/")).is_err());
+        assert!(parse_slnx("<Projeto/>", Path::new("/")).is_err());
+    }
+
+    #[test]
+    fn open_rejects_unknown_extension() {
+        let file = tempfile::Builder::new().suffix(".txt").tempfile().unwrap();
+        assert!(matches!(Solution::open(file.path()), Err(SolutionError::Unsupported(_))));
+    }
+
+    #[test]
+    fn list_dir_hides_build_output_only_beside_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["bin", "obj", "Zeta", ".git"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        fs::write(dir.path().join("alfa.cs"), "").unwrap();
+        let names = || -> Vec<String> {
+            list_dir(dir.path()).unwrap().into_iter().map(|entry| entry.name).collect()
+        };
+        assert_eq!(names(), ["bin", "obj", "Zeta", "alfa.cs"]);
+
+        fs::write(dir.path().join("App.csproj"), "").unwrap();
+        assert_eq!(names(), ["Zeta", "alfa.cs", "App.csproj"]);
+    }
+
+    #[test]
+    fn list_dir_survives_symlink_cycles() {
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(dir.path(), dir.path().join("ciclo")).unwrap();
+        std::os::unix::fs::symlink("/nao/existe", dir.path().join("quebrado")).unwrap();
+        let entries = list_dir(dir.path()).unwrap();
+        assert_eq!(entries.iter().map(|e| e.is_dir).collect::<Vec<_>>(), [true, false]);
+    }
+}

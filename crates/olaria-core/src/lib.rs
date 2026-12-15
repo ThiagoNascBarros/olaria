@@ -4,5 +4,5 @@
 //! quem chama decide em que thread rodar.
 
 pub mod dotnet;
-
 pub mod project;
+pub mod solution;
