@@ -1,0 +1,52 @@
+name: Lançamento
+
+# Uma tag como v0.1.0 gera o pacote e publica a versão em Releases.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  pacote:
+    # A versão mais antiga com suporte: o pacote funciona nela e nas seguintes.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      CARGO_TERM_COLOR: always
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Conferir a versão
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "A tag $GITHUB_REF_NAME não corresponde à versão $version do Cargo.toml." >&2
+            exit 1
+          fi
+      - name: Instalar bibliotecas do sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwayland-dev libxkbcommon-dev libfontconfig-dev dpkg-dev
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo build --release --locked -p olaria
+      - name: Montar o pacote
+        run: |
+          package=$(packaging/deb.sh)
+          (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > SHA256SUMS)
+      - name: Instalar e executar
+        run: |
+          sudo apt-get install -y --no-install-recommends ./target/debian/*.deb
+          test "$(olaria --version)" = "Olaria ${GITHUB_REF_NAME#v}"
+      - name: Publicar
+        run: |
+          # Só as notas desta versão: do título dela até o da anterior.
+          awk -v title="## ${GITHUB_REF_NAME#v}" \
+            'index($0, "## ") == 1 { show = index($0, title) == 1; next } show' \
+            CHANGELOG.md > notas.md
+          gh release create "$GITHUB_REF_NAME" target/debian/*.deb target/debian/SHA256SUMS \
+            --title "Olaria ${GITHUB_REF_NAME#v}" --notes-file notas.md --verify-tag
