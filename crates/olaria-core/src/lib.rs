@@ -13,6 +13,7 @@ pub mod edits;
 mod fsutil;
 pub mod fuzzy;
 pub mod git;
+pub mod http;
 pub mod msbuild;
 pub mod nuget;
 pub mod problem;
