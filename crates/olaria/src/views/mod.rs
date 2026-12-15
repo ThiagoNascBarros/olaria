@@ -1,5 +1,6 @@
 //! Telas. Exibem os dados que recebem e emitem eventos; quem acessa o disco é o `Workspace`.
 
+pub mod editor;
 pub mod new_project;
 pub mod start;
 
