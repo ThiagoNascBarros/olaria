@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-olaria-solution">
+    <comment>Solução do .NET</comment>
+    <generic-icon name="text-x-generic"/>
+    <glob pattern="*.sln"/>
+    <glob pattern="*.slnx"/>
+  </mime-type>
+  <mime-type type="application/x-olaria-project">
+    <comment>Projeto C#</comment>
+    <generic-icon name="text-x-generic"/>
+    <glob pattern="*.csproj"/>
+  </mime-type>
+</mime-info>

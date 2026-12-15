@@ -8,13 +8,18 @@ use olaria::{assets::Assets, workspace::Workspace};
 use olaria_core::{dotnet::Dotnet, settings::AppDirs};
 
 fn main() {
+    let argument = std::env::args_os().nth(1);
+    if argument.as_deref().is_some_and(|argument| argument == "--version") {
+        println!("Olaria {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let Some(dirs) = AppDirs::from_env() else {
         eprintln!("A Olaria precisa da variável HOME para guardar suas preferências.");
         std::process::exit(1);
     };
     let dotnet = Dotnet::locate(&dirs.home);
     // `olaria caminho` abre a solução, o projeto ou a pasta direto.
-    let path = std::env::args_os().nth(1).map(PathBuf::from);
+    let path = argument.map(PathBuf::from);
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         if let Err(error) = olaria::init(cx) {
