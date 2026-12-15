@@ -16,6 +16,6 @@ pub fn init(cx: &mut App) -> Result<()> {
     assets::load_fonts(cx)?;
     theme::install(cx)?;
     actions::bind_keys(cx);
-    actions::set_menus(cx);
+    actions::set_menus(false, cx);
     Ok(())
 }

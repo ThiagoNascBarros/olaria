@@ -5,8 +5,10 @@
 
 use std::{
     fs,
+    io::ErrorKind,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Command,
     sync::Arc,
     time::Duration,
 };
@@ -54,6 +56,12 @@ impl Ui {
             let path = dir.join("dotnet-falso");
             fs::write(&path, FAKE_DOTNET).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            // Um teste paralelo pode ter feito fork com este arquivo ainda aberto para escrita, e até o
+            // filho dele trocar de programa o sistema recusa executá-lo.
+            while matches!(
+                Command::new(&path).arg("--version").output(),
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy
+            ) {}
             Dotnet::new(path)
         })
     }
@@ -156,6 +164,10 @@ impl Ui {
 
     pub fn shows(&mut self, label: &str) -> bool {
         self.with(|window, _| window.try_find_by_label(label).is_some())
+    }
+
+    pub fn right_edge(&mut self, label: &str) -> f32 {
+        self.with(|window, _| window.find_by_label(label).bounds().right().into())
     }
 
     pub fn shot(&mut self, name: &str) {

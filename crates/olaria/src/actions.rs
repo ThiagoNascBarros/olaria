@@ -35,7 +35,9 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-pub fn set_menus(cx: &mut App) {
+/// Monta o menu. Os itens que agem no editor ficam desabilitados quando ele não está na tela.
+pub fn set_menus(has_editor: bool, cx: &mut App) {
+    let in_editor = |item: MenuItem| item.disabled(!has_editor);
     let menu = |name: &str, items| Menu {
         name: SharedString::from(name.to_owned()),
         items,
@@ -49,11 +51,11 @@ pub fn set_menus(cx: &mut App) {
                 MenuItem::action("Abrir projeto ou solução...", OpenProject),
                 MenuItem::action("Abrir pasta...", OpenFolder),
                 MenuItem::separator(),
-                MenuItem::action("Salvar", Save),
-                MenuItem::action("Salvar tudo", SaveAll),
+                in_editor(MenuItem::action("Salvar", Save)),
+                in_editor(MenuItem::action("Salvar tudo", SaveAll)),
                 MenuItem::separator(),
-                MenuItem::action("Fechar aba", CloseDocument),
-                MenuItem::action("Fechar solução", CloseSolution),
+                in_editor(MenuItem::action("Fechar aba", CloseDocument)),
+                in_editor(MenuItem::action("Fechar solução", CloseSolution)),
                 MenuItem::separator(),
                 MenuItem::action("Sair", Quit),
             ],
@@ -75,8 +77,8 @@ pub fn set_menus(cx: &mut App) {
         menu(
             "Exibir",
             vec![
-                MenuItem::action("Gerenciador de soluções", ToggleExplorer),
-                MenuItem::action("Saída", ToggleOutput),
+                in_editor(MenuItem::action("Gerenciador de soluções", ToggleExplorer)),
+                in_editor(MenuItem::action("Saída", ToggleOutput)),
                 MenuItem::separator(),
                 MenuItem::action("Tema do sistema", UseSystemTheme),
                 MenuItem::action("Tema claro", UseLightTheme),

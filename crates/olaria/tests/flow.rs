@@ -108,6 +108,17 @@ fn creation_failure_keeps_the_form_and_explains() {
 }
 
 #[test]
+fn long_solution_name_keeps_the_title_bar_usable() {
+    let mut ui = Ui::new();
+    ui.click("Criar um projeto");
+    ui.fill("name", "App");
+    ui.fill("solution", &"NomeMuitoLongo".repeat(7));
+    ui.click("Criar projeto");
+    ui.shot("10-nome-longo");
+    assert!(ui.right_edge("Mudar para o tema escuro") <= 1440.);
+}
+
+#[test]
 fn opening_the_same_file_twice_keeps_one_tab() {
     let mut ui = Ui::new();
     ui.create_project();
@@ -207,4 +218,51 @@ fn window_with_unsaved_changes_does_not_close_silently() {
     assert!(ui.shows("Não salvar"), "a pergunta precisa aparecer");
     ui.click("Cancelar");
     assert_eq!(ui.open_tabs(), 1);
+}
+
+#[test]
+fn shortcuts_still_work_after_closing_a_tab_with_the_mouse() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    ui.double_click("Loja.Cli.csproj");
+    ui.click("Fechar Loja.Cli.csproj");
+    assert_eq!(ui.open_tabs(), 1);
+
+    ui.with(|window, cx| window.input("x", cx));
+    ui.settle();
+    assert!(ui.active_text().contains('x'), "a digitação vai para a aba que sobrou");
+    ui.press("ctrl-s");
+    assert!(fs::read_to_string(ui.program()).unwrap().contains('x'));
+
+    ui.click("Fechar Program.cs");
+    assert_eq!(ui.open_tabs(), 0);
+    ui.press("ctrl-shift-n");
+    assert!(ui.shows("Criar projeto"), "sem abas, os atalhos ainda chegam à janela");
+}
+
+/// Interrompe a gravação em pontos diferentes, desfaz e fecha. O disco tem de acabar igual ao
+/// último texto visto, com ou sem pergunta.
+#[test]
+fn closing_during_a_save_never_loses_the_last_edit() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    for steps in 0..6 {
+        ui.type_at_start("x");
+        ui.with(|window, cx| window.press("ctrl-s", cx));
+        for _ in 0..steps {
+            ui.cx.background_executor().tick();
+        }
+        ui.with(|window, cx| {
+            window.press("ctrl-z", cx);
+            window.press("ctrl-w", cx);
+        });
+        ui.settle();
+        if ui.open_tabs() == 1 {
+            ui.click("Salvar");
+        }
+        assert_eq!(ui.open_tabs(), 0, "passo {steps}");
+        let disk = fs::read_to_string(ui.program()).unwrap();
+        assert_eq!(disk, format!("\u{feff}{HELLO}"), "passo {steps}");
+        ui.double_click("Program.cs");
+    }
 }

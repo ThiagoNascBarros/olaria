@@ -166,7 +166,10 @@ impl Panel for DocumentPanel {
                         .xsmall()
                         .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
                         .tooltip("Fechar (Ctrl+W)")
-                        .accessibility_label(format!("Fechar {name}"))
+                        .accessibility_label(match self.dirty {
+                            true => format!("Fechar {name}, com alterações não salvas"),
+                            false => format!("Fechar {name}"),
+                        })
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.stop_propagation();
                             cx.emit(DocumentEvent::CloseRequested);
@@ -191,7 +194,10 @@ impl Focusable for DocumentPanel {
 }
 
 impl Render for DocumentPanel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(Editor::new(&self.editor).h_full())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(
+            // Sem isto, o editor usaria a borda dos campos, forte demais para um painel.
+            Editor::new(&self.editor).h_full().border_color(cx.theme().border),
+        )
     }
 }

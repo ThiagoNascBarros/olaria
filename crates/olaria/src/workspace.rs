@@ -39,6 +39,7 @@ use crate::{
     dialogs::{Choice, Tone, ask},
     theme,
     views::{
+        display_path,
         editor::{DocumentPanel, EditorEvent, EditorView},
         logo,
         new_project::{CreateStatus, NewProjectEvent, NewProjectView},
@@ -74,6 +75,8 @@ pub struct Workspace {
     dirs: AppDirs,
     dotnet: Dotnet,
     recents: RecentStore,
+    /// Conta as leituras da lista, para uma que termine atrasada não trocar a mais nova.
+    recents_revision: u64,
     settings: Settings,
     screen: Screen,
     menu_bar: Entity<AppMenuBar>,
@@ -118,8 +121,9 @@ impl Workspace {
             notify_error(format!("Não foi possível ler as preferências: {error}"), window, cx);
         }
 
-        let this = Self {
+        let mut this = Self {
             recents: RecentStore::new(dirs.recent_file()),
+            recents_revision: 0,
             dirs,
             dotnet,
             settings,
@@ -147,6 +151,8 @@ impl Workspace {
 
     fn show(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         self.screen = screen;
+        set_menus(screen == Screen::Editor, cx);
+        self.menu_bar.update(cx, |menu_bar, cx| menu_bar.reload(cx));
         let solution = self.editor().map(|editor| editor.read(cx).solution().name.clone());
         window.set_window_title(&match solution {
             Some(name) if screen == Screen::Editor => format!("{name} - Olaria"),
@@ -181,17 +187,19 @@ impl Workspace {
         }
     }
 
-    fn refresh_recents(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn refresh_recents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.update_recents(|_| Ok(()), window, cx);
     }
 
     /// Aplica a mudança e relê a lista, tudo fora da thread da interface.
     fn update_recents(
-        &self,
+        &mut self,
         change: impl FnOnce(&RecentStore) -> io::Result<()> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.recents_revision += 1;
+        let revision = self.recents_revision;
         let recents = self.recents.clone();
         let task = cx.background_spawn(async move {
             change(&recents)?;
@@ -200,6 +208,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, window, cx| match result {
+                Ok(_) if this.recents_revision != revision => {}
                 Ok(entries) => this.start.update(cx, |start, cx| start.set_entries(entries, cx)),
                 Err(error) => {
                     let message = format!("Não foi possível atualizar os recentes: {error}");
@@ -418,9 +427,10 @@ impl Workspace {
         let editor = Self::load_solution(this.clone(), layout.solution_file.clone(), cx).await;
         this.update_in(cx, |this, window, cx| {
             this.new_project = None;
+            let message =
+                format!("Projeto criado em {}", display_path(&layout.root, &this.dirs.home));
             let Some(editor) = editor else {
                 // O projeto existe, mas o usuário preferiu ficar com o que estava aberto.
-                let message = format!("Projeto criado em {}", layout.root.display());
                 window.push_notification(Notification::success(message), cx);
                 this.refresh_recents(window, cx);
                 return this.leave_new_project(window, cx);
@@ -429,7 +439,7 @@ impl Workspace {
                 for line in log {
                     output.push(line, cx);
                 }
-                output.push(format!("Projeto criado em {}", layout.root.display()), cx);
+                output.push(message, cx);
             });
             this.open_file(&editor, layout.project_dir.join("Program.cs"), window, cx);
         })
@@ -598,9 +608,17 @@ impl Workspace {
 
     /// Pergunta sobre as alterações não salvas. `true` se for seguro fechar tudo.
     async fn confirm_unsaved(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) -> bool {
+        Self::wait_for_saves(this, cx).await;
         match this.read_with(cx, |this, cx| this.dirty(cx)) {
             Ok(dirty) => Self::confirm_discard(this, dirty, cx).await,
             Err(_) => true,
+        }
+    }
+
+    /// Espera a gravação em andamento. Antes dela terminar, não dá para saber o que falta salvar.
+    async fn wait_for_saves(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) {
+        if let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) {
+            lock.lock().await;
         }
     }
 
@@ -651,12 +669,16 @@ impl Workspace {
             return;
         }
         cx.spawn_in(window, async move |this, cx| {
+            Self::wait_for_saves(&this, cx).await;
             let dirty = panel.read_with(cx, |panel, _| panel.is_dirty());
             let dirty = if dirty { vec![panel.clone()] } else { Vec::new() };
             if Self::confirm_discard(&this, dirty, cx).await {
                 this.update_in(cx, |this, window, cx| {
                     if let Some(editor) = this.editor().cloned() {
                         editor.update(cx, |editor, cx| editor.remove_document(&panel, window, cx));
+                        if editor.read(cx).documents().next().is_none() {
+                            this.focus_handle.focus(window, cx);
+                        }
                     }
                 })
                 .ok();
@@ -684,7 +706,8 @@ impl Workspace {
 
     /// Decide se a janela pode fechar agora. Se houver o que salvar, pergunta e fecha depois.
     fn allow_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.dirty(cx).is_empty() {
+        let is_saving = self.save_lock.try_lock().is_none();
+        if !is_saving && self.dirty(cx).is_empty() {
             return true;
         }
         if !window.has_active_dialog(cx) {
@@ -737,6 +760,9 @@ impl Workspace {
                 |bar, name| {
                     bar.child(
                         div()
+                            .flex_none()
+                            .max_w(px(280.))
+                            .truncate()
                             .px_2()
                             .rounded(cx.theme().radius)
                             .bg(cx.theme().muted)
@@ -818,11 +844,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &UseDarkTheme, window, cx| {
                 this.set_theme(ThemeChoice::Dark, window, cx);
             }))
-            // Sem editor na tela, o menu mostra estes itens desabilitados.
             .when(self.screen == Screen::Editor, |root| {
                 root.on_action(cx.listener(|this, _: &Save, window, cx| {
                     let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
-                    this.save_all(active.into_iter().collect(), window, cx);
+                    let dirty = active.filter(|active| active.read(cx).is_dirty());
+                    this.save_all(dirty.into_iter().collect(), window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &SaveAll, window, cx| {
                     this.save_all(this.dirty(cx), window, cx);
