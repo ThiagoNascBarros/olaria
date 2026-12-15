@@ -104,16 +104,17 @@ fn hot_reload_applies_what_is_saved() {
 
     let mut attempts = 0;
     ui.wait_until("a alteração valer sem reiniciar", |ui| {
-        // O dotnet watch só compara com o que leu ao iniciar. Se a alteração chegou antes da
-        // leitura, ele não vê diferença, e só um texto novo volta a valer.
+        // O dotnet watch pode perder a primeira alteração, ou reiniciar por causa dela, se ela
+        // chega antes de ele terminar de ler o projeto. Só um texto novo conta como outra.
         if attempts % 60 == 0 {
             fs::write(folder.join("Program.cs"), program(&format!("cozido {attempts}"))).unwrap();
         }
         attempts += 1;
         ui.press("ctrl-alt-r");
-        ui.response().is_some_and(|(code, body)| code == 200 && body.starts_with("cozido"))
+        let is_applied = ui.terminal().contains("Hot reload succeeded");
+        is_applied
+            && ui.response().is_some_and(|(code, body)| code == 200 && body.starts_with("cozido"))
     });
-    ui.wait_until("o dotnet watch confirmar", |ui| ui.terminal().contains("Hot reload succeeded"));
     ui.shot("71-hot-reload");
     ui.click("Parar");
     ui.wait_until("o servidor sair", |_| {
