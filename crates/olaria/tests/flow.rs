@@ -364,3 +364,29 @@ fn editorconfig_rules_apply_on_save_and_keep_the_cursor() {
     assert_eq!(ui.cursor(), (2, 3));
     assert!(fs::read_to_string(ui.program()).unwrap().contains("a;\r\nb;"));
 }
+
+#[test]
+fn closing_the_solution_interrupts_the_build() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    ui.press("ctrl-shift-b");
+    ui.wait_until("a compilação começar", |ui| ui.build_process().is_some());
+    assert!(ui.shows("Parar"));
+    ui.act(olaria::actions::CloseSolution);
+    ui.wait_until("o dotnet ser encerrado", |ui| ui.build_process().is_none());
+
+    // A solução aberta em seguida não herda nada da anterior.
+    ui.open_solution(ui.home.join("projetos/Loja/Loja.slnx"));
+    assert!(!ui.shows("Parar"));
+}
+
+#[test]
+fn stopping_the_build_frees_the_interface() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    ui.press("ctrl-shift-b");
+    ui.wait_until("a compilação começar", |ui| ui.build_process().is_some());
+    ui.press("shift-f5");
+    ui.wait_until("a barra voltar ao normal", |ui| !ui.shows("Parar"));
+    assert!(ui.build_process().is_none());
+}

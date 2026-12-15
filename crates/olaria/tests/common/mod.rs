@@ -36,6 +36,7 @@ case "$1 $2" in
   "new console") mkdir -p "$out"; echo "<Project/>" > "$out/$name.csproj"
     printf '\357\273\277Console.WriteLine("Hello, World!");\n' > "$out/Program.cs"; echo "projeto criado" ;;
   sln*) echo "<Solution><Project Path=\"$4\" /></Solution>" > "$2"; echo "projeto adicionado" ;;
+  build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
 esac
 "#;
@@ -117,6 +118,14 @@ impl Ui {
     pub fn errors(&mut self) -> Vec<String> {
         let workspace = self.workspace.clone();
         self.with(|_, cx| workspace.read(cx).problem_codes(cx))
+    }
+
+    /// Processo do `dotnet build` falso, que só termina se for interrompido.
+    pub fn build_process(&self) -> Option<PathBuf> {
+        let id = fs::read_to_string(self._dir.path().join("build.pid")).ok()?;
+        let process = Path::new("/proc").join(id.trim());
+        let is_ours = |line: String| line.contains("dotnet-falso");
+        fs::read_to_string(process.join("cmdline")).is_ok_and(is_ours).then_some(process)
     }
 
     /// Conteúdo de todas as sessões gravadas.
