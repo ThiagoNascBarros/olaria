@@ -73,6 +73,20 @@ impl Dotnet {
         Self { program: program.into() }
     }
 
+    /// Deixa este mesmo `dotnet` ao alcance de um programa que o procure sozinho.
+    pub fn add_to_environment(&self, command: &mut Command) {
+        command.env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
+        let real = self.program.canonicalize().unwrap_or_else(|_| self.program.clone());
+        if let Some(dir) = real.parent().filter(|dir| dir.is_absolute()) {
+            let path = env::var_os("PATH").unwrap_or_default();
+            let dirs = std::iter::once(dir.to_path_buf()).chain(env::split_paths(&path));
+            if let Ok(path) = env::join_paths(dirs) {
+                command.env("PATH", path);
+            }
+            command.env("DOTNET_ROOT", dir);
+        }
+    }
+
     fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
         command
