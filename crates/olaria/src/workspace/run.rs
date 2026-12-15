@@ -1,8 +1,11 @@
 //! Compilar, executar, pacotes e terminais.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
 use olaria_core::{
     dotnet::DotnetError,
     msbuild::{self, parse_diagnostic},
@@ -25,9 +28,25 @@ pub(super) enum BuildKind {
 /// Compilação em andamento, resultado da última e programa em execução.
 #[derive(Default)]
 pub(super) struct RunState {
-    pub cancel: Option<Cancel>,
+    pub building: Option<Building>,
+    /// Compilação e o que vem depois dela. Descartar desiste do que ainda não aconteceu.
+    pub task: Option<Task<()>>,
+    /// Linhas com erros já vistas, pois o MSBuild repete todas no resumo final.
+    pub seen: HashSet<String>,
     pub problems: Vec<Problem>,
     pub program: Option<Entity<TerminalPanel>>,
+    /// Se o programa depurado já parou alguma vez.
+    pub has_stopped: bool,
+    pub _debugger: Option<Subscription>,
+}
+
+/// Compilação em andamento. Descartar interrompe o `dotnet`.
+pub(super) struct Building(Cancel);
+
+impl Drop for Building {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
 }
 
 impl Workspace {
@@ -56,20 +75,21 @@ impl Workspace {
     }
 
     /// Salva tudo e compila. Devolve `false` se não deu certo.
-    fn build(
+    pub(super) fn build(
         &mut self,
         kind: BuildKind,
         target: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<gpui_kit::Task<bool>> {
-        if self.run.cancel.is_some() {
+    ) -> Option<Task<bool>> {
+        if self.run.building.is_some() {
             return None;
         }
         let editor = self.editor()?.clone();
         let cancel = Cancel::default();
-        self.run.cancel = Some(cancel.clone());
+        self.run.building = Some(Building(cancel.clone()));
         self.run.problems.clear();
+        self.run.seen.clear();
         let release = editor.read(cx).run_choice().release;
         editor.update(cx, |editor, cx| {
             editor.output().update(cx, |output, cx| output.clear(cx));
@@ -138,9 +158,8 @@ impl Workspace {
     fn on_build_lines(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
         let before = self.run.problems.len();
         for line in lines {
-            // O MSBuild repete todos os erros no resumo final.
             if let Some(problem) = parse_diagnostic(&line)
-                && !self.run.problems.contains(&problem)
+                && self.run.seen.insert(line.trim().to_owned())
             {
                 self.run.problems.push(problem);
             }
@@ -152,7 +171,7 @@ impl Workspace {
     }
 
     fn finish_build(&mut self, cx: &mut Context<Self>) {
-        self.run.cancel = None;
+        self.run.building = None;
         if let Some(editor) = self.editor().cloned() {
             editor.update(cx, |editor, cx| editor.set_busy(None, cx));
         }
@@ -188,23 +207,23 @@ impl Workspace {
             return notify_error("Não há um projeto para compilar nesta pasta.", window, cx);
         };
         if let Some(building) = self.build(kind, target, window, cx) {
-            building.detach();
+            self.run.task = Some(cx.background_spawn(async move {
+                building.await;
+            }));
         }
     }
 
     /// Compila o projeto escolhido e o executa em um terminal.
     pub(super) fn start_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.editor().cloned() else { return };
-        let choice = editor.read(cx).run_choice().clone();
-        let Some(project) = choice.project.clone() else {
-            let message = "Esta solução não tem um projeto executável.";
-            return notify_error(message, window, cx);
-        };
+        let Some((choice, project)) = self.startup_choice(window, cx) else { return };
+        if self.run.building.is_some() {
+            return;
+        }
         self.stop_program(cx);
         let Some(building) = self.build(BuildKind::Build, project.clone(), window, cx) else {
             return;
         };
-        cx.spawn_in(window, async move |this, cx| {
+        self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
             if !building.await {
                 return;
             }
@@ -234,14 +253,24 @@ impl Workspace {
                 this.update_running(cx);
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     /// Interrompe a compilação ou o programa em execução.
     pub(super) fn stop_program(&mut self, cx: &mut Context<Self>) {
-        if let Some(cancel) = &self.run.cancel {
-            cancel.cancel();
+        match &self.run.building {
+            // A tarefa ainda precisa contar que a compilação foi interrompida.
+            Some(Building(cancel)) => cancel.cancel(),
+            None => self.run.task = None,
+        }
+        self.stop_running(cx);
+    }
+
+    /// Encerra o programa e a depuração, sem mexer em uma compilação em andamento.
+    pub(super) fn stop_running(&mut self, cx: &mut Context<Self>) {
+        if let Some(editor) = self.editor() {
+            let debugger = editor.read(cx).debugger().clone();
+            debugger.update(cx, |debugger, cx| debugger.stop(cx));
         }
         if let Some(program) = self.run.program.take() {
             program.update(cx, |program, cx| program.stop(cx));
@@ -280,6 +309,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if *event == TerminalEvent::Exited && self.run.program.as_ref() == Some(panel) {
+            self.stop_running(cx);
+        }
         if *event == TerminalEvent::CloseRequested {
             panel.update(cx, |panel, cx| panel.stop(cx));
             if let Some(editor) = self.editor().cloned() {
@@ -300,5 +332,19 @@ impl Workspace {
         let Some(editor) = self.editor() else { return String::new() };
         let terminals = editor.read(cx).terminals();
         terminals.map(|panel| panel.read(cx).contents()).collect::<Vec<_>>().join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaving_the_solution_interrupts_its_build() {
+        let cancel = Cancel::default();
+        let state = RunState { building: Some(Building(cancel.clone())), ..RunState::default() };
+        assert!(!cancel.is_cancelled());
+        drop(state);
+        assert!(cancel.is_cancelled());
     }
 }

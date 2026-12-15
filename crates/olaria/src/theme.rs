@@ -43,6 +43,9 @@ pub struct Accents {
     pub teal: Hsla,
     /// Dados, como JSON.
     pub olive: Hsla,
+    pub breakpoint: Hsla,
+    /// Linha em que o programa parou.
+    pub current_line: Hsla,
 }
 
 pub fn accents(cx: &App) -> Accents {
@@ -53,6 +56,8 @@ pub fn accents(cx: &App) -> Accents {
         blue: theme.info,
         teal: theme.cyan,
         olive: theme.success,
+        breakpoint: theme.danger,
+        current_line: theme.warning,
     }
 }
 

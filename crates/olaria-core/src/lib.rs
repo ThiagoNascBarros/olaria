@@ -3,7 +3,9 @@
 //! Não depende da interface. Tudo aqui é síncrono e pode bloquear em disco ou no `dotnet`;
 //! quem chama decide em que thread rodar.
 
+pub mod breakpoint;
 pub mod csharp;
+pub mod dap;
 pub mod document;
 pub mod dotnet;
 pub mod editorconfig;

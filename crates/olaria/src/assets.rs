@@ -53,6 +53,8 @@ app_icons! {
     Sun => "weather-sunny",
     Undo => "arrow-undo",
     Add => "add",
+    Breakpoint => "breakpoint",
+    CurrentLine => "current-line",
     ArrowDown => "arrow-down",
     ArrowUp => "arrow-up",
     Beaker => "beaker",

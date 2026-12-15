@@ -7,7 +7,11 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::fsutil::{read_json, write_json};
+use crate::{
+    breakpoint::Breakpoint,
+    document::hash,
+    fsutil::{read_json, write_json},
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,6 +19,7 @@ pub struct Session {
     pub documents: Vec<OpenDocument>,
     pub active: Option<PathBuf>,
     pub run: RunChoice,
+    pub breakpoints: Vec<Breakpoint>,
 }
 
 /// O que o botão Iniciar executa.
@@ -57,7 +62,12 @@ impl SessionStore {
         let name = solution.to_string_lossy().replace('%', "%25").replace('/', "%2F");
         // Nomes de arquivo têm limite de 255 bytes; o fim é a parte que distingue projetos.
         let start = name.ceil_char_boundary(name.len().saturating_sub(200));
-        self.dir.join(format!("{}.json", &name[start..]))
+        // O começo cortado ainda precisa distinguir duas cópias do mesmo projeto.
+        let prefix = match start {
+            0 => String::new(),
+            _ => format!("{:016x}-", hash(solution.as_os_str().as_encoded_bytes())),
+        };
+        self.dir.join(format!("{prefix}{}.json", &name[start..]))
     }
 
     pub fn load(&self, solution: &Path) -> io::Result<Session> {
@@ -85,6 +95,7 @@ mod tests {
             }],
             active: Some("/a/Program.cs".into()),
             run: RunChoice { release: true, ..Default::default() },
+            breakpoints: vec![Breakpoint { path: "/a/B.cs".into(), line: 4, condition: None }],
         };
         store.save(Path::new("/a/Loja.slnx"), &session).unwrap();
 
@@ -93,5 +104,7 @@ mod tests {
         let deep = PathBuf::from(format!("/{}/É.slnx", "á".repeat(500)));
         store.save(&deep, &session).unwrap();
         assert_eq!(store.load(&deep).unwrap(), session);
+        let copy = Path::new("/copia").join(deep.strip_prefix("/").unwrap());
+        assert_eq!(store.load(&copy).unwrap(), Session::default());
     }
 }

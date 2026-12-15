@@ -1,6 +1,14 @@
 //! Terminal integrado: o shell do usuário ou um programa em execução.
 
-use std::{collections::HashMap, ops::Range, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    ops::Range,
+    os::unix::ffi::OsStringExt as _,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
@@ -14,10 +22,10 @@ use alacritty_terminal::{
     vte::ansi::{Color, NamedColor},
 };
 use gpui_kit::{
-    App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, FontStyle,
-    FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
-    Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Pixels, Render,
-    Rgba, ScrollEvent, SharedString, Styled as _, StyledText, Task, Window, canvas,
+    App, AppContext as _, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable,
+    FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
+    Pixels, Render, Rgba, ScrollEvent, SharedString, Styled as _, StyledText, Task, Window, canvas,
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -88,6 +96,7 @@ pub struct TerminalPanel {
     terminal: Arc<FairMutex<Term<Proxy>>>,
     /// `None` se o programa não pôde ser iniciado.
     sender: Option<EventLoopSender>,
+    device: Option<PathBuf>,
     exit: Option<SharedString>,
     size: GridSize,
     cell_width: Pixels,
@@ -106,9 +115,9 @@ impl TerminalPanel {
         let proxy = Proxy(events);
         let terminal = Term::new(Config::default(), &size, proxy.clone());
         let terminal = Arc::new(FairMutex::new(terminal));
-        let (sender, exit) = match start(&command, size, terminal.clone(), proxy) {
-            Ok(sender) => (Some(sender), None),
-            Err(error) => (None, Some(format!("Não foi possível iniciar: {error}").into())),
+        let (sender, device, exit) = match start(&command, size, terminal.clone(), proxy) {
+            Ok((sender, device)) => (Some(sender), Some(device), None),
+            Err(error) => (None, None, Some(format!("Não foi possível iniciar: {error}").into())),
         };
         let task = cx.spawn(async move |this, cx| {
             while let Ok(event) = received.recv().await {
@@ -133,6 +142,7 @@ impl TerminalPanel {
             command,
             terminal,
             sender,
+            device,
             exit,
             size,
             cell_width: px(8.),
@@ -148,14 +158,30 @@ impl TerminalPanel {
 
     /// Encerra o programa como se a janela do terminal tivesse sido fechada.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
+        self.finish("Interrompido".into(), cx);
+    }
+
+    /// Encerra o terminal com uma mensagem no rodapé.
+    pub fn finish(&mut self, message: SharedString, cx: &mut Context<Self>) {
         if let Some(sender) = self.sender.take() {
-            sender.send(Msg::Shutdown).ok();
+            // O que o programa escreveu por último ainda pode estar a caminho da tela.
+            let timer = cx.background_executor().timer(Duration::from_millis(200));
+            cx.background_spawn(async move {
+                timer.await;
+                sender.send(Msg::Shutdown).ok();
+            })
+            .detach();
         }
         if self.exit.is_none() {
-            self.exit = Some("Interrompido".into());
+            self.exit = Some(message);
             cx.emit(TerminalEvent::Exited);
         }
         cx.notify();
+    }
+
+    /// Terminal do sistema, como `/dev/pts/3`, para outro processo usar. `None` se não abriu.
+    pub fn device(&self) -> Option<&Path> {
+        self.device.as_deref()
     }
 
     /// Tudo que está na tela e no histórico.
@@ -239,6 +265,16 @@ impl TerminalPanel {
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(LINE_HEIGHT)).y / px(LINE_HEIGHT);
         let lines = if delta > 0. { delta.ceil() } else { delta.floor() } as i32;
+        let mode = *self.terminal.lock().mode();
+        if mode.contains(TermMode::ALT_SCREEN) {
+            // Programas de tela cheia, como o less, não usam o histórico: rolam com as setas.
+            let arrow = if lines > 0 { "up" } else { "down" };
+            let keystroke = Keystroke { key: arrow.into(), ..Keystroke::default() };
+            if let Some(bytes) = key_bytes(&keystroke, mode.contains(TermMode::APP_CURSOR)) {
+                self.write(bytes.repeat(lines.unsigned_abs() as usize));
+            }
+            return;
+        }
         self.terminal.lock().scroll_display(Scroll::Delta(lines));
         cx.notify();
     }
@@ -372,7 +408,7 @@ fn start(
     size: GridSize,
     terminal: Arc<FairMutex<Term<Proxy>>>,
     proxy: Proxy,
-) -> std::io::Result<EventLoopSender> {
+) -> std::io::Result<(EventLoopSender, PathBuf)> {
     let mut environment = command.environment.clone();
     environment.insert("TERM".into(), "xterm-256color".into());
     environment.insert("COLORTERM".into(), "truecolor".into());
@@ -383,10 +419,12 @@ fn start(
         env: environment,
     };
     let pty = tty::new(&options, window_size(size, px(8.)), 0)?;
+    let device = rustix::pty::ptsname(pty.file(), Vec::new())?;
+    let device = PathBuf::from(OsString::from_vec(device.into_bytes()));
     let event_loop = EventLoop::new(terminal, proxy, pty, true, false)?;
     let sender = event_loop.channel();
     event_loop.spawn();
-    Ok(sender)
+    Ok((sender, device))
 }
 
 fn window_size(size: GridSize, cell_width: Pixels) -> WindowSize {

@@ -149,7 +149,7 @@ impl Document {
 }
 
 /// FNV-1a. Vai para o arquivo de sessão, então não pode mudar entre versões do Rust.
-fn hash(bytes: &[u8]) -> u64 {
+pub(crate) fn hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     })

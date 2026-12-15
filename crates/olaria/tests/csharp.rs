@@ -46,23 +46,12 @@ fn open_shop() -> (Ui, PathBuf) {
 }
 
 impl Ui {
-    fn type_text(&mut self, text: &str) {
-        for letter in text.chars() {
-            self.with(|window, cx| window.input(&letter.to_string(), cx));
-        }
-    }
-
     fn text_and_cursor(&mut self) -> (String, (u32, u32)) {
         let workspace = self.workspace.clone();
         self.with(|_, cx| {
             let active = workspace.read(cx).editor().unwrap().read(cx).active().unwrap().read(cx);
             (active.text(cx).to_string(), active.cursor(cx))
         })
-    }
-
-    fn errors(&mut self) -> Vec<String> {
-        let workspace = self.workspace.clone();
-        self.with(|_, cx| workspace.read(cx).problem_codes(cx))
     }
 
     fn has_completions(&mut self) -> bool {

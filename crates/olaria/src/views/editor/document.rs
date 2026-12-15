@@ -4,14 +4,16 @@ use std::{ffi::OsStr, ops::Range, path::PathBuf};
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
-        input::{Editor, EditorState, InputEvent, RopeExt as _, TabSize},
+        input::{
+            Editor, EditorState, GutterColumn, InputEvent, InputHitArea, RopeExt as _, TabSize,
+        },
     },
     div,
     prelude::FluentBuilder as _,
@@ -36,6 +38,8 @@ pub enum DocumentEvent {
     Open(PathBuf, (u32, u32)),
     /// Trocas, talvez em vários arquivos, pedidas por uma refatoração.
     ApplyEdits(FileEdits),
+    /// Clique na margem, ao lado desta linha, a partir de 0.
+    GutterClicked(usize),
 }
 
 pub struct DocumentPanel {
@@ -311,9 +315,25 @@ impl Focusable for DocumentPanel {
 
 impl Render for DocumentPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(
-            // Sem isto, o editor usaria a borda dos campos, forte demais para um painel.
-            Editor::new(&self.editor).h_full().border_color(cx.theme().border),
-        )
+        let editor = self.editor.clone();
+        div()
+            .size_full()
+            .capture_any_mouse_down(cx.listener(move |_, event: &MouseDownEvent, _, cx| {
+                let hit = editor.read(cx).hit_test(event.position);
+                if let Some(hit) = hit
+                    && event.button == MouseButton::Left
+                    && let InputHitArea::Gutter { column, .. } = hit.area
+                    // A coluna de dobrar código tem o clique dela.
+                    && column != Some(GutterColumn::FoldIcons)
+                    && let Some(row) = hit.row
+                {
+                    cx.stop_propagation();
+                    cx.emit(DocumentEvent::GutterClicked(row));
+                }
+            }))
+            .child(
+                // Sem isto, o editor usaria a borda dos campos, forte demais para um painel.
+                Editor::new(&self.editor).h_full().border_color(cx.theme().border),
+            )
     }
 }
