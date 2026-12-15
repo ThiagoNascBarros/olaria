@@ -16,6 +16,7 @@ use gpui_kit::{
         CodeActionProvider, CompletionProvider, DefinitionProvider, EditorState, HoverProvider,
         Rope, RopeExt as _,
     },
+    component::{WindowExt as _, notification::Notification},
 };
 use lsp_types::{
     CodeAction, CompletionContext, CompletionItem, CompletionResponse, Documentation, Hover,
@@ -404,7 +405,7 @@ impl CSharp {
             if result.is_null() {
                 return Err(anyhow!("Não há nada para renomear no cursor."));
             }
-            Ok(file_edits(serde_json::from_value(result)?))
+            file_edits(serde_json::from_value(result)?)
         })
     }
 
@@ -503,8 +504,11 @@ fn to_position_edit(edit: TextEdit) -> PositionEdit {
     }
 }
 
-fn file_edits(edit: WorkspaceEdit) -> FileEdits {
-    use lsp_types::{DocumentChangeOperation, DocumentChanges, OneOf};
+/// Trocas por arquivo. Um arquivo que ainda não existe deve ser criado com elas.
+///
+/// Recusa o que não sabe fazer por inteiro: aplicar só uma parte poderia apagar código.
+fn file_edits(edit: WorkspaceEdit) -> Result<FileEdits> {
+    use lsp_types::{DocumentChangeOperation, DocumentChanges, OneOf, ResourceOp};
     let mut files: FileEdits = Vec::new();
     let mut add = |uri: &Uri, edits: Vec<TextEdit>| {
         if let Some(path) = uri_to_path(uri.as_str()) {
@@ -516,13 +520,21 @@ fn file_edits(edit: WorkspaceEdit) -> FileEdits {
     }
     let documents = match edit.document_changes {
         Some(DocumentChanges::Edits(edits)) => edits,
-        Some(DocumentChanges::Operations(operations)) => operations
-            .into_iter()
-            .filter_map(|operation| match operation {
-                DocumentChangeOperation::Edit(edit) => Some(edit),
-                DocumentChangeOperation::Op(_) => None,
-            })
-            .collect(),
+        Some(DocumentChanges::Operations(operations)) => {
+            let mut edits = Vec::new();
+            for operation in operations {
+                match operation {
+                    DocumentChangeOperation::Edit(edit) => edits.push(edit),
+                    DocumentChangeOperation::Op(ResourceOp::Create(_)) => {}
+                    DocumentChangeOperation::Op(_) => {
+                        anyhow::bail!(
+                            "ela renomeia ou exclui arquivos, o que ainda não é possível"
+                        );
+                    }
+                }
+            }
+            edits
+        }
         None => Vec::new(),
     };
     for document in documents {
@@ -532,7 +544,7 @@ fn file_edits(edit: WorkspaceEdit) -> FileEdits {
         });
         add(&document.text_document.uri, edits.collect());
     }
-    files
+    Ok(files)
 }
 
 /// Começo da palavra que termina em `offset`.
@@ -746,33 +758,68 @@ impl CodeActionProvider for Provider {
         state: Entity<EditorState>,
         action: CodeAction,
         _: bool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<()>> {
-        let text = state.read(cx).text().clone();
-        let Some(client) = self.client(&text, cx) else { return Task::ready(Ok(())) };
-        let service = self.service.clone();
-        let path = self.path.clone();
-        let before =
-            service.read_with(cx, |service, cx| service.open_texts(cx)).unwrap_or_default();
+        let window = window.window_handle();
+        let provider = Self { service: self.service.clone(), path: self.path.clone() };
+        // O kit chama isto de dentro de uma alteração do editor, e lê-lo aqui derrubaria o
+        // aplicativo. Dentro da tarefa, a alteração já terminou.
         cx.spawn(async move |cx| {
-            let action = match action.edit {
-                Some(_) => action,
-                None => {
-                    let params = serde_json::to_value(&action)?;
-                    serde_json::from_value(request(&client, "codeAction/resolve", params).await?)?
+            let Self { service, path } = &provider;
+            let (client, before) = cx.update(|cx| {
+                let text = state.read(cx).text().clone();
+                let before = service.read_with(cx, |service, cx| service.open_texts(cx));
+                (provider.client(&text, cx), before.unwrap_or_default())
+            });
+            let Some(client) = client else { return Ok(()) };
+            let result = resolve(&client, action).await;
+            let problem = match result {
+                Ok(edits) if edits.is_empty() => "Esta ação não tem o que mudar aqui.".to_owned(),
+                Ok(edits) => {
+                    service.update(cx, |service, cx| {
+                        let open = service.documents.get(path);
+                        if let Some(panel) = open.and_then(|open| open.panel.upgrade()) {
+                            let event = DocumentEvent::ApplyEdits(edits, before);
+                            panel.update(cx, |_, cx| cx.emit(event));
+                        }
+                    })?;
+                    return Ok(());
                 }
+                Err(error) => format!("Não foi possível aplicar a ação: {error}"),
             };
-            let edits = action.edit.map(file_edits).unwrap_or_default();
-            service.update(cx, |service, cx| {
-                let panel = service.documents.get(&path).and_then(|open| open.panel.upgrade());
-                if let Some(panel) = panel {
-                    panel.update(cx, |_, cx| cx.emit(DocumentEvent::ApplyEdits(edits, before)));
-                }
-            })?;
+            window
+                .update(cx, |_, window, cx| {
+                    window.push_notification(Notification::warning(problem), cx);
+                })
+                .ok();
             Ok(())
         })
     }
+}
+
+/// Pede ao servidor as trocas de uma ação escolhida.
+async fn resolve(client: &LspClient, action: CodeAction) -> Result<FileEdits> {
+    let edit = match action.edit {
+        Some(edit) => Some(edit),
+        None => {
+            let flavors = action.data.as_ref().and_then(|data| data.get("FixAllFlavors"));
+            let is_fix_all = flavors.is_some_and(Value::is_array);
+            let mut params = serde_json::to_value(&action)?;
+            let method = match is_fix_all {
+                true => {
+                    // shortcut: "Corrigir Tudo" vale para o arquivo; projeto e solução pediriam
+                    // uma tela para escolher.
+                    params["scope"] = "Document".into();
+                    "codeAction/resolveFixAll"
+                }
+                false => "codeAction/resolve",
+            };
+            let resolved = request(client, method, params).await?;
+            serde_json::from_value::<CodeAction>(resolved)?.edit
+        }
+    };
+    edit.map(file_edits).transpose().map(Option::unwrap_or_default)
 }
 
 fn has_nested(action: &CodeAction) -> bool {

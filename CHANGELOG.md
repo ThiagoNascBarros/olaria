@@ -1,5 +1,17 @@
 # Novidades
 
+## 0.1.2
+
+### Correções
+
+- Escolher uma ação rápida fechava o aplicativo
+- As ações "Corrigir Tudo" e "Mover tipo para outro arquivo" não faziam nada
+- Uma ação que não pode ser aplicada agora explica o motivo
+
+### Para instalar
+
+Baixe o `.deb` abaixo e instale com `sudo apt install ./olaria_0.1.2_amd64.deb`. Precisa de Wayland com Vulkan, em Ubuntu 24.04, Debian 13 ou mais novos, e do .NET SDK 10. O que a Olaria faz está nas notas da [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0).
+
 ## 0.1.1
 
 ### Correção

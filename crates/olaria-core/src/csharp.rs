@@ -68,7 +68,7 @@ pub fn initialize_params(root: &Path) -> Value {
             "workspace": {
                 "configuration": true,
                 "diagnostics": {"refreshSupport": true},
-                "workspaceEdit": {"documentChanges": true},
+                "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]},
                 // Sem registro dinâmico, o próprio servidor vigia os arquivos do projeto.
                 "didChangeWatchedFiles": {"dynamicRegistration": false},
             },
