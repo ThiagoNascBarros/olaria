@@ -4,6 +4,7 @@ mod debug;
 mod document;
 mod explorer;
 mod find;
+mod git;
 mod output;
 mod packages;
 mod problems;
@@ -35,6 +36,7 @@ use olaria_core::{
     document::Document,
     dotnet::Dotnet,
     editorconfig::EditorStyle,
+    git::{Branch, Commit, Status},
     search::{SearchQuery, SearchResults},
     session::RunChoice,
     solution::{DirEntry, Project, Solution},
@@ -44,6 +46,7 @@ pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{DocumentEvent, DocumentPanel};
 pub use explorer::{ExplorerEvent, ExplorerPanel};
 pub use find::{FindEvent, FindPanel};
+pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
@@ -71,6 +74,7 @@ pub enum EditorEvent {
     Terminal(Entity<TerminalPanel>, TerminalEvent),
     Log(String),
     Tests(TestsEvent),
+    Git(GitEvent),
 }
 
 /// O que pode ser iniciado na solução.
@@ -91,6 +95,9 @@ pub struct EditorView {
     find: Entity<FindPanel>,
     problems: Entity<ProblemsPanel>,
     tests: Entity<TestsPanel>,
+    git: Entity<GitPanel>,
+    history: Entity<HistoryPanel>,
+    diff: Option<(Entity<DiffPanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
     /// Situação do suporte a C#, para a barra de status.
     language: SharedString,
@@ -102,7 +109,7 @@ pub struct EditorView {
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 7],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -120,7 +127,15 @@ impl EditorView {
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
         let tests = cx.new(TestsPanel::new);
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
+        let git = cx.new(|cx| GitPanel::new(window, cx));
+        let history = cx.new(HistoryPanel::new);
         let subscriptions = [
+            cx.subscribe(&git, |_, _, event: &GitEvent, cx| {
+                cx.emit(EditorEvent::Git(event.clone()));
+            }),
+            cx.subscribe(&history, |_, _, event: &GitEvent, cx| {
+                cx.emit(EditorEvent::Git(event.clone()));
+            }),
             cx.subscribe(&tests, |_, _, event: &TestsEvent, cx| {
                 cx.emit(EditorEvent::Tests(event.clone()));
             }),
@@ -147,6 +162,7 @@ impl EditorView {
         dock.update(cx, |dock, cx| {
             let explorer = DockLayout::tabs()
                 .panel_view(panel_handle(explorer.clone()), cx)
+                .panel_view(panel_handle(git.clone()), cx)
                 .panel_view(panel_handle(tests.clone()), cx);
             dock.set_dock(DockPlacement::Right, explorer, window, cx);
             dock.set_dock_size(DockPlacement::Right, px(320.), window, cx);
@@ -154,7 +170,8 @@ impl EditorView {
                 .panel_view(panel_handle(output.clone()), cx)
                 .panel_view(panel_handle(problems.clone()), cx)
                 .panel_view(panel_handle(find.clone()), cx)
-                .panel_view(panel_handle(test_result.clone()), cx);
+                .panel_view(panel_handle(test_result.clone()), cx)
+                .panel_view(panel_handle(history.clone()), cx);
             dock.set_dock(DockPlacement::Bottom, output, window, cx);
             dock.set_dock_size(DockPlacement::Bottom, px(200.), window, cx);
         });
@@ -169,6 +186,9 @@ impl EditorView {
             find,
             problems,
             tests,
+            git,
+            history,
+            diff: None,
             test_result,
             language: SharedString::default(),
             run_options: RunOptions::default(),
@@ -234,6 +254,83 @@ impl EditorView {
         if let Some((panel, _)) = panels.find(|(panel, _)| panel.read(cx).kind() == kind) {
             self.show_panel(&panel.clone(), DockPlacement::Bottom, window, cx);
         }
+    }
+
+    pub fn git(&self) -> &Entity<GitPanel> {
+        &self.git
+    }
+
+    pub fn history(&self) -> &Entity<HistoryPanel> {
+        &self.history
+    }
+
+    pub fn diff(&self) -> Option<&Entity<DiffPanel>> {
+        self.diff.as_ref().map(|(diff, _)| diff)
+    }
+
+    pub fn set_git(
+        &mut self,
+        status: Option<Status>,
+        branches: Vec<Branch>,
+        commits: Vec<Commit>,
+        cx: &mut Context<Self>,
+    ) {
+        self.git.update(cx, |git, cx| git.set(status, branches, cx));
+        self.history.update(cx, |history, cx| history.set(commits, cx));
+        // A branch também aparece na barra de status.
+        cx.notify();
+    }
+
+    /// Mostra as diferenças na aba delas, que é sempre a mesma.
+    pub fn show_diff(
+        &mut self,
+        source: DiffSource,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = match self.diff() {
+            Some(panel) => panel.clone(),
+            None => {
+                let panel = cx.new(|cx| DiffPanel::new(source.clone(), cx));
+                let subscription = cx.subscribe(&panel, |_, _, event: &GitEvent, cx| {
+                    cx.emit(EditorEvent::Git(event.clone()));
+                });
+                self.diff = Some((panel.clone(), subscription));
+                self.dock.update(cx, |dock, cx| {
+                    let handle = panel_handle(panel.clone());
+                    dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+                });
+                panel
+            }
+        };
+        panel.update(cx, |panel, cx| panel.show(source, text, cx));
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// Atualiza as diferenças, se a aba ainda mostra as mesmas.
+    pub fn update_diff(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
+        if let Some(panel) = self.diff() {
+            panel.clone().update(cx, |panel, cx| {
+                if *panel.source() == source {
+                    panel.show(source, text, cx);
+                }
+            });
+        }
+    }
+
+    pub fn close_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = self.diff.take() {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+    }
+
+    pub fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.git.clone(), DockPlacement::Right, window, cx);
+    }
+
+    pub fn show_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.history.clone(), DockPlacement::Bottom, window, cx);
     }
 
     pub fn tests(&self) -> &Entity<TestsPanel> {
@@ -749,8 +846,21 @@ impl EditorView {
         let bar =
             h_flex().h(px(26.)).px_3().gap_4().text_xs().text_color(cx.theme().muted_foreground);
         let language = self.language.clone();
+        let branch = self.git.read(cx).status().map(|status| {
+            let name = status.branch.clone().unwrap_or_else(|| "sem branch".into());
+            h_flex()
+                .gap_1()
+                .child(Icon::new(AppIcon::Branch).xsmall())
+                .child(name)
+                .when(status.ahead > 0, |label| label.child(format!("↑{}", status.ahead)))
+                .when(status.behind > 0, |label| label.child(format!("↓{}", status.behind)))
+        });
         let Some(active) = self.active.as_ref().map(|active| active.read(cx)) else {
-            return bar.child(self.busy.unwrap_or("Pronto")).child(div().flex_1()).child(language);
+            return bar
+                .child(self.busy.unwrap_or("Pronto"))
+                .child(div().flex_1())
+                .children(branch)
+                .child(language);
         };
         let (line, column) = active.cursor(cx);
         let document = active.document();
@@ -762,6 +872,7 @@ impl EditorView {
         };
         bar.child(self.busy.unwrap_or(idle))
             .child(div().flex_1())
+            .children(branch)
             .child(language)
             .child(format!("Ln {line}, Col {column}"))
             .child(document.line_ending().label())

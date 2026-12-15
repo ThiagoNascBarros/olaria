@@ -1,6 +1,7 @@
 //! A janela da Olaria: liga os eventos das telas ao backend.
 
 mod debug;
+mod git;
 mod run;
 mod testing;
 
@@ -46,6 +47,7 @@ use olaria_core::{
     solution::{Solution, SolutionError, list_dir},
 };
 
+use git::GitState;
 use run::{BuildKind, RunState};
 
 use crate::{
@@ -53,8 +55,9 @@ use crate::{
         Build, Clean, CloseDocument, CloseSolution, Debug, EditCondition, FindInFiles,
         FindReferences, FormatDocument, GoToFile, ManagePackages, NewProject, NewTerminal,
         OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, Run, RunTests, Save, SaveAll,
-        ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop, ToggleBreakpoint,
-        ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
+        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
+        ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
+        UseSystemTheme, set_menus,
     },
     assets::AppIcon,
     debugger::Debugger,
@@ -110,6 +113,7 @@ pub struct Workspace {
     editor: Option<Open<EditorView>>,
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
     run: RunState,
+    git: GitState,
     go_to_file: Option<Open<GoToFileView>>,
     /// Interrompe a busca anterior quando outra começa.
     search_cancel: Arc<AtomicBool>,
@@ -137,7 +141,11 @@ impl Workspace {
                 {
                     let explorer = editor.view.read(cx).explorer().clone();
                     explorer.update(cx, |explorer, cx| explorer.reload(cx));
-                    this.discover_tests(cx);
+                    this.refresh(cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        Self::reload_changed(&this, cx).await;
+                    })
+                    .detach();
                 }
             }),
         ];
@@ -170,6 +178,7 @@ impl Workspace {
             editor: None,
             language: None,
             run: RunState::default(),
+            git: GitState::default(),
             go_to_file: None,
             search_cancel: Arc::default(),
             last_session: Session::default(),
@@ -181,6 +190,12 @@ impl Workspace {
         this.focus_handle.focus(window, cx);
         this.refresh_recents(window, cx);
         this
+    }
+
+    /// Procura o que mudou no disco fora da Olaria.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.discover_tests(cx);
+        self.refresh_git(cx);
     }
 
     pub fn editor(&self) -> Option<&Entity<EditorView>> {
@@ -350,6 +365,7 @@ impl Workspace {
             this.run = RunState { _debugger: Some(debugging), ..RunState::default() };
             this.start_language(&editor, cx);
             this.discover_tests(cx);
+            this.start_git(window, cx);
             this.show(Screen::Editor, window, cx);
             editor
         });
@@ -537,6 +553,7 @@ impl Workspace {
                 self.open_file(editor, path.clone(), Some(*position), window, cx);
             }
             EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
+            EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
             EditorEvent::ApplyEdits(edits) => self.apply_file_edits(edits.clone(), window, cx),
@@ -722,7 +739,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let title = format!("Renomear {current}");
             let Some(name) = ask_text(title, "Renomear", current.clone(), cx).await else { return };
-            if name == current {
+            if name.is_empty() || name == current {
                 return;
             }
             let request = language.read_with(cx, |language, cx| language.rename(&panel, name, cx));
@@ -953,6 +970,7 @@ impl Workspace {
         // Com a janela fechando, nada disto seria encerrado sozinho.
         self.stop_program(cx);
         self.run = RunState::default();
+        self.git = GitState::default();
         if self.editor.as_ref().is_none_or(|open| open.session_observer.is_none()) {
             // As abas ainda estavam voltando: gravar agora apagaria as que faltam.
             return;
@@ -1056,7 +1074,11 @@ impl Workspace {
             };
             match result {
                 Ok(()) => {
-                    this.update(cx, |this, cx| this.discover_tests(cx)).ok();
+                    this.update(cx, |this, cx| {
+                        this.discover_tests(cx);
+                        this.refresh_git(cx);
+                    })
+                    .ok();
                     return true;
                 }
                 Err(DocumentError::ChangedOnDisk(path)) => {
@@ -1415,6 +1437,16 @@ impl Render for Workspace {
                 .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
                 .on_action(cx.listener(|this, _: &RunTests, window, cx| {
                     this.run_all_tests(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ShowGit, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_git(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_history(window, cx));
+                    }
                 }))
                 .on_action(cx.listener(|this, _: &ShowTests, window, cx| {
                     if let Some(editor) = this.editor().cloned() {

@@ -70,7 +70,7 @@ pub async fn ask<T: Copy + 'static>(
     receiver.recv().await.ok()
 }
 
-/// Pede um texto curto. `None` se o usuário desistir ou deixar em branco.
+/// Pede um texto curto, que pode vir vazio. `None` se o usuário desistir.
 pub async fn ask_text(
     title: impl Into<SharedString>,
     confirm: &'static str,
@@ -128,5 +128,5 @@ pub async fn ask_text(
         });
     })
     .ok()?;
-    receiver.recv().await.ok().filter(|text| !text.is_empty())
+    receiver.recv().await.ok()
 }

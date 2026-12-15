@@ -70,6 +70,7 @@ app_icons! {
     StepOut => "arrow-step-out",
     StepOver => "arrow-step-over",
     Stop => "stop",
+    Sync => "arrow-sync",
     Subtract => "subtract",
     Wrench => "wrench",
     Warning => "warning",
