@@ -30,10 +30,27 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 As etapas 0 a 7 formam a primeira versão.
 
-## Como executar
+## Como instalar
 
-Precisa de uma sessão Wayland com driver Vulkan, do [Rust](https://rustup.rs) e do
-[.NET SDK 10](https://learn.microsoft.com/dotnet/core/install/linux). No Ubuntu:
+Baixe o `.deb` da [última versão](https://github.com/ThiagoNascBarros/olaria/releases/latest) e, na
+pasta em que ele ficou:
+
+```bash
+sudo apt install ./olaria_*_amd64.deb
+```
+
+Precisa de uma sessão Wayland com driver Vulkan, em Ubuntu 24.04, Debian 13 ou mais novos, e do
+[.NET SDK 10](https://learn.microsoft.com/dotnet/core/install/linux). O que muda em cada versão está
+no [CHANGELOG](CHANGELOG.md).
+
+Na primeira vez que precisa deles, a Olaria baixa para `~/.local/share/olaria/tools`:
+
+- o servidor oficial de C#, [Roslyn](https://github.com/dotnet/roslyn) (MIT), do NuGet
+- o depurador [netcoredbg](https://github.com/Samsung/netcoredbg) (MIT), conferindo o SHA-256
+
+## Como compilar
+
+Além do que está acima, precisa do [Rust](https://rustup.rs) e, no Ubuntu:
 
 ```bash
 sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig-dev
@@ -46,16 +63,14 @@ cargo run --release
 A primeira compilação demora, porque inclui o framework de interface. O `rustup` baixa sozinho a
 versão do Rust que o projeto usa. Para abrir algo direto: `cargo run --release -- caminho/Loja.slnx`.
 
-O suporte a C# vem do servidor oficial [Roslyn](https://github.com/dotnet/roslyn) (MIT). Ao abrir a
-primeira solução, a Olaria o baixa do NuGet para `~/.local/share/olaria/tools`.
-
 ## Desenvolvimento
 
 | Pasta | Conteúdo |
 |---|---|
 | `crates/olaria-core` | Backend: projetos, soluções, documentos e preferências. Não conhece a interface |
 | `crates/olaria/src/views` | Telas: mostram os dados que recebem e emitem eventos |
-| `crates/olaria/src/workspace.rs` | Conexão: leva os eventos das telas ao backend |
+| `crates/olaria/src/workspace` | Conexão: leva os eventos das telas ao backend |
+| `packaging` | Pacote `.deb` |
 
 ```bash
 cargo test --workspace
@@ -68,7 +83,7 @@ imagem de cada passo:
 OLARIA_SHOTS=/tmp/olaria cargo test -p olaria --test flow
 ```
 
-O teste que usa o .NET de verdade só roda com `cargo test -- --include-ignored`.
+Os testes que usam o .NET de verdade só rodam com `cargo test -- --include-ignored`.
 
 ## Branches
 
@@ -79,6 +94,13 @@ O projeto segue o gitflow:
 - `feature/<nome>`: sai de `develop` e volta para `develop`
 - `release/<versão>`: sai de `develop` e vai para `main` e `develop`
 - `hotfix/<versão>`: sai de `main` e vai para `main` e `develop`
+
+## Lançamento
+
+1. Em `release/<versão>`, atualizar `version` no `Cargo.toml` e o `CHANGELOG.md`
+2. Integrar em `main` e marcar com a tag `v<versão>`
+3. O GitHub Actions compila, testa a instalação e publica o `.deb` em Releases
+4. Integrar de volta em `develop`
 
 ## Origem
 

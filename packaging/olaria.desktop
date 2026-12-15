@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Olaria
+GenericName=IDE para C# e .NET
+Comment=Crie, depure e teste programas em C# e .NET
+Exec=olaria %f
+Icon=olaria
+Terminal=false
+Categories=Development;IDE;
+Keywords=csharp;dotnet;ide;editor;
+MimeType=application/x-olaria-solution;application/x-olaria-project;
+StartupWMClass=olaria
+StartupNotify=true
