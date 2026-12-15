@@ -5024,6 +5024,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tree-sitter",
+ "tree-sitter-c-sharp",
 ]
 
 [[package]]

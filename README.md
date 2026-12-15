@@ -10,11 +10,11 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 <!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-### 🟩🟩🟩🟩🟩 ┃ 🟧⬜⬜⬜
+### 🟩🟩🟩🟩🟩 ┃ 🟩🟧⬜⬜
 
-**5 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+**6 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
 
-**Etapa atual: 5. Testes.** A próxima entrega encontra, executa e depura testes pelo Gerenciador de Testes.
+**Etapa atual: 6. Git.** A próxima entrega traz alterações, commits, branches, diferenças e histórico do Git.
 
 | Etapa | Entrega | Situação |
 |---|---|---|
@@ -23,8 +23,8 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 | 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar | 🟩 Concluída |
 | 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução | 🟩 Concluída |
 | 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | 🟩 Concluída |
-| **5. Testes** | Explorador de testes, cobertura | 🟧 Em andamento |
-| 6. Git | Alterações, histórico, branches, conflitos | ⬜ Pendente |
+| 5. Testes | Encontrar, executar e depurar testes | 🟩 Concluída |
+| **6. Git** | Alterações, histórico, branches, conflitos | 🟧 Em andamento |
 | 7. Web | Razor, arquivos `.http`, Hot Reload | ⬜ Pendente |
 | 8. IA e extensões | Assistente, MCP, API de extensões | ⬜ Pendente |
 

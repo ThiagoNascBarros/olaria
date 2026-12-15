@@ -56,6 +56,7 @@ impl SdkVersion {
 #[derive(Debug, Clone)]
 pub struct Dotnet {
     program: PathBuf,
+    environment: Vec<(&'static str, &'static str)>,
 }
 
 impl Dotnet {
@@ -74,7 +75,13 @@ impl Dotnet {
     }
 
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into() }
+        Self { program: program.into(), environment: Vec::new() }
+    }
+
+    /// Acrescenta uma variável de ambiente aos comandos.
+    pub fn with_variable(mut self, name: &'static str, value: &'static str) -> Self {
+        self.environment.push((name, value));
+        self
     }
 
     /// Deixa este mesmo `dotnet` ao alcance de um programa que o procure sozinho.
@@ -97,6 +104,7 @@ impl Dotnet {
             .env("DOTNET_NOLOGO", "1")
             .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
             .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
+            .envs(self.environment.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

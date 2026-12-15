@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, path::PathBuf};
 
-use gpui_kit::{AppContext as _, Context, Entity, Window};
+use gpui_kit::{AppContext as _, AsyncWindowContext, Context, Entity, WeakEntity, Window};
 use olaria_core::{
     dap::Launch,
     msbuild::{self, LaunchProfile},
@@ -39,15 +39,8 @@ impl Workspace {
             if !building.await {
                 return;
             }
-            let tool = debugger.read_with(cx, |debugger, _| debugger.tool().clone());
-            if !tool.is_installed() {
-                this.update(cx, |this, cx| this.log("Baixando o depurador (netcoredbg)...", cx))
-                    .ok();
-                if let Err(error) = cx.background_spawn(async move { tool.install() }).await {
-                    let message = format!("Não foi possível baixar o depurador: {error}");
-                    cx.update(|window, cx| notify_error(message, window, cx)).ok();
-                    return;
-                }
+            if !Self::ensure_debugger(&this, &debugger, cx).await {
+                return;
             }
             let Ok(dotnet) = this.read_with(cx, |this, _| this.dotnet.clone()) else { return };
             let preparing = cx.background_spawn({
@@ -72,6 +65,25 @@ impl Workspace {
             })
             .ok();
         }));
+    }
+
+    /// Baixa o depurador se for a primeira vez. Devolve `false`, com um aviso, se não deu.
+    pub(super) async fn ensure_debugger(
+        this: &WeakEntity<Self>,
+        debugger: &Entity<Debugger>,
+        cx: &mut AsyncWindowContext,
+    ) -> bool {
+        let tool = debugger.read_with(cx, |debugger, _| debugger.tool().clone());
+        if tool.is_installed() {
+            return true;
+        }
+        this.update(cx, |this, cx| this.log("Baixando o depurador (netcoredbg)...", cx)).ok();
+        let Err(error) = cx.background_spawn(async move { tool.install() }).await else {
+            return true;
+        };
+        let message = format!("Não foi possível baixar o depurador: {error}");
+        cx.update(|window, cx| notify_error(message, window, cx)).ok();
+        false
     }
 
     fn launch(
