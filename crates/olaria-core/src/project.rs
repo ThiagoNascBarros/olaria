@@ -161,15 +161,18 @@ impl NewProject {
         let temp = self.layout_in(&staging.path().join(self.solution_name()));
         fs::create_dir(&temp.root).map_err(io_error(&temp.root))?;
 
+        // Caminhos relativos à pasta temporária: a saída mostrada ao usuário não cita o nome dela.
+        let project_dir = if self.solution.is_some() { self.name.as_str() } else { "." };
+
         let mut new_solution = args(&["new", "sln", "--format", "slnx", "--name"]);
         new_solution.push(self.solution_name().into());
-        new_solution.extend(["--output".into(), temp.root.clone().into()]);
+        new_solution.extend(["--output".into(), ".".into()]);
         dotnet.run(&new_solution, &temp.root, on_line)?;
 
         let mut new_project = args(&["new", "console", "--language", "C#", "--no-restore"]);
         new_project.extend(["--framework".into(), framework.into()]);
         new_project.extend(["--name".into(), self.name.clone().into()]);
-        new_project.extend(["--output".into(), temp.project_dir.clone().into()]);
+        new_project.extend(["--output".into(), project_dir.into()]);
         if self.use_program_main {
             new_project.push("--use-program-main".into());
         }
@@ -179,9 +182,9 @@ impl NewProject {
         dotnet.run(&new_project, &temp.root, on_line)?;
 
         let mut add = args(&["sln"]);
-        add.push(temp.solution_file.clone().into());
+        add.push(format!("{}.slnx", self.solution_name()).into());
         add.push("add".into());
-        add.push(temp.project_file.clone().into());
+        add.push(PathBuf::from(project_dir).join(format!("{}.csproj", self.name)).into());
         dotnet.run(&add, &temp.root, on_line)?;
 
         // `rename` aceitaria uma pasta vazia criada por outro programa neste meio-tempo, o que é
