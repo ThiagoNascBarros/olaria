@@ -110,22 +110,15 @@ impl Workspace {
         self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
             let finished = running.await;
             let reading = cx.background_spawn(async move {
-                let mut results: Vec<TestResult> = Vec::new();
-                let mut found = false;
-                for file in files {
-                    let Ok(text) = std::fs::read_to_string(file) else { continue };
-                    if let Ok(read) = testing::read_results(&text) {
-                        found = true;
-                        results.extend(read);
-                    }
-                }
+                let results = read_reports(&files);
                 // Só agora a pasta com os relatórios pode ser apagada.
                 drop(reports);
-                (results, found)
+                results
             });
-            let (results, found) = reading.await;
+            let results = reading.await;
+            let found = results.is_some();
             this.update_in(cx, |this, window, cx| {
-                panel.update(cx, |panel, cx| panel.finish(results, cx));
+                panel.update(cx, |panel, cx| panel.finish(results.unwrap_or_default(), cx));
                 match finished {
                     Err(DotnetError::Cancelled) => this.log("Testes interrompidos.", cx),
                     // Com relatório, "falhou" quer dizer só que algum teste falhou.
@@ -155,4 +148,16 @@ impl Workspace {
             notify_error(format!("Não foi possível iniciar o depurador: {error}"), window, cx);
         }
     }
+}
+
+/// `None` se nenhum relatório foi gerado, como quando o projeto não compila.
+fn read_reports(files: &[PathBuf]) -> Option<Vec<TestResult>> {
+    let mut results = None;
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(file) else { continue };
+        if let Ok(read) = testing::read_results(&text) {
+            results.get_or_insert_with(Vec::new).extend(read);
+        }
+    }
+    results
 }
