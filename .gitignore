@@ -1,0 +1,16 @@
+# Documentos internos, mantidos apenas na máquina local
+/specs/
+
+# .NET
+[Bb]in/
+[Oo]bj/
+artifacts/
+TestResults/
+*.nupkg
+
+# Configuração pessoal de editores e ferramentas
+.vs/
+.vscode/
+.idea/
+.claude/settings.local.json
+*.user
