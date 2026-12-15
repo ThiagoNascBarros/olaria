@@ -94,16 +94,24 @@ pub struct Repository {
 }
 
 impl Repository {
-    /// Repositório que contém `folder`. `None` se não há um, ou se não há Git.
-    pub fn find(folder: &Path) -> Option<Self> {
-        let output = command(folder).args(["rev-parse", "--show-toplevel"]).output().ok()?;
-        let path = output.stdout.strip_suffix(b"\n")?;
-        output.status.success().then(|| Self { root: PathBuf::from(OsStr::from_bytes(path)) })
+    /// Repositório que contém `folder`. `None` se não há um.
+    pub fn find(folder: &Path) -> Result<Option<Self>, GitError> {
+        let mut git = command(folder);
+        // Em inglês, para distinguir "não há repositório" dos outros motivos de recusa.
+        let output = git.env("LC_ALL", "C").args(["rev-parse", "--show-toplevel"]).output();
+        match check(output) {
+            Ok(path) => {
+                let path = path.strip_suffix(b"\n").unwrap_or(&path);
+                Ok(Some(Self { root: PathBuf::from(OsStr::from_bytes(path)) }))
+            }
+            Err(GitError::Failed(text)) if text.contains("not a git repository") => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn create(folder: &Path) -> Result<Self, GitError> {
         check(command(folder).arg("init").output())?;
-        Self::find(folder).ok_or_else(|| GitError::Failed("O repositório não foi criado.".into()))
+        Self::find(folder)?.ok_or_else(|| GitError::Failed("O repositório não foi criado.".into()))
     }
 
     pub fn root(&self) -> &Path {
@@ -202,14 +210,48 @@ impl Repository {
     fn run_on_network(&self, arguments: &[&str]) -> Result<(), GitError> {
         let git = command(&self.root);
         let mut detached = Command::new("setsid");
-        detached.arg("--wait").arg(git.get_program()).args(git.get_args()).args(arguments);
+        // Um servidor que para de responder não pode prender o painel para sempre.
+        detached.args(["--wait", "timeout", "--kill-after=5", "600"]);
+        detached.arg(git.get_program()).args(git.get_args()).args(arguments);
         detached.current_dir(&self.root).stdin(Stdio::null());
         for (name, value) in git.get_envs() {
             if let Some(value) = value {
                 detached.env(name, value);
             }
         }
-        check(detached.output()).map(drop)
+        match detached.output() {
+            Ok(output) if output.status.code() == Some(124) => {
+                Err(GitError::Failed("O servidor demorou demais para responder.".into()))
+            }
+            output => check(output).map(drop),
+        }
+    }
+
+    /// Texto de um arquivo com conflitos, com as marcas do Git.
+    pub fn read_conflict(&self, path: &Path) -> Result<String, GitError> {
+        let file = self.root.join(path);
+        // Seguir um link levaria a escrever fora do repositório.
+        if !file.symlink_metadata()?.is_file() {
+            let name = path.display();
+            return Err(GitError::Failed(format!("{name} não é um arquivo comum.")));
+        }
+        String::from_utf8(std::fs::read(file)?).map_err(|_| {
+            let name = path.display();
+            let advice = "Resolva os conflitos no editor e marque como resolvido.";
+            GitError::Failed(format!("{name} não está em UTF-8. {advice}"))
+        })
+    }
+
+    /// Grava e prepara o arquivo resolvido, se ele ainda é o que `read_conflict` devolveu.
+    pub fn resolve(&self, path: &Path, original: &str, resolved: &str) -> Result<(), GitError> {
+        if self.read_conflict(path)? != original {
+            let name = path.display();
+            return Err(GitError::Failed(format!(
+                "{name} mudou depois de aberto. Confira os conflitos outra vez."
+            )));
+        }
+        std::fs::write(self.root.join(path), resolved)?;
+        self.stage(&[path.to_path_buf()])
     }
 
     pub fn log(&self, limit: usize) -> Result<Vec<Commit>, GitError> {
@@ -522,7 +564,11 @@ mod tests {
         repository.run(["merge", "feature/x"]).unwrap_err();
         let status = repository.status().unwrap();
         assert_eq!(names(&status.conflicts), [("a.cs", ChangeKind::Conflicted)]);
-        commit("junto\n");
+        let conflict = repository.read_conflict(Path::new("a.cs")).unwrap();
+        assert!(conflict.contains("<<<<<<<"));
+        assert!(repository.resolve(Path::new("a.cs"), "outro", "junto\n").is_err());
+        repository.resolve(Path::new("a.cs"), &conflict, "junto\n").unwrap();
+        repository.commit("junto").unwrap();
         assert!(repository.status().unwrap().conflicts.is_empty());
 
         let server = tempfile::tempdir().unwrap();
@@ -544,6 +590,6 @@ mod tests {
     #[test]
     fn folder_without_repository_is_not_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(Repository::find(dir.path()), None);
+        assert_eq!(Repository::find(dir.path()).unwrap(), None);
     }
 }

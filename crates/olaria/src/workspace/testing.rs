@@ -1,6 +1,10 @@
 //! Encontrar, executar e depurar os testes da solução.
 
-use std::{collections::BTreeMap, ffi::OsString, path::PathBuf};
+use std::{
+    collections::{BTreeMap, HashSet},
+    ffi::OsString,
+    path::PathBuf,
+};
 
 use gpui_kit::{AppContext as _, Context, Entity, Window};
 use olaria_core::{
@@ -58,10 +62,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.run.building.is_some() || wanted.is_empty() {
+        let Some(editor) = self.editor().cloned() else { return };
+        let is_running = editor.read(cx).tests().read(cx).is_running();
+        if self.run.building.is_some() || is_running || wanted.is_empty() {
             return;
         }
-        let Some(editor) = self.editor().cloned() else { return };
         let debugger = editor.read(cx).debugger().clone();
         if debug && !debugger.read(cx).tool().is_installed() {
             self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -73,11 +78,12 @@ impl Workspace {
             return;
         }
         let panel = editor.read(cx).tests().clone();
+        let chosen_ids: HashSet<&TestId> = wanted.iter().collect();
         let mut projects: BTreeMap<PathBuf, (usize, Vec<TestId>)> = BTreeMap::new();
         for test in panel.read(cx).tests() {
-            let (total, chosen) = projects.entry(test.project.clone()).or_default();
+            let (total, chosen) = projects.entry(test.id.project.clone()).or_default();
             *total += 1;
-            if wanted.contains(&test.id) {
+            if chosen_ids.contains(&test.id) {
                 chosen.push(test.id.clone());
             }
         }
@@ -92,6 +98,7 @@ impl Workspace {
         for (index, (project, (total, chosen))) in projects.into_iter().enumerate() {
             let report = reports.path().join(format!("{index}.trx"));
             let folder = project.parent().unwrap_or(&project).to_path_buf();
+            files.push((report.clone(), project.clone()));
             let mut arguments: Vec<OsString> = vec!["test".into(), project.into_os_string()];
             arguments.extend(["-c", configuration, "-nologo", "-v", "minimal"].map(Into::into));
             let logger = format!("trx;LogFileName={}", report.display());
@@ -99,7 +106,6 @@ impl Workspace {
             if chosen.len() < total {
                 arguments.extend(["--filter".into(), testing::filter(&chosen).into()]);
             }
-            files.push(report);
             commands.push(DotnetCommand { arguments, folder });
         }
         self.stop_program(cx);
@@ -107,7 +113,7 @@ impl Workspace {
             return;
         };
         panel.update(cx, |panel, cx| panel.start(wanted, cx));
-        self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
+        self.run.testing = Some(cx.spawn_in(window, async move |this, cx| {
             let finished = running.await;
             let reading = cx.background_spawn(async move {
                 let results = read_reports(&files);
@@ -151,11 +157,11 @@ impl Workspace {
 }
 
 /// `None` se nenhum relatório foi gerado, como quando o projeto não compila.
-fn read_reports(files: &[PathBuf]) -> Option<Vec<TestResult>> {
+fn read_reports(files: &[(PathBuf, PathBuf)]) -> Option<Vec<TestResult>> {
     let mut results = None;
-    for file in files {
+    for (file, project) in files {
         let Ok(text) = std::fs::read_to_string(file) else { continue };
-        if let Ok(read) = testing::read_results(&text) {
+        if let Ok(read) = testing::read_results(&text, project) {
             results.get_or_insert_with(Vec::new).extend(read);
         }
     }

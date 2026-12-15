@@ -33,6 +33,8 @@ pub(super) struct RunState {
     pub building: Option<Building>,
     /// Compilação e o que vem depois dela. Descartar desiste do que ainda não aconteceu.
     pub task: Option<Task<()>>,
+    /// Execução dos testes até a leitura dos resultados, que nem o Parar deve descartar.
+    pub testing: Option<Task<()>>,
     /// Procura por testes em andamento.
     pub discovering: Option<Task<()>>,
     /// Se os testes em execução esperam o depurador.

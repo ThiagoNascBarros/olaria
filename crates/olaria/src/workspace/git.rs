@@ -26,6 +26,8 @@ pub(super) struct GitState {
     refreshing: Option<Task<()>>,
     /// Outra atualização foi pedida durante a atual.
     again: bool,
+    /// Diferenças sendo carregadas.
+    showing: Option<Task<()>>,
     /// Comando do usuário em andamento.
     running: Option<Task<()>>,
     /// Atualização de tempos em tempos, para o que muda fora da Olaria.
@@ -44,7 +46,7 @@ struct Snapshot {
 
 impl Snapshot {
     fn load(folder: &std::path::Path, diff: Option<DiffSource>) -> Result<Self, GitError> {
-        let Some(repository) = Repository::find(folder) else { return Ok(Self::default()) };
+        let Some(repository) = Repository::find(folder)? else { return Ok(Self::default()) };
         let status = repository.status()?;
         let branches = repository.branches()?;
         let commits = if status.has_commits { repository.log(HISTORY)? } else { Vec::new() };
@@ -69,7 +71,7 @@ fn is_current(source: &DiffSource, status: &Status) -> bool {
 fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, GitError> {
     match source {
         DiffSource::Change(change, _) if change.kind == ChangeKind::Conflicted => {
-            Ok(std::fs::read_to_string(repository.root().join(&change.path))?)
+            repository.read_conflict(&change.path)
         }
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
@@ -111,7 +113,9 @@ impl Workspace {
                 let loading = cx.background_spawn(async move { Snapshot::load(&folder, diff) });
                 let loaded = loading.await;
                 let again = this.update(cx, |this, cx| {
-                    // Um erro aqui costuma ser passageiro, como uma trava de outro comando do Git.
+                    let problem = loaded.as_ref().err().map(|error| error.to_string().into());
+                    let git = editor.read(cx).git().clone();
+                    git.update(cx, |git, cx| git.set_problem(problem, cx));
                     if let Ok(snapshot) = loaded {
                         this.git.repository = snapshot.repository;
                         editor.update(cx, |editor, cx| {
@@ -194,10 +198,9 @@ impl Workspace {
                     self.open_file(editor, path, None, window, cx);
                 }
             }
-            GitEvent::Resolve(path, text) => {
+            GitEvent::Resolve { path, original, resolved } => {
                 self.run_git("Salvando...", false, window, cx, move |git| {
-                    std::fs::write(git.root().join(&path), text)?;
-                    git.stage(&[path])
+                    git.resolve(&path, &original, &resolved)
                 });
             }
             GitEvent::CloseDiff => editor.update(cx, |editor, cx| editor.close_diff(window, cx)),
@@ -234,7 +237,8 @@ impl Workspace {
         let git = editor.read(cx).git().clone();
         git.update(cx, |git, cx| git.set_busy(Some(busy), cx));
         let dirty = if save { self.dirty(cx) } else { Vec::new() };
-        let is_commit = busy == COMMITTING;
+        // O campo continua editável durante o commit; só a mensagem usada pode ser apagada.
+        let used = (busy == COMMITTING).then(|| git.read(cx).message(cx));
         self.git.running = Some(cx.spawn_in(window, async move |this, cx| {
             let mut saved = true;
             for panel in dirty {
@@ -249,7 +253,7 @@ impl Workspace {
                 this.git.running = None;
                 git.update(cx, |git, cx| {
                     git.set_busy(None, cx);
-                    if is_commit && saved && result.is_ok() {
+                    if saved && result.is_ok() && used.is_some_and(|used| used == git.message(cx)) {
                         git.clear_message(window, cx);
                     }
                 });
@@ -339,7 +343,8 @@ impl Workspace {
         let editor = editor.downgrade();
         let wanted = source.clone();
         let loading = cx.background_spawn(async move { load_diff(&repository, &wanted) });
-        cx.spawn_in(window, async move |_, cx| {
+        // Trocar a tarefa descarta o pedido anterior, que poderia chegar depois deste.
+        self.git.showing = Some(cx.spawn_in(window, async move |_, cx| {
             let loaded = loading.await;
             cx.update(|window, cx| match loaded {
                 Ok(text) => {
@@ -348,8 +353,7 @@ impl Workspace {
                 Err(error) => notify_error(error.to_string(), window, cx),
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     /// Mostra o que mudou no disco nas abas sem alterações por salvar.

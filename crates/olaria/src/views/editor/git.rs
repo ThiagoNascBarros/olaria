@@ -41,7 +41,11 @@ pub enum GitEvent {
     ShowDiff(DiffSource),
     Open(PathBuf),
     /// Grava o arquivo com os conflitos resolvidos e o prepara.
-    Resolve(PathBuf, String),
+    Resolve {
+        path: PathBuf,
+        original: String,
+        resolved: String,
+    },
     CloseDiff,
 }
 
@@ -62,6 +66,8 @@ enum Section {
 pub struct GitPanel {
     /// `None` fora de um repositório.
     status: Option<Status>,
+    /// Por que o repositório não pôde ser lido.
+    problem: Option<SharedString>,
     branches: Vec<Branch>,
     busy: Option<&'static str>,
     message: Entity<TextareaState>,
@@ -80,6 +86,11 @@ fn change_color(kind: ChangeKind, cx: &App) -> Hsla {
     }
 }
 
+/// Um arquivo renomeado é, para o Git, a remoção de um nome e a criação de outro.
+fn both_names(change: &Change) -> Vec<PathBuf> {
+    change.original.iter().chain([&change.path]).cloned().collect()
+}
+
 impl GitPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let message = cx.new(|cx| {
@@ -88,6 +99,7 @@ impl GitPanel {
         cx.observe(&message, |_, _, cx| cx.notify()).detach();
         Self {
             status: None,
+            problem: None,
             branches: Vec::new(),
             busy: None,
             message,
@@ -110,6 +122,17 @@ impl GitPanel {
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
         self.busy = busy;
         cx.notify();
+    }
+
+    pub fn set_problem(&mut self, problem: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.problem != problem {
+            self.problem = problem;
+            cx.notify();
+        }
+    }
+
+    pub fn message(&self, cx: &App) -> SharedString {
+        self.message.read(cx).value()
     }
 
     pub fn clear_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -214,7 +237,7 @@ impl GitPanel {
         if changes.is_empty() {
             return Vec::new();
         }
-        let paths: Vec<_> = changes.iter().map(|change| change.path.clone()).collect();
+        let paths: Vec<_> = changes.iter().flat_map(both_names).collect();
         let (title, hint, icon, event) = match section {
             Section::Conflicts => ("Conflitos", "", AppIcon::Warning, None),
             Section::Staged => {
@@ -270,9 +293,11 @@ impl GitPanel {
                 .disabled(is_busy)
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(event.clone())))
         };
-        let one = vec![change.path.clone()];
+        let one = both_names(change);
         let actions = match section {
-            Section::Conflicts => Vec::new(),
+            Section::Conflicts => {
+                vec![action("Marcar como resolvido", AppIcon::Checkmark, GitEvent::Stage(one))]
+            }
             Section::Staged => vec![action("Retirar", AppIcon::Subtract, GitEvent::Unstage(one))],
             Section::Changes => {
                 let discard = GitEvent::Discard(vec![change.clone()]);
@@ -337,6 +362,9 @@ impl GitPanel {
     }
 
     fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(problem) = self.problem.clone() {
+            return div().p_3().text_color(cx.theme().danger).child(problem).into_any_element();
+        }
         v_flex()
             .p_3()
             .gap_3()
@@ -709,9 +737,13 @@ impl DiffPanel {
                         .label("Salvar resolução")
                         .tooltip("Escolha um lado em cada conflito")
                         .disabled(text.is_none())
-                        .on_click(cx.listener(move |_, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(text) = text.clone() {
-                                cx.emit(GitEvent::Resolve(path.clone(), text));
+                                cx.emit(GitEvent::Resolve {
+                                    path: path.clone(),
+                                    original: this.patch.clone(),
+                                    resolved: text,
+                                });
                             }
                         })),
                 ),

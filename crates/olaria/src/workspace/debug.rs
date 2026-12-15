@@ -108,11 +108,10 @@ impl Workspace {
             program: Some(("sleep".into(), vec!["infinity".into()])),
             environment: HashMap::new(),
         };
-        let terminal = editor.update(cx, |editor, cx| {
-            editor.set_debugging(true, window, cx);
-            editor.add_terminal(command, window, cx)
-        });
+        let terminal = editor.update(cx, |editor, cx| editor.add_terminal(command, window, cx));
+        // Sem terminal, o próprio painel já mostra o motivo.
         let Some(device) = terminal.read(cx).device().map(Into::into) else { return };
+        editor.update(cx, |editor, cx| editor.set_debugging(true, window, cx));
         let mut arguments = vec![target.into_os_string()];
         arguments.extend(profile.arguments.into_iter().map(Into::into));
         let launch = Launch {
