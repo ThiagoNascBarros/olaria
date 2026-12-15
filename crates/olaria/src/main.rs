@@ -12,6 +12,7 @@ fn main() {
         eprintln!("A Olaria precisa da variável HOME para guardar suas preferências.");
         std::process::exit(1);
     };
+    let dotnet = Dotnet::locate(&dirs.home);
     // `olaria caminho` abre a solução, o projeto ou a pasta direto.
     let path = std::env::args_os().nth(1).map(PathBuf::from);
 
@@ -37,7 +38,7 @@ fn main() {
         };
         gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| {
-                let mut workspace = Workspace::new(dirs, Dotnet::default(), window, cx);
+                let mut workspace = Workspace::new(dirs, dotnet, window, cx);
                 if let Some(path) = path {
                     workspace.open_solution(path, window, cx);
                 }

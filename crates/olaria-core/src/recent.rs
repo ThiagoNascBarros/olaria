@@ -3,6 +3,7 @@
 use std::{
     io,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use jiff::{Timestamp, Zoned};
@@ -60,15 +61,18 @@ impl RecentGroup {
     }
 }
 
-/// Lista gravada em disco. Cada operação relê o arquivo, então duas janelas não se atropelam.
+/// Lista gravada em disco.
+///
+/// Os clones compartilham uma trava, então mudanças simultâneas no mesmo processo não se perdem.
 #[derive(Debug, Clone)]
 pub struct RecentStore {
     file: PathBuf,
+    lock: Arc<Mutex<()>>,
 }
 
 impl RecentStore {
     pub fn new(file: impl Into<PathBuf>) -> Self {
-        Self { file: file.into() }
+        Self { file: file.into(), lock: Arc::default() }
     }
 
     /// Do mais recente para o mais antigo.
@@ -98,6 +102,8 @@ impl RecentStore {
     }
 
     fn update(&self, change: impl FnOnce(&mut Vec<RecentEntry>)) -> io::Result<()> {
+        // A trava não protege dado nenhum na memória, então um pânico anterior não a invalida.
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = self.list()?;
         change(&mut entries);
         entries.sort_by_key(|entry| std::cmp::Reverse(entry.opened));
@@ -165,6 +171,20 @@ mod tests {
         let entries = store.list().unwrap();
         assert_eq!(entries.len(), MAX_UNPINNED + 1);
         assert_eq!(entries.last().unwrap().path, Path::new("/fixo"));
+    }
+
+    #[test]
+    fn simultaneous_changes_are_all_kept() {
+        let (_dir, store) = store();
+        std::thread::scope(|scope| {
+            for n in 0..20 {
+                let store = store.clone();
+                scope.spawn(move || {
+                    store.touch(Path::new(&format!("/p{n}")), Timestamp::now()).unwrap();
+                });
+            }
+        });
+        assert_eq!(store.list().unwrap().len(), 20);
     }
 
     #[test]

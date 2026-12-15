@@ -1,7 +1,9 @@
 //! Criação de projeto de ponta a ponta, com um `dotnet` falso e com o SDK instalado.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command, sync::Mutex};
+use std::{
+    fs, io::ErrorKind, os::unix::fs::PermissionsExt, path::Path, process::Command, sync::Mutex,
+};
 
 use olaria_core::{
     dotnet::{Dotnet, DotnetError},
@@ -23,6 +25,12 @@ fn fake_dotnet(dir: &Path, script: &str) -> Dotnet {
     let path = dir.join("dotnet-falso");
     fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    // Um teste paralelo pode ter feito fork com este arquivo ainda aberto para escrita, e até o
+    // filho dele trocar de programa o sistema recusa executá-lo.
+    while matches!(
+        Command::new(&path).arg("--version").output(),
+        Err(error) if error.kind() == ErrorKind::ExecutableFileBusy
+    ) {}
     Dotnet::new(path)
 }
 
@@ -98,8 +106,9 @@ fn output_bigger_than_the_pipe_does_not_deadlock() {
 fn created_project_opens_and_builds_with_the_real_sdk() {
     for solution in [Some("Minha-Sol"), None] {
         let location = tempfile::Builder::new().prefix("com espaço ").tempdir().unwrap();
-        let layout =
-            request(location.path(), solution).create(&Dotnet::default(), &|_| {}).unwrap();
+        let layout = request(location.path(), solution)
+            .create(&Dotnet::locate(Path::new("/")), &|_| {})
+            .unwrap();
 
         let opened = Solution::open(&layout.solution_file).unwrap();
         let projects = opened.projects();

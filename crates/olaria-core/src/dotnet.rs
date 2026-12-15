@@ -1,6 +1,7 @@
 //! Acesso ao SDK do .NET pela linha de comando.
 
 use std::{
+    env,
     ffi::{OsStr, OsString},
     io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf},
@@ -53,14 +54,21 @@ pub struct Dotnet {
     program: PathBuf,
 }
 
-impl Default for Dotnet {
-    /// Procura o `dotnet` no `PATH`.
-    fn default() -> Self {
-        Self::new("dotnet")
-    }
-}
-
 impl Dotnet {
+    /// Encontra o `dotnet` no `PATH`, em `DOTNET_ROOT` ou em `~/.dotnet`.
+    ///
+    /// Um aplicativo aberto pelo menu do sistema não herda o `PATH` configurado no shell.
+    pub fn locate(home: &Path) -> Self {
+        let path = env::var_os("PATH").unwrap_or_default();
+        let root = env::var_os("DOTNET_ROOT").map(PathBuf::from);
+        let found = env::split_paths(&path)
+            .chain(root)
+            .chain([home.join(".dotnet")])
+            .map(|dir| dir.join("dotnet"))
+            .find(|program| program.is_absolute() && program.is_file());
+        Self::new(found.unwrap_or_else(|| "dotnet".into()))
+    }
+
     pub fn new(program: impl Into<PathBuf>) -> Self {
         Self { program: program.into() }
     }
@@ -95,6 +103,9 @@ impl Dotnet {
     ///
     /// `on_line` é chamada de duas threads, uma por fluxo, para que nenhum dos dois encha o
     /// buffer e trave o processo.
+    ///
+    /// shortcut: espera os fluxos fecharem e não pode ser cancelada; basta para `new` e `sln`, mas
+    /// o build vai precisar de cancelamento, porque deixa processos abertos em segundo plano.
     pub fn run(
         &self,
         args: &[OsString],

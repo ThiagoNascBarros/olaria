@@ -96,8 +96,8 @@ impl Solution {
             "slnx" => (SolutionKind::Solution, parse_slnx(&read()?, &root).map_err(invalid)?),
             "sln" => (SolutionKind::Solution, parse_sln(&read()?, &root).map_err(invalid)?),
             "csproj" => {
-                let file_name = path.file_name().unwrap_or_default().to_string_lossy();
-                let project = Project::new(&root, &file_name);
+                let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                let project = Project { name, file: path.clone(), exists: true };
                 (SolutionKind::Project, vec![SolutionItem::Project(project)])
             }
             _ => return Err(SolutionError::Unsupported(path)),
@@ -413,7 +413,7 @@ EndGlobal
     }
 
     #[test]
-    fn list_dir_survives_symlink_cycles() {
+    fn list_dir_reads_links_without_descending() {
         let dir = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(dir.path(), dir.path().join("ciclo")).unwrap();
         std::os::unix::fs::symlink("/nao/existe", dir.path().join("quebrado")).unwrap();

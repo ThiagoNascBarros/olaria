@@ -9,7 +9,10 @@ use std::{
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let target = match fs::canonicalize(path) {
         Ok(real) => real,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => path.to_path_buf(),
+        // Renomear por cima de um link quebrado o trocaria por um arquivo comum.
+        Err(error) if error.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
+            path.to_path_buf()
+        }
         Err(error) => return Err(error),
     };
     let dir = target.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -28,6 +31,8 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     file.as_file().sync_all()?;
     file.persist(&target).map_err(|error| error.error)?;
+    // Sem isto, uma queda de energia pode desfazer a renomeação. Nem todo sistema de arquivos aceita.
+    fs::File::open(dir).and_then(|dir| dir.sync_all()).ok();
     Ok(())
 }
 
@@ -45,7 +50,8 @@ pub(crate) fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> io::Res
     write_atomic(path, &serde_json::to_vec_pretty(value)?)
 }
 
-/// Lê um JSON do app. Ausente vira o padrão; corrompido também, guardando uma cópia `.bak`.
+/// Lê um JSON do app. Ausente vira o padrão; corrompido também, e a primeira cópia
+/// corrompida fica guardada como `.bak`.
 pub(crate) fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -55,7 +61,11 @@ pub(crate) fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -
     match serde_json::from_slice(&bytes) {
         Ok(value) => Ok(value),
         Err(_) => {
-            fs::write(path.with_extension("json.bak"), &bytes)?;
+            match fs::File::create_new(path.with_extension("json.bak")) {
+                Ok(mut backup) => backup.write_all(&bytes)?,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
             Ok(T::default())
         }
     }
@@ -93,6 +103,16 @@ mod tests {
 
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(fs::read_to_string(&path).unwrap(), "a");
+    }
+
+    #[test]
+    fn write_atomic_does_not_replace_a_broken_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("link.cs");
+        symlink(dir.path().join("sumiu.cs"), &link).unwrap();
+
+        assert!(write_atomic(&link, b"b").is_err());
+        assert!(link.is_symlink());
     }
 
     #[test]

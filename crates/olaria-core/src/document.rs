@@ -1,4 +1,4 @@
-//! Arquivos de texto abertos no editor, com o formato original preservado.
+//! Arquivos de texto abertos no editor, gravados na codificação e no fim de linha originais.
 
 use std::{
     fs,
@@ -87,6 +87,8 @@ impl Document {
         let (encoding, text) =
             decode(&bytes).ok_or_else(|| DocumentError::NotText(path.to_path_buf()))?;
 
+        // shortcut: arquivo com fins de linha misturados é gravado todo no mais comum; guardar o
+        // de cada linha se isso gerar diferenças indesejadas no Git.
         let crlf = text.matches("\r\n").count();
         let line_ending = match crlf * 2 > text.matches('\n').count() {
             true => LineEnding::CrLf,
@@ -111,6 +113,9 @@ impl Document {
     }
 
     /// Grava o texto no formato original do arquivo.
+    ///
+    /// Com [`IfChanged::Fail`], recusa sobrescrever uma mudança externa. Uma gravação feita por
+    /// outro programa no instante entre a conferência e a troca do arquivo ainda escapa.
     pub fn save(&mut self, text: &str, if_changed: IfChanged) -> Result<(), DocumentError> {
         let io_error = |source| DocumentError::Io { path: self.path.clone(), source };
         if if_changed == IfChanged::Fail {
