@@ -1,5 +1,6 @@
 //! A janela da Olaria: liga os eventos das telas ao backend.
 
+mod debug;
 mod run;
 
 use std::{
@@ -48,12 +49,14 @@ use run::{BuildKind, RunState};
 
 use crate::{
     actions::{
-        Build, Clean, CloseDocument, CloseSolution, FindInFiles, FindReferences, FormatDocument,
-        GoToFile, ManagePackages, NewProject, NewTerminal, OpenFolder, OpenProject, Quit, Rebuild,
-        RenameSymbol, Run, Save, SaveAll, ShowProblems, Stop, ToggleExplorer, ToggleOutput,
-        UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
+        Build, Clean, CloseDocument, CloseSolution, Debug, EditCondition, FindInFiles,
+        FindReferences, FormatDocument, GoToFile, ManagePackages, NewProject, NewTerminal,
+        OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, Run, Save, SaveAll,
+        ShowProblems, StepInto, StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer,
+        ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
     },
     assets::AppIcon,
+    debugger::Debugger,
     dialogs::{Choice, Tone, ask, ask_text},
     language::{CSharp, FileEdits, LanguageEvent, LanguageStatus},
     theme,
@@ -330,14 +333,16 @@ impl Workspace {
                 window,
                 cx,
             );
-            let editor = cx.new(|cx| EditorView::new(solution, window, cx));
+            let debugger = cx.new(|_| Debugger::new(&this.dirs));
+            let debugging = cx.subscribe_in(&debugger, window, Self::on_debugger_event);
+            let editor = cx.new(|cx| EditorView::new(solution, debugger, window, cx));
             let subscription = cx.subscribe_in(&editor, window, Self::on_editor_event);
             // A árvore pede as primeiras pastas ao ser criada, antes desta inscrição existir.
             let explorer = editor.read(cx).explorer().clone();
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
             this.editor =
                 Some(Open { view: editor.clone(), _subscription: subscription, _session: None });
-            this.run = RunState::default();
+            this.run = RunState { _debugger: Some(debugging), ..RunState::default() };
             this.start_language(&editor, cx);
             this.show(Screen::Editor, window, cx);
             editor
@@ -652,6 +657,10 @@ impl Workspace {
         if let Some((language, _)) = &self.language {
             language.update(cx, |language, cx| language.attach(panel, cx));
         }
+        if let Some(editor) = self.editor() {
+            let debugger = editor.read(cx).debugger().clone();
+            debugger.update(cx, |debugger, cx| debugger.attach(panel, cx));
+        }
     }
 
     /// Escreve uma linha no painel "Saída".
@@ -885,7 +894,12 @@ impl Workspace {
         let active = editor.active().map(|active| active.read(cx).document().path().to_path_buf());
         Some((
             editor.solution().path.clone(),
-            Session { documents, active, run: editor.run_choice().clone(), ..Session::default() },
+            Session {
+                documents,
+                active,
+                run: editor.run_choice().clone(),
+                breakpoints: editor.debugger().read(cx).breakpoints().to_vec(),
+            },
         ))
     }
 
@@ -959,9 +973,11 @@ impl Workspace {
                     (open, document, text, style)
                 })
                 .collect();
-            (documents, session.active, session.run)
+            (documents, session.active, session.run, session.breakpoints)
         });
-        let (documents, active, run) = loading.await;
+        let (documents, active, run, breakpoints) = loading.await;
+        let debugger = editor.read_with(cx, |editor, _| editor.debugger().clone());
+        debugger.update(cx, |debugger, cx| debugger.set_breakpoints(breakpoints, cx));
         this.update(cx, |this, cx| this.load_run_options(editor, run, cx)).ok();
         editor
             .update_in(cx, |editor, window, cx| {
@@ -1377,6 +1393,17 @@ impl Render for Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &Run, window, cx| this.start_program(window, cx)))
                 .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
+                .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
+                .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
+                .on_action(cx.listener(|this, _: &StepOver, _, cx| this.step("next", cx)))
+                .on_action(cx.listener(|this, _: &StepInto, _, cx| this.step("stepIn", cx)))
+                .on_action(cx.listener(|this, _: &StepOut, _, cx| this.step("stepOut", cx)))
+                .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
+                    this.toggle_breakpoint(cx);
+                }))
+                .on_action(cx.listener(|this, _: &EditCondition, window, cx| {
+                    this.edit_condition(window, cx);
+                }))
                 .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
                     this.open_shell(window, cx);
                 }))

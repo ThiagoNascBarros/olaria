@@ -5005,6 +5005,7 @@ dependencies = [
  "jiff 0.2.46",
  "lsp-types",
  "olaria-core",
+ "rustix",
  "serde_json",
  "tempfile",
 ]

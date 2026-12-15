@@ -25,8 +25,15 @@ actions!([
     Build,
     Rebuild,
     Clean,
+    Debug,
     Run,
     Stop,
+    Pause,
+    StepOver,
+    StepInto,
+    StepOut,
+    ToggleBreakpoint,
+    EditCondition,
     NewTerminal,
     ManagePackages,
     UseSystemTheme,
@@ -50,9 +57,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-p", GoToFile, None),
         KeyBinding::new("ctrl-t", GoToFile, None),
         KeyBinding::new("ctrl-shift-b", Build, None),
-        KeyBinding::new("f5", Run, None),
+        KeyBinding::new("f5", Debug, None),
         KeyBinding::new("ctrl-f5", Run, None),
         KeyBinding::new("shift-f5", Stop, None),
+        KeyBinding::new("f9", ToggleBreakpoint, None),
+        KeyBinding::new("shift-f9", EditCondition, None),
+        KeyBinding::new("f10", StepOver, None),
+        KeyBinding::new("f11", StepInto, None),
+        KeyBinding::new("shift-f11", StepOut, None),
         KeyBinding::new("ctrl-`", NewTerminal, None),
         KeyBinding::new("f2", RenameSymbol, None),
         KeyBinding::new("shift-f12", FindReferences, None),
@@ -62,7 +74,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-enter", input::ToggleCodeActions, Some("Input")),
     ]);
     // No terminal, estas combinações são do programa que está rodando.
-    let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q", "f2", "f5", "f12"];
+    let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];
     cx.bind_keys(keys.map(|key| KeyBinding::new(key, NoAction, Some("Terminal"))));
 }
 
@@ -131,9 +143,22 @@ pub fn set_menus(has_editor: bool, cx: &mut App) {
                 in_editor(MenuItem::action("Compilar solução", Build)),
                 in_editor(MenuItem::action("Recompilar tudo", Rebuild)),
                 in_editor(MenuItem::action("Limpar", Clean)),
-                MenuItem::separator(),
+            ],
+        ),
+        menu(
+            "Depurar",
+            vec![
+                in_editor(MenuItem::action("Iniciar ou continuar", Debug)),
                 in_editor(MenuItem::action("Iniciar sem depurar", Run)),
+                in_editor(MenuItem::action("Pausar", Pause)),
                 in_editor(MenuItem::action("Parar", Stop)),
+                MenuItem::separator(),
+                in_editor(MenuItem::action("Contornar", StepOver)),
+                in_editor(MenuItem::action("Intervir", StepInto)),
+                in_editor(MenuItem::action("Sair do método", StepOut)),
+                MenuItem::separator(),
+                in_editor(MenuItem::action("Alternar ponto de interrupção", ToggleBreakpoint)),
+                in_editor(MenuItem::action("Condição do ponto...", EditCondition)),
             ],
         ),
         menu(

@@ -1,5 +1,6 @@
 //! Tela do editor: soluções, documentos em abas, saída e barra de status.
 
+mod debug;
 mod document;
 mod explorer;
 mod find;
@@ -38,6 +39,7 @@ use olaria_core::{
     solution::{DirEntry, Project, Solution},
 };
 
+pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{DocumentEvent, DocumentPanel};
 pub use explorer::{ExplorerEvent, ExplorerPanel};
 pub use find::{FindEvent, FindPanel};
@@ -47,8 +49,11 @@ pub use problems::{OpenProblem, ProblemsPanel};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 
 use crate::{
-    actions::{NewProject, OpenProject, Run, Save, SaveAll, Stop},
+    actions::{
+        Debug, NewProject, OpenProject, Pause, Save, SaveAll, StepInto, StepOut, StepOver, Stop,
+    },
     assets::AppIcon,
+    debugger::Debugger,
     language::FileEdits,
     theme::accents,
 };
@@ -75,6 +80,8 @@ pub struct RunOptions {
 
 pub struct EditorView {
     solution: Solution,
+    debugger: Entity<Debugger>,
+    debug_panels: Vec<(Entity<DebugPanel>, Subscription)>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
     output: Entity<OutputPanel>,
@@ -90,18 +97,24 @@ pub struct EditorView {
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
 
 impl EditorView {
-    pub fn new(solution: Solution, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        solution: Solution,
+        debugger: Entity<Debugger>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), cx));
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
         let subscriptions = [
+            cx.observe(&debugger, |_, _, cx| cx.notify()),
             cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
                 cx.emit(EditorEvent::OpenAt(path.clone(), *position));
             }),
@@ -135,6 +148,8 @@ impl EditorView {
 
         Self {
             solution,
+            debugger,
+            debug_panels: Vec::new(),
             dock,
             explorer,
             output,
@@ -167,6 +182,43 @@ impl EditorView {
 
     pub fn problems(&self) -> &Entity<ProblemsPanel> {
         &self.problems
+    }
+
+    pub fn debugger(&self) -> &Entity<Debugger> {
+        &self.debugger
+    }
+
+    /// Acrescenta os painéis de depuração, ou os retira.
+    pub fn set_debugging(&mut self, debugging: bool, window: &mut Window, cx: &mut Context<Self>) {
+        for (panel, _) in std::mem::take(&mut self.debug_panels) {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+        for kind in DebugPanelKind::ALL.into_iter().filter(|_| debugging) {
+            let panel = cx.new(|cx| DebugPanel::new(kind, self.debugger.clone(), window, cx));
+            let subscription =
+                cx.subscribe(&panel, |_, _, OpenBreakpoint(path, line): &OpenBreakpoint, cx| {
+                    let line = u32::try_from(*line).unwrap_or_default();
+                    cx.emit(EditorEvent::OpenAt(path.clone(), (line, 0)));
+                });
+            self.dock.update(cx, |dock, cx| {
+                let handle = panel_handle(panel.clone());
+                dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+            });
+            self.debug_panels.push((panel, subscription));
+        }
+        cx.notify();
+    }
+
+    pub fn show_debug_panel(
+        &mut self,
+        kind: DebugPanelKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut panels = self.debug_panels.iter();
+        if let Some((panel, _)) = panels.find(|(panel, _)| panel.read(cx).kind() == kind) {
+            self.show_panel(&panel.clone(), DockPlacement::Bottom, window, cx);
+        }
     }
 
     pub fn run_choice(&self) -> &RunChoice {
@@ -279,6 +331,13 @@ impl EditorView {
         self.show_panel(&panel, DockPlacement::Center, window, cx);
     }
 
+    /// Só arquivos C# têm pontos de interrupção.
+    pub fn toggle_breakpoint(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
+        if path.extension().is_some_and(|extension| extension == "cs") {
+            self.debugger.update(cx, |debugger, cx| debugger.toggle_breakpoint(path, line, cx));
+        }
+    }
+
     pub fn show_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_panel(&self.output.clone(), DockPlacement::Bottom, window, cx);
     }
@@ -389,6 +448,10 @@ impl EditorView {
                 }
                 DocumentEvent::ApplyEdits(edits) => {
                     cx.emit(EditorEvent::ApplyEdits(edits.clone()));
+                }
+                DocumentEvent::GutterClicked(line) => {
+                    let path = panel.read(cx).document().path().to_path_buf();
+                    this.toggle_breakpoint(&path, *line, cx);
                 }
                 DocumentEvent::Edited => {}
             }),
@@ -578,6 +641,19 @@ impl EditorView {
         let project = projects.iter().find(|project| project.checked);
         let project = project.map(|project| project.label.clone());
         let is_active = self.running || self.busy.is_some();
+        let debugger = self.debugger.read(cx);
+        let (is_debugging, is_stopped) = (debugger.is_active(), debugger.stopped().is_some());
+        let command =
+            |id: &'static str, icon: AppIcon, label: &'static str, action: Box<dyn Action>| {
+                Button::new(id)
+                    .small()
+                    .ghost()
+                    .icon(Icon::new(icon).text_color(cx.theme().info))
+                    .tooltip(label)
+                    .accessibility_label(label)
+                    .disabled(!is_stopped)
+                    .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+            };
         let configuration = if choice.release { "Release" } else { "Debug" };
         h_flex()
             .gap_1p5()
@@ -600,12 +676,24 @@ impl EditorView {
                     .small()
                     .outline()
                     .icon(Icon::new(AppIcon::Play).text_color(cx.theme().success))
-                    .label(project.clone().unwrap_or_else(|| "Iniciar".into()))
-                    .tooltip("Iniciar (F5)")
-                    .accessibility_label("Iniciar")
-                    .disabled(project.is_none() || self.busy.is_some())
-                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Run), cx)),
+                    .label(match is_debugging {
+                        true => "Continuar".into(),
+                        false => project.clone().unwrap_or_else(|| "Iniciar".into()),
+                    })
+                    .tooltip(if is_debugging { "Continuar (F5)" } else { "Iniciar e depurar (F5)" })
+                    .accessibility_label(if is_debugging { "Continuar" } else { "Iniciar" })
+                    .disabled(match is_debugging {
+                        true => !is_stopped,
+                        false => project.is_none() || self.busy.is_some(),
+                    })
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Debug), cx)),
             )
+            .when(is_debugging, |bar| {
+                bar.child(
+                    command("pause", AppIcon::Pause, "Pausar", Box::new(Pause))
+                        .disabled(is_stopped),
+                )
+            })
             .when(is_active, |bar| {
                 bar.child(
                     Button::new("stop")
@@ -616,6 +704,17 @@ impl EditorView {
                         .accessibility_label("Parar")
                         .on_click(|_, window, cx| window.dispatch_action(Box::new(Stop), cx)),
                 )
+            })
+            .when(is_debugging, |bar| {
+                let (over, into) = ("Contornar (F10)", "Intervir (F11)");
+                bar.child(command("step-over", AppIcon::StepOver, over, Box::new(StepOver)))
+                    .child(command("step-into", AppIcon::StepInto, into, Box::new(StepInto)))
+                    .child(command(
+                        "step-out",
+                        AppIcon::StepOut,
+                        "Sair do método (Shift+F11)",
+                        Box::new(StepOut),
+                    ))
             })
     }
 
@@ -629,6 +728,7 @@ impl EditorView {
         let (line, column) = active.cursor(cx);
         let document = active.document();
         let idle = match (self.running, active.is_dirty()) {
+            (true, _) if self.debugger.read(cx).stopped().is_some() => "Parado",
             (true, _) => "Em execução",
             (false, true) => "Alterações não salvas",
             (false, false) => "Pronto",

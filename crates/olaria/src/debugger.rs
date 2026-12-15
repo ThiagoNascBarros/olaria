@@ -8,7 +8,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, SharedString, Task, WeakEntity, Window,
+    App, Context, Entity, EventEmitter, SharedString, Task, WeakEntity, Window,
+    assets::IconNamed as _,
     component::input::{
         HoverProvider, InlayHintProvider, InputEvent, LineDecoration, LineDecorationProvider, Rope,
         RopeExt as _,
@@ -29,6 +30,8 @@ use crate::{assets::AppIcon, theme::accents, views::editor::DocumentPanel};
 pub enum DebuggerEvent {
     /// O programa parou, ou outro ponto da pilha foi escolhido.
     ShowCode(PathBuf, (u32, u32)),
+    /// O programa parou por si: num ponto, num passo ou numa exceção.
+    Stopped,
     Log(String),
     Ended(SharedString),
 }
@@ -170,8 +173,10 @@ impl Debugger {
 
     fn breakpoint_arguments(&self, path: &Path) -> Value {
         let points = self.breakpoints.iter().filter(|point| point.path == path);
+        // O netcoredbg recusa uma condição nula, mas aceita uma vazia.
+        let condition = |point: &Breakpoint| point.condition.clone().unwrap_or_default();
         let points: Vec<_> = points
-            .map(|point| json!({"line": point.line + 1, "condition": point.condition}))
+            .map(|point| json!({"line": point.line + 1, "condition": condition(point)}))
             .collect();
         json!({"source": {"path": path}, "breakpoints": points})
     }
@@ -221,11 +226,10 @@ impl Debugger {
         })
         .detach();
         // Quem desenha as marcas e os valores é o editor, que precisa saber que algo mudou.
-        let editor = editor.downgrade();
-        cx.observe_self(move |_, cx| {
-            editor.update(cx, |editor, cx| editor.refresh(cx)).ok();
-        })
-        .detach();
+        let debugger = cx.entity();
+        editor.update(cx, |_, cx| {
+            cx.observe(&debugger, |editor, _, cx| editor.refresh(cx)).detach();
+        });
     }
 
     fn follow_edit(&mut self, path: &Path, old: &str, new: &str, cx: &mut Context<Self>) {
@@ -283,8 +287,13 @@ impl Debugger {
             }
         })
         .detach();
-        self.session =
-            Some(Session { client, thread: None, stopped: None, exit_code: None, _events: listening });
+        self.session = Some(Session {
+            client,
+            thread: None,
+            stopped: None,
+            exit_code: None,
+            _events: listening,
+        });
         cx.notify();
         Ok(())
     }
@@ -375,6 +384,7 @@ impl Debugger {
                     session.stopped =
                         Some(Stopped { thread, reason, frames, ..Stopped::default() });
                 }
+                cx.emit(DebuggerEvent::Stopped);
                 this.select_frame(frame, cx);
             })
             .ok();
@@ -459,7 +469,9 @@ impl Debugger {
             if expanded {
                 let children = stopped.children.get(&variable.reference).into_iter().flatten();
                 pending.extend(
-                    children.rev().map(|child| (child, depth + 1, format!("{path}.{}", child.name))),
+                    children
+                        .rev()
+                        .map(|child| (child, depth + 1, format!("{path}.{}", child.name))),
                 );
             }
             rows.push(VariableRow { variable: variable.clone(), depth, path, expanded });
@@ -733,7 +745,9 @@ fn inline_values(source: &str, current: usize, variables: &[Variable]) -> Vec<(u
     let mut found: Vec<(usize, String)> = Vec::new();
     for variable in variables {
         let mut rows = lines.iter().enumerate().rev().take(60);
-        let Some((row, _)) = rows.find(|(_, line)| mentions(line, &variable.name)) else { continue };
+        let Some((row, _)) = rows.find(|(_, line)| mentions(line, &variable.name)) else {
+            continue;
+        };
         let value: String = variable.value.chars().take(60).collect();
         let label = format!("{}: {value}", variable.name);
         match found.iter_mut().find(|(other, _)| *other == row) {
@@ -750,7 +764,8 @@ fn mentions(line: &str, name: &str) -> bool {
     line.match_indices(name).any(|(start, _)| {
         let before = line[..start].chars().next_back();
         let after = line[start + name.len()..].chars().next();
-        !before.is_some_and(|letter| is_word(letter) || letter == '.') && !after.is_some_and(is_word)
+        !before.is_some_and(|letter| is_word(letter) || letter == '.')
+            && !after.is_some_and(is_word)
     })
 }
 
@@ -758,7 +773,8 @@ fn mentions(line: &str, name: &str) -> bool {
 /// calcula os dois.
 fn expression_at(line: &str, column: usize) -> Option<(Range<usize>, &str)> {
     let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
-    let end = column + line.get(column..)?.find(|letter| !is_word(letter)).unwrap_or(line.len() - column);
+    let end =
+        column + line.get(column..)?.find(|letter| !is_word(letter)).unwrap_or(line.len() - column);
     let start = line[..end]
         .rfind(|letter| !is_word(letter) && letter != '.')
         .map_or(0, |start| start + line[start..].chars().next().map_or(1, char::len_utf8));
@@ -782,7 +798,9 @@ impl HoverProvider for Values {
         let source = text.to_string();
         let start = source[..offset].rfind('\n').map_or(0, |end| end + 1);
         let line = source[start..].split('\n').next().unwrap_or_default();
-        let Some((range, expression)) = expression_at(line, offset - start) else { return fallback };
+        let Some((range, expression)) = expression_at(line, offset - start) else {
+            return fallback;
+        };
         let evaluating =
             self.debugger.upgrade().and_then(|debugger| debugger.read(cx).evaluate(expression));
         let Some(evaluating) = evaluating else { return fallback };
@@ -793,7 +811,8 @@ impl HoverProvider for Values {
         );
         cx.spawn(async move |_| {
             let Ok(variable) = evaluating.await else { return fallback.await };
-            let value = format!("```csharp\n{expression} = {}\n```\n{}", variable.value, variable.kind);
+            let value =
+                format!("```csharp\n{expression} = {}\n```\n{}", variable.value, variable.kind);
             let contents =
                 HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value });
             Ok(Some(Hover { contents, range: Some(range) }))

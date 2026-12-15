@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, path::PathBuf};
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 use olaria_core::{
     dotnet::DotnetError,
     msbuild::{self, parse_diagnostic},
@@ -28,6 +28,9 @@ pub(super) struct RunState {
     pub cancel: Option<Cancel>,
     pub problems: Vec<Problem>,
     pub program: Option<Entity<TerminalPanel>>,
+    /// Se o programa depurado já parou alguma vez.
+    pub has_stopped: bool,
+    pub _debugger: Option<Subscription>,
 }
 
 impl Workspace {
@@ -56,7 +59,7 @@ impl Workspace {
     }
 
     /// Salva tudo e compila. Devolve `false` se não deu certo.
-    fn build(
+    pub(super) fn build(
         &mut self,
         kind: BuildKind,
         target: PathBuf,
@@ -194,12 +197,7 @@ impl Workspace {
 
     /// Compila o projeto escolhido e o executa em um terminal.
     pub(super) fn start_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.editor().cloned() else { return };
-        let choice = editor.read(cx).run_choice().clone();
-        let Some(project) = choice.project.clone() else {
-            let message = "Esta solução não tem um projeto executável.";
-            return notify_error(message, window, cx);
-        };
+        let Some((choice, project)) = self.startup_choice(window, cx) else { return };
         self.stop_program(cx);
         let Some(building) = self.build(BuildKind::Build, project.clone(), window, cx) else {
             return;
@@ -243,6 +241,10 @@ impl Workspace {
         if let Some(cancel) = &self.run.cancel {
             cancel.cancel();
         }
+        if let Some(editor) = self.editor() {
+            let debugger = editor.read(cx).debugger().clone();
+            debugger.update(cx, |debugger, cx| debugger.stop(cx));
+        }
         if let Some(program) = self.run.program.take() {
             program.update(cx, |program, cx| program.stop(cx));
         }
@@ -280,6 +282,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if *event == TerminalEvent::Exited && self.run.program.as_ref() == Some(panel) {
+            self.stop_program(cx);
+        }
         if *event == TerminalEvent::CloseRequested {
             panel.update(cx, |panel, cx| panel.stop(cx));
             if let Some(editor) = self.editor().cloned() {
