@@ -66,6 +66,10 @@ impl AppDirs {
         self.config.join("settings.json")
     }
 
+    pub fn sessions_dir(&self) -> PathBuf {
+        self.state.join("sessions")
+    }
+
     pub fn recent_file(&self) -> PathBuf {
         self.state.join("recent.json")
     }

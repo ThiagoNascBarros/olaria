@@ -1,16 +1,14 @@
 //! Arquivos de texto abertos no editor, gravados na codificação e no fim de linha originais.
 
 use std::{
-    fs,
-    hash::{DefaultHasher, Hash, Hasher},
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
 use crate::fsutil::write_atomic;
 
 /// shortcut: limite de 20 MB; aumentar quando houver edição de arquivos grandes sob demanda.
-const MAX_BYTES: u64 = 20 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DocumentError {
@@ -112,6 +110,20 @@ impl Document {
         self.line_ending
     }
 
+    pub fn set_line_ending(&mut self, line_ending: LineEnding) {
+        self.line_ending = line_ending;
+    }
+
+    /// Identifica o conteúdo do disco que este documento conhece.
+    pub fn disk_hash(&self) -> u64 {
+        self.disk_hash
+    }
+
+    /// Restaura um documento de outra sessão. Se o disco mudou desde então, salvar acusa.
+    pub fn set_disk_hash(&mut self, hash: u64) {
+        self.disk_hash = hash;
+    }
+
     /// Grava o texto no formato original do arquivo.
     ///
     /// Com [`IfChanged::Fail`], recusa sobrescrever uma mudança externa. Uma gravação feita por
@@ -136,10 +148,16 @@ impl Document {
     }
 }
 
+/// FNV-1a. Vai para o arquivo de sessão, então não pode mudar entre versões do Rust.
 fn hash(bytes: &[u8]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Texto de um arquivo, ou `None` se ele for binário ou de codificação desconhecida.
+pub(crate) fn decode_text(bytes: &[u8]) -> Option<String> {
+    decode(bytes).map(|(_, text)| text)
 }
 
 fn decode(bytes: &[u8]) -> Option<(Encoding, String)> {

@@ -6,7 +6,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+ec4rs = "1"
+ignore = "0.4"
 jiff = { version = "0.2", features = ["serde"] }
+regex = "1"
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
