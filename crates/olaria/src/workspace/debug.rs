@@ -109,10 +109,14 @@ impl Workspace {
             environment: HashMap::new(),
         };
         let terminal = editor.update(cx, |editor, cx| {
+            // O terminal vem por último para ficar à frente: o programa pode pedir algo nele.
             editor.set_debugging(true, window, cx);
             editor.add_terminal(command, window, cx)
         });
-        let Some(device) = terminal.read(cx).device().map(Into::into) else { return };
+        let Some(device) = terminal.read(cx).device().map(Into::into) else {
+            // O próprio terminal mostra por que não abriu.
+            return editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
+        };
         let mut arguments = vec![target.into_os_string()];
         arguments.extend(profile.arguments.into_iter().map(Into::into));
         let launch = Launch {

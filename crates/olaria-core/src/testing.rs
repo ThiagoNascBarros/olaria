@@ -29,6 +29,8 @@ const ATTRIBUTES: [&str; 8] = [
 /// Identifica um método de teste como o relatório do `dotnet test` faz.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TestId {
+    /// Dois projetos podem ter classes com o mesmo nome.
+    pub project: PathBuf,
     /// Nome completo, com `+` antes de uma classe aninhada.
     pub class: String,
     pub method: String,
@@ -44,7 +46,6 @@ impl TestId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestMethod {
     pub id: TestId,
-    pub project: PathBuf,
     pub file: PathBuf,
     /// Linha do nome do método, a partir de 0.
     pub line: usize,
@@ -68,21 +69,26 @@ pub fn discover(solution: &Solution) -> Vec<TestMethod> {
             .map(ignore::DirEntry::into_path)
             .filter(|path| path.extension().is_some_and(|extension| extension == "cs"));
         for file in files {
-            let Ok(source) = fs::read_to_string(&file) else { continue };
-            tests.extend(find_tests(&source).into_iter().map(|(id, line)| TestMethod {
-                id,
-                project: project.file.clone(),
-                file: file.clone(),
-                line,
-            }));
+            // O compilador aceita outras codificações, e os nomes dos testes raramente têm acento.
+            let Ok(source) = fs::read(&file) else { continue };
+            let source = String::from_utf8_lossy(&source);
+            tests.extend(
+                find_tests(&source, &project.file).into_iter().map(|(id, line)| TestMethod {
+                    id,
+                    file: file.clone(),
+                    line,
+                }),
+            );
         }
     }
-    tests.sort_by(|a, b| (&a.project, &a.id.class, a.line).cmp(&(&b.project, &b.id.class, b.line)));
+    tests.sort_by(|a, b| {
+        (&a.id.project, &a.id.class, a.line).cmp(&(&b.id.project, &b.id.class, b.line))
+    });
     tests
 }
 
 /// Testes de um arquivo, com a linha de cada um.
-pub fn find_tests(source: &str) -> Vec<(TestId, usize)> {
+pub fn find_tests(source: &str, project: &Path) -> Vec<(TestId, usize)> {
     let mut parser = Parser::new();
     if parser.set_language(&tree_sitter_c_sharp::LANGUAGE.into()).is_err() {
         return Vec::new();
@@ -90,10 +96,12 @@ pub fn find_tests(source: &str) -> Vec<(TestId, usize)> {
     let Some(tree) = parser.parse(source, None) else { return Vec::new() };
     let mut tests = Vec::new();
     visit(tree.root_node(), source, "", &mut tests);
-    tests
+    let with_project =
+        |(class, method, line)| (TestId { project: project.to_path_buf(), class, method }, line);
+    tests.into_iter().map(with_project).collect()
 }
 
-fn visit(node: Node, source: &str, scope: &str, tests: &mut Vec<(TestId, usize)>) {
+fn visit(node: Node, source: &str, scope: &str, tests: &mut Vec<(String, String, usize)>) {
     let mut scope = scope.to_owned();
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
@@ -118,8 +126,7 @@ fn visit(node: Node, source: &str, scope: &str, tests: &mut Vec<(TestId, usize)>
             "method_declaration" if is_test(child, source) => {
                 if let Some(name) = child.child_by_field_name("name") {
                     let method = source[name.byte_range()].to_owned();
-                    let id = TestId { class: scope.clone(), method };
-                    tests.push((id, name.start_position().row));
+                    tests.push((scope.clone(), method, name.start_position().row));
                 }
             }
             "declaration_list" => visit(child, source, &scope, tests),
@@ -174,8 +181,8 @@ pub struct TestResult {
     pub stack: String,
 }
 
-/// Lê o relatório TRX.
-pub fn read_results(trx: &str) -> Result<Vec<TestResult>, roxmltree::Error> {
+/// Lê o relatório TRX de um projeto.
+pub fn read_results(trx: &str, project: &Path) -> Result<Vec<TestResult>, roxmltree::Error> {
     let document = roxmltree::Document::parse(trx.trim_start_matches('\u{feff}'))?;
     let tests: HashMap<_, _> = document
         .descendants()
@@ -186,7 +193,10 @@ pub fn read_results(trx: &str) -> Result<Vec<TestResult>, roxmltree::Error> {
             let class = method.attribute("className")?.split(',').next()?.trim().to_owned();
             let name = method.attribute("name")?.split('(').next()?;
             let name = name.strip_prefix(&format!("{class}.")).unwrap_or(name).to_owned();
-            Some((test.attribute("id")?, TestId { class, method: name }))
+            Some((
+                test.attribute("id")?,
+                TestId { project: project.to_path_buf(), class, method: name },
+            ))
         })
         .collect();
     let results = document.descendants().filter(|node| node.has_tag_name("UnitTestResult"));
@@ -271,7 +281,7 @@ public class PedidoTestes
 
     #[test]
     fn finds_tests_with_class_namespace_and_line() {
-        let tests = find_tests(SOURCE);
+        let tests = find_tests(SOURCE, Path::new("a"));
         let names: Vec<_> =
             tests.iter().map(|(id, line)| (format!("{}.{}", id.class, id.method), *line)).collect();
         assert_eq!(
@@ -288,9 +298,9 @@ public class PedidoTestes
     fn block_namespaces_and_broken_code_still_work() {
         let source =
             "namespace A.B { class T { [TestMethod] void X() { var a = 1 } } class U { } }";
-        assert_eq!(find_tests(source)[0].0.class, "A.B.T");
-        assert!(find_tests("class { [Fact").is_empty());
-        assert!(find_tests("").is_empty());
+        assert_eq!(find_tests(source, Path::new("a"))[0].0.class, "A.B.T");
+        assert!(find_tests("class { [Fact", Path::new("a")).is_empty());
+        assert!(find_tests("", Path::new("a")).is_empty());
     }
 
     #[test]
@@ -303,14 +313,17 @@ public class PedidoTestes
 <UnitTestResult testId="2" testName="Y" duration="00:00:00" outcome="NotExecuted" /></Results>
 <TestDefinitions><UnitTest id="1"><TestMethod className="N.T" name="X" /></UnitTest>
 <UnitTest id="2"><TestMethod className="N.T, Lib" name="Y(2)" /></UnitTest></TestDefinitions></TestRun>"#;
-        let results = read_results(trx).unwrap();
+        let results = read_results(trx, Path::new("a")).unwrap();
         assert_eq!(results[0].outcome, Outcome::Failed);
         assert_eq!(results[0].duration, Duration::from_millis(1500));
         assert_eq!(results[0].message, "Esperado: 1");
         assert_eq!(stack_location(&results[0].stack), Some(("/tmp/a b/T.cs".into(), 17)));
-        assert_eq!(results[1].id, TestId { class: "N.T".into(), method: "Y".into() });
+        assert_eq!(
+            results[1].id,
+            TestId { project: "a".into(), class: "N.T".into(), method: "Y".into() }
+        );
         assert_eq!(results[1].outcome, Outcome::Skipped);
-        assert!(read_results("<x").is_err());
+        assert!(read_results("<x", Path::new("a")).is_err());
     }
 
     #[test]

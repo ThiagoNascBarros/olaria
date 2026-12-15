@@ -99,6 +99,10 @@ impl TestsPanel {
         }
     }
 
+    pub fn is_running(&self) -> bool {
+        !self.running.is_empty()
+    }
+
     pub fn tests(&self) -> &[TestMethod] {
         &self.tests
     }
@@ -149,10 +153,9 @@ impl TestsPanel {
         {
             return results.clone();
         }
-        let mut results: Vec<_> =
-            self.failed().iter().filter_map(|id| self.results.get(id)).collect();
-        results.truncate(50);
-        results.into_iter().flatten().filter(|r| r.outcome == Outcome::Failed).cloned().collect()
+        let failed = self.failed();
+        let results = failed.iter().filter_map(|id| self.results.get(id));
+        results.flatten().filter(|r| r.outcome == Outcome::Failed).cloned().collect()
     }
 
     /// A pior situação entre os casos do método.
@@ -177,7 +180,7 @@ impl TestsPanel {
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let mut projects: BTreeMap<&PathBuf, BTreeMap<&str, Vec<&TestMethod>>> = BTreeMap::new();
         for test in &self.tests {
-            let classes = projects.entry(&test.project).or_default();
+            let classes = projects.entry(&test.id.project).or_default();
             classes.entry(&test.id.class).or_default().push(test);
         }
         let ids = |tests: &[&TestMethod]| -> Vec<TestId> {
@@ -427,6 +430,9 @@ impl Render for TestsPanel {
     }
 }
 
+/// Resultados desenhados de uma vez; uma lista maior deixaria o painel lento.
+const SHOWN_RESULTS: usize = 50;
+
 /// Painel "Resultado do teste": a mensagem e o lugar da falha.
 pub struct TestResultPanel {
     tests: Entity<TestsPanel>,
@@ -530,8 +536,10 @@ impl Render for TestResultPanel {
             (_, 0) => format!("{passed} testes aprovados, nenhuma falha."),
             _ => "Este teste ainda não foi executado.".to_owned(),
         };
+        let hidden = results.len().saturating_sub(SHOWN_RESULTS);
         let items: Vec<_> = results
             .into_iter()
+            .take(SHOWN_RESULTS)
             .enumerate()
             .map(|(index, result)| self.render_result(index, result, cx))
             .collect();
@@ -540,9 +548,18 @@ impl Render for TestResultPanel {
                 true => {
                     panel.child(div().p_3().text_color(cx.theme().muted_foreground).child(empty))
                 }
-                false => {
-                    panel.child(v_flex().flex_1().min_h_0().overflow_y_scrollbar().children(items))
-                }
+                false => panel.child(
+                    v_flex().flex_1().min_h_0().overflow_y_scrollbar().children(items).when(
+                        hidden > 0,
+                        |list| {
+                            list.child(
+                                div()
+                                    .p_3()
+                                    .child(format!("E mais {hidden}. Escolha um teste na lista.")),
+                            )
+                        },
+                    ),
+                ),
             },
         )
     }

@@ -36,6 +36,8 @@ actions!([
     EditCondition,
     RunTests,
     ShowTests,
+    ShowGit,
+    ShowHistory,
     NewTerminal,
     ManagePackages,
     UseSystemTheme,
@@ -65,6 +67,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f9", ToggleBreakpoint, None),
         KeyBinding::new("shift-f9", EditCondition, None),
         KeyBinding::new("ctrl-shift-t", RunTests, None),
+        KeyBinding::new("ctrl-shift-g", ShowGit, None),
         KeyBinding::new("f10", StepOver, None),
         KeyBinding::new("f11", StepInto, None),
         KeyBinding::new("shift-f11", StepOut, None),
@@ -138,6 +141,13 @@ pub fn set_menus(has_editor: bool, cx: &mut App) {
                 MenuItem::action("Tema do sistema", UseSystemTheme),
                 MenuItem::action("Tema claro", UseLightTheme),
                 MenuItem::action("Tema escuro", UseDarkTheme),
+            ],
+        ),
+        menu(
+            "Git",
+            vec![
+                in_editor(MenuItem::action("Alterações", ShowGit)),
+                in_editor(MenuItem::action("Histórico", ShowHistory)),
             ],
         ),
         menu(
