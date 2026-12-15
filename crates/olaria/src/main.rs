@@ -1,37 +1,49 @@
-use gpui_kit::component::button::*;
-use gpui_kit::component::label::Label;
-use gpui_kit::component::*;
-use gpui_kit::*;
+use std::path::PathBuf;
 
-pub struct Example;
-impl Render for Example {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .v_flex()
-            .gap_2()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .child(Label::new("Hello, World!"))
-            .child(
-                Button::new("ok")
-                    .primary()
-                    .icon(IconName::Check)
-                    .label("Let's Go!")
-                    .on_click(|_, _, _| println!("Clicked!")),
-            )
-    }
-}
+use gpui_kit::{
+    AppContext as _, Bounds, TaskExt as _, WindowBounds, WindowDecorations, WindowOptions,
+    component::TitleBar, px, size,
+};
+use olaria::{assets::Assets, workspace::Workspace};
+use olaria_core::{dotnet::Dotnet, settings::AppDirs};
 
 fn main() {
-    // `Assets` bundles the icons components draw; without it they render blank.
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
-        // This must be called before using any GPUI Component features.
-        gpui_kit::init(cx);
+    let Some(dirs) = AppDirs::from_env() else {
+        eprintln!("A Olaria precisa da variável HOME para guardar suas preferências.");
+        std::process::exit(1);
+    };
+    // `olaria caminho` abre a solução, o projeto ou a pasta direto.
+    let path = std::env::args_os().nth(1).map(PathBuf::from);
 
-        // Opens a window with a `Root` wrapping the view, so dialogs, sheets,
-        // notifications and menus work in it.
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Example))
-            .detach_and_log_err(cx);
+    gpui_kit::application().with_assets(Assets).run(move |cx| {
+        if let Err(error) = olaria::init(cx) {
+            eprintln!("A Olaria não conseguiu iniciar: {error:#}");
+            return cx.quit();
+        }
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(900.), px(600.))),
+            window_decorations: Some(WindowDecorations::Client),
+            app_id: Some("olaria".into()),
+            ..TitleBar::window_options()
+        };
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                let mut workspace = Workspace::new(dirs, Dotnet::default(), window, cx);
+                if let Some(path) = path {
+                    workspace.open_solution(path, window, cx);
+                }
+                workspace
+            })
+        })
+        .detach_and_log_err(cx);
     });
 }

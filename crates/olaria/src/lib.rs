@@ -2,8 +2,10 @@
 
 pub mod actions;
 pub mod assets;
+pub mod dialogs;
 pub mod theme;
 pub mod views;
+pub mod workspace;
 
 use gpui_kit::{App, Result};
 
