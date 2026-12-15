@@ -1,0 +1,31 @@
+[package]
+name = "olaria"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Controla a janela real por script. Veja "Desenvolvimento" no README.
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+alacritty_terminal = "0.26"
+anyhow = "1"
+async-channel = "2"
+async-lock = "3"
+gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "tree-sitter-csharp", "tree-sitter-css", "tree-sitter-html", "tree-sitter-javascript", "tree-sitter-markdown", "tree-sitter-markdown-inline", "tree-sitter-sql", "tree-sitter-typescript", "tree-sitter-yaml"] }
+jiff = "0.2"
+lsp-types = "0.97"
+olaria-core = { path = "../olaria-core" }
+rustix = { version = "1", features = ["pty"] }
+serde_json = "1"
+tempfile = "3"
+
+[dev-dependencies]
+gpui-kit = { version = "1.0.0", default-features = false, features = ["test-support"] }
+gpui_renderer_wgpu = { version = "0.3", features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[lints]
+workspace = true

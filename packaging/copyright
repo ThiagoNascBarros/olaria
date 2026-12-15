@@ -1,0 +1,28 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Olaria
+Source: https://github.com/ThiagoNascBarros/olaria
+
+Files: *
+Copyright: 2026 ThiagoNascBarros
+License: all-rights-reserved
+ Ainda não há uma licença escolhida para o código da Olaria.
+
+Files: icons/fluent-*
+Copyright: Microsoft Corporation
+License: MIT
+ Veja LICENSE.fluent-icons neste diretório.
+
+Files: fonts/Inter-*
+Copyright: The Inter Project Authors
+License: OFL-1.1
+ Veja LICENSE.inter neste diretório.
+
+Files: fonts/CascadiaCode-*
+Copyright: Microsoft Corporation
+License: OFL-1.1
+ Veja LICENSE.cascadia-code neste diretório.
+
+Comment:
+ O executável inclui bibliotecas em Rust com as licenças MIT, Apache-2.0,
+ BSD, ISC, MPL-2.0, Unicode e Zlib, entre elas o GPUI Kit (Apache-2.0). A
+ lista completa está em Cargo.lock, no endereço acima.

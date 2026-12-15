@@ -1,6 +1,9 @@
 # Documentos internos, mantidos apenas na máquina local
 /specs/
 
+# Rust
+/target/
+
 # .NET
 [Bb]in/
 [Oo]bj/

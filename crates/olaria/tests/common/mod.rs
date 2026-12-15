@@ -1,0 +1,284 @@
+//! Janela da Olaria sem tela, com disco de verdade em uma pasta temporária.
+//!
+//! Com `OLARIA_SHOTS=pasta`, cada `shot` salva um PNG desenhado pelo renderizador real.
+#![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
+
+use std::{
+    fs,
+    io::ErrorKind,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Arc,
+    time::Duration,
+};
+
+use gpui_kit::{
+    Action, AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, MouseButton,
+    MouseDownEvent, MouseUpEvent, PlatformInput, Window,
+    component::Root,
+    px, size,
+    test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
+};
+use olaria::{assets::Assets, workspace::Workspace};
+use olaria_core::{dotnet::Dotnet, settings::AppDirs};
+
+/// Imita o `dotnet` o bastante para criar um projeto, sem depender do SDK.
+const FAKE_DOTNET: &str = r#"#!/bin/sh
+out=; name=; prev=
+for arg; do
+  case "$prev" in --output) out=$arg ;; --name) name=$arg ;; esac
+  prev=$arg
+done
+case "$1 $2" in
+  "--version ") echo 10.0.116 ;;
+  "new sln") echo "<Solution></Solution>" > "$out/$name.slnx"; echo "solução criada" ;;
+  "new console") mkdir -p "$out"; echo "<Project/>" > "$out/$name.csproj"
+    printf '\357\273\277Console.WriteLine("Hello, World!");\n' > "$out/Program.cs"; echo "projeto criado" ;;
+  sln*) echo "<Solution><Project Path=\"$4\" /></Solution>" > "$2"; echo "projeto adicionado" ;;
+  build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
+  *) echo "comando inesperado: $*" >&2; exit 1 ;;
+esac
+"#;
+
+pub struct Ui {
+    pub cx: HeadlessAppContext,
+    pub window: AnyWindowHandle,
+    pub workspace: Entity<Workspace>,
+    pub home: PathBuf,
+    shots: Option<PathBuf>,
+    _dir: tempfile::TempDir,
+}
+
+impl Ui {
+    /// Abre a Olaria com o `dotnet` falso.
+    pub fn new() -> Self {
+        Self::with_dotnet(|dir| {
+            let path = dir.join("dotnet-falso");
+            fs::write(&path, FAKE_DOTNET).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            // Um teste paralelo pode ter feito fork com este arquivo ainda aberto para escrita, e até o
+            // filho dele trocar de programa o sistema recusa executá-lo.
+            while matches!(
+                Command::new(&path).arg("--version").output(),
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy
+            ) {}
+            Dotnet::new(path)
+        })
+    }
+
+    pub fn with_dotnet(dotnet: impl FnOnce(&Path) -> Dotnet) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("home")).unwrap();
+        let dotnet = dotnet(dir.path());
+        Self::open(dir, dotnet)
+    }
+
+    /// Projeto de console criado pelo SDK de verdade, com `Program.cs` aberto.
+    pub fn open_console(program: &str) -> (Self, PathBuf) {
+        let mut ui = Self::with_dotnet(|_| Dotnet::locate(&std::env::home_dir().unwrap()));
+        let folder = ui.home.join("Loja");
+        let created = Command::new("dotnet")
+            .args(["new", "console", "-n", "Loja", "-o"])
+            .arg(&folder)
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        fs::write(folder.join("Program.cs"), program).unwrap();
+        ui.open_solution(folder.join("Loja.csproj"));
+        ui.double_click("Program.cs");
+        (ui, folder)
+    }
+
+    pub fn open_solution(&mut self, path: PathBuf) {
+        let workspace = self.workspace.clone();
+        self.with(|window, cx| {
+            workspace.update(cx, |workspace, cx| workspace.open_solution(path, window, cx));
+        });
+        self.settle();
+    }
+
+    pub fn act(&mut self, action: impl Action) {
+        self.with(|window, cx| window.dispatch_action(Box::new(action), cx));
+        self.settle();
+    }
+
+    /// Digita uma letra por vez, como uma pessoa.
+    pub fn type_text(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.with(|window, cx| window.input(&letter.to_string(), cx));
+        }
+    }
+
+    pub fn terminal(&mut self) -> String {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).terminal_text(cx))
+    }
+
+    pub fn errors(&mut self) -> Vec<String> {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).problem_codes(cx))
+    }
+
+    /// Processo do `dotnet build` falso, que só termina se for interrompido.
+    pub fn build_process(&self) -> Option<PathBuf> {
+        let id = fs::read_to_string(self._dir.path().join("build.pid")).ok()?;
+        let process = Path::new("/proc").join(id.trim());
+        let is_ours = |line: String| line.contains("dotnet-falso");
+        fs::read_to_string(process.join("cmdline")).is_ok_and(is_ours).then_some(process)
+    }
+
+    /// Conteúdo de todas as sessões gravadas.
+    pub fn saved_sessions(&self) -> String {
+        let dir = self._dir.path().join("state/sessions");
+        let files = fs::read_dir(dir).into_iter().flatten().flatten();
+        files.map(|file| fs::read_to_string(file.path()).unwrap_or_default()).collect()
+    }
+
+    /// Textos não salvos de arquivos que sumiram.
+    pub fn recovered_texts(&self) -> Vec<String> {
+        let files = fs::read_dir(self._dir.path().join("state/recovered")).into_iter().flatten();
+        files.flatten().map(|file| fs::read_to_string(file.path()).unwrap()).collect()
+    }
+
+    /// Simula uma queda: abandona a janela sem fechar nada e abre outra com os mesmos dados.
+    pub fn crash_and_reopen(self) -> Self {
+        let Self { cx, _dir, .. } = self;
+        drop(cx);
+        let dotnet = Dotnet::new(_dir.path().join("dotnet-falso"));
+        Self::open(_dir, dotnet)
+    }
+
+    fn open(dir: tempfile::TempDir, dotnet: Dotnet) -> Self {
+        let home = dir.path().join("home");
+        let dirs = AppDirs {
+            config: dir.path().join("config"),
+            state: dir.path().join("state"),
+            data: dir.path().join("data"),
+            home: home.clone(),
+        };
+        let shots = std::env::var_os("OLARIA_SHOTS").map(PathBuf::from);
+        let draws = shots.is_some();
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("Inter")),
+            Arc::new(Assets),
+            move || match draws {
+                true => gpui_kit::platform::current_headless_renderer(),
+                false => Ok(None),
+            },
+        );
+        cx.allow_parking();
+        cx.update(olaria::init).unwrap();
+        let mut workspace = None;
+        let window = cx
+            .open_window(size(px(1440.), px(900.)), |window, cx| {
+                let view = cx.new(|cx| Workspace::new(dirs, dotnet, window, cx));
+                workspace = Some(view.clone());
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+            .unwrap();
+        let mut ui = Self {
+            cx,
+            window: window.into(),
+            workspace: workspace.unwrap(),
+            home,
+            shots,
+            _dir: dir,
+        };
+        ui.settle();
+        ui
+    }
+
+    /// Deixa as tarefas e animações terminarem e desenha o resultado.
+    pub fn settle(&mut self) {
+        for _ in 0..4 {
+            self.cx.run_until_parked();
+            self.cx.advance_clock(Duration::from_millis(250));
+            self.cx.run_until_parked();
+            self.cx.update_window(self.window, |_, window, cx| window.render_frame(cx)).unwrap();
+        }
+    }
+
+    /// Espera algo que depende de outro processo. Falha depois de um minuto.
+    pub fn wait_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        for _ in 0..600 {
+            self.cx.run_until_parked();
+            self.cx.advance_clock(Duration::from_millis(100));
+            self.settle_once();
+            if done(self) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.shot("falhou");
+        panic!("não aconteceu a tempo: {what}");
+    }
+
+    fn settle_once(&mut self) {
+        self.cx.run_until_parked();
+        self.cx.update_window(self.window, |_, window, cx| window.render_frame(cx)).unwrap();
+    }
+
+    pub fn with<R>(&mut self, act: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+        self.cx.update_window(self.window, |_, window, cx| act(window, cx)).unwrap()
+    }
+
+    /// Clica no elemento com este nome acessível.
+    pub fn click(&mut self, label: &str) {
+        self.click_times(label, 1);
+    }
+
+    pub fn double_click(&mut self, label: &str) {
+        self.click_times(label, 2);
+    }
+
+    fn click_times(&mut self, label: &str, times: usize) {
+        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        self.click_at(position, times);
+    }
+
+    pub fn click_at(&mut self, position: gpui_kit::Point<gpui_kit::Pixels>, times: usize) {
+        self.with(|window, cx| {
+            let button = MouseButton::Left;
+            window.pointer_move(position, None, cx);
+            for click_count in 1..=times {
+                let down = MouseDownEvent { button, position, click_count, ..Default::default() };
+                let up = MouseUpEvent { button, position, click_count, ..Default::default() };
+                window.dispatch_event(PlatformInput::MouseDown(down), cx);
+                window.dispatch_event(PlatformInput::MouseUp(up), cx);
+            }
+        });
+        self.settle();
+    }
+
+    pub fn press(&mut self, keys: &str) {
+        self.with(|window, cx| window.press(keys, cx));
+        self.settle();
+    }
+
+    /// Troca todo o texto do campo.
+    pub fn fill(&mut self, id: &'static str, text: &str) {
+        self.with(|window, cx| {
+            window.click(id, cx);
+            window.press("ctrl-a", cx);
+            window.input(text, cx);
+        });
+        self.settle();
+    }
+
+    pub fn shows(&mut self, label: &str) -> bool {
+        self.with(|window, _| window.try_find_by_label(label).is_some())
+    }
+
+    pub fn right_edge(&mut self, label: &str) -> f32 {
+        self.with(|window, _| window.find_by_label(label).bounds().right().into())
+    }
+
+    pub fn shot(&mut self, name: &str) {
+        let Some(dir) = self.shots.clone() else { return };
+        self.settle();
+        let image = self.cx.capture_screenshot(self.window).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        image.save(dir.join(format!("{name}.png"))).unwrap();
+    }
+}
