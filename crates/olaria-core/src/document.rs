@@ -71,6 +71,16 @@ pub struct Document {
 }
 
 impl Document {
+    /// Como [`Document::open`], mas cria o arquivo vazio se ele não existe.
+    pub fn open_or_create(path: &Path) -> Result<(Self, String), DocumentError> {
+        match fs::File::create_new(path) {
+            Err(source) if source.kind() != io::ErrorKind::AlreadyExists => {
+                Err(DocumentError::Io { path: path.to_path_buf(), source })
+            }
+            _ => Self::open(path),
+        }
+    }
+
     /// Lê o arquivo e devolve o texto com linhas terminadas em `\n`.
     pub fn open(path: &Path) -> Result<(Self, String), DocumentError> {
         let io_error = |source| DocumentError::Io { path: path.to_path_buf(), source };

@@ -7,7 +7,7 @@ mod common;
 use std::{fs, path::PathBuf};
 
 use common::Ui;
-use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{component::input, test::TestWindowExt as _};
 
 impl Ui {
     fn project(&self) -> PathBuf {
@@ -402,4 +402,76 @@ fn unsaved_text_of_a_deleted_file_is_kept_elsewhere() {
     fs::remove_file(program).unwrap();
     ui.open_solution(solution);
     assert_eq!(ui.recovered_texts(), [format!("// não salvo\n{HELLO}")]);
+}
+
+/// Nenhum comando do menu pode derrubar o aplicativo, seja qual for a tela ou o foco.
+#[test]
+fn every_command_is_safe_everywhere() {
+    use olaria::actions::*;
+    let commands = || -> Vec<Box<dyn gpui_kit::Action>> {
+        vec![
+            Box::new(Save),
+            Box::new(SaveAll),
+            Box::new(ToggleExplorer),
+            Box::new(ToggleExplorer),
+            Box::new(ToggleOutput),
+            Box::new(ToggleOutput),
+            Box::new(ShowProblems),
+            Box::new(FindInFiles),
+            Box::new(GoToFile),
+            Box::new(RenameSymbol),
+            Box::new(FindReferences),
+            Box::new(FormatDocument),
+            Box::new(Stop),
+            Box::new(Pause),
+            Box::new(StepOver),
+            Box::new(StepInto),
+            Box::new(StepOut),
+            Box::new(ToggleBreakpoint),
+            Box::new(EditCondition),
+            Box::new(SendRequest),
+            Box::new(RunTests),
+            Box::new(ShowTests),
+            Box::new(ShowGit),
+            Box::new(ShowHistory),
+            Box::new(ManagePackages),
+            Box::new(Clean),
+            Box::new(Run),
+            Box::new(Watch),
+            Box::new(Debug),
+            Box::new(UseDarkTheme),
+            Box::new(UseLightTheme),
+            Box::new(UseSystemTheme),
+            Box::new(input::Undo),
+            Box::new(input::Redo),
+            Box::new(input::Copy),
+            Box::new(input::Cut),
+            Box::new(input::Paste),
+            Box::new(input::SelectAll),
+            Box::new(input::Search),
+            Box::new(input::GoToDefinition),
+            Box::new(input::ToggleCodeActions),
+            Box::new(input::ShowCompletions),
+            Box::new(NewTerminal),
+            Box::new(CloseDocument),
+            Box::new(CloseSolution),
+            Box::new(NewProject),
+        ]
+    };
+    let run_all = |ui: &mut Ui| {
+        for command in commands() {
+            ui.with(|window, cx| window.dispatch_action(command, cx));
+            ui.settle();
+            ui.press("escape");
+        }
+    };
+    // Na tela inicial, com um arquivo em foco e com a árvore em foco.
+    run_all(&mut Ui::new());
+    let mut ui = Ui::new();
+    ui.create_project();
+    run_all(&mut ui);
+    let mut ui = Ui::new();
+    ui.create_project();
+    ui.click("Program.cs");
+    run_all(&mut ui);
 }

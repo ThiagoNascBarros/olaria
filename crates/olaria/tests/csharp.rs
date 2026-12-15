@@ -35,17 +35,67 @@ fn open_shop() -> (Ui, PathBuf) {
     });
     ui.settle();
     ui.double_click("Program.cs");
-    ui.wait_until("o servidor de C# ficar pronto", |ui| {
-        let workspace = ui.workspace.clone();
-        ui.with(|_, cx| match workspace.read(cx).language_status(cx) {
-            Some(LanguageStatus::Failed(message)) => panic!("{message}"),
-            status => status == Some(LanguageStatus::Ready),
-        })
-    });
+    ui.wait_ready();
     (ui, folder)
 }
 
 impl Ui {
+    fn wait_ready(&mut self) {
+        self.wait_until("o servidor de C# ficar pronto", |ui| {
+            let workspace = ui.workspace.clone();
+            ui.with(|_, cx| match workspace.read(cx).language_status(cx) {
+                Some(LanguageStatus::Failed(message)) => panic!("{message}"),
+                status => status == Some(LanguageStatus::Ready),
+            })
+        });
+    }
+
+    /// Abre as ações rápidas em um ponto do arquivo e devolve os títulos.
+    fn open_quick_actions(&mut self, file: &std::path::Path, position: (u32, u32)) -> Vec<String> {
+        let workspace = self.workspace.clone();
+        let editor = self.with(|window, cx| {
+            let view = workspace.read(cx).editor().unwrap().clone();
+            let panel = view.read(cx).find(file, cx).unwrap();
+            view.update(cx, |view, cx| view.activate(&panel, window, cx));
+            panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
+            panel.read(cx).editor().clone()
+        });
+        self.settle();
+        for _ in 0..20 {
+            self.with(|window, cx| window.dispatch_action(Box::new(input::ToggleCodeActions), cx));
+            for _ in 0..4 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                self.settle();
+            }
+            let titles: Vec<_> = self.with(|_, cx| {
+                let menu = editor.read(cx).code_action_menu_state();
+                let items = menu.items.iter().filter(|_| menu.open);
+                items.map(|item| item.action.title.clone()).collect()
+            });
+            if !titles.is_empty() {
+                return titles;
+            }
+        }
+        Vec::new()
+    }
+
+    fn text_of(&mut self, file: &std::path::Path) -> String {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().read(cx);
+            editor.find(file, cx).unwrap().read(cx).text(cx).to_string()
+        })
+    }
+
+    fn restore(&mut self, file: &std::path::Path, text: &str) {
+        let workspace = self.workspace.clone();
+        self.with(|window, cx| {
+            let panel = workspace.read(cx).editor().unwrap().read(cx).find(file, cx).unwrap();
+            panel.update(cx, |panel, cx| panel.restore_unsaved(text.into(), window, cx));
+        });
+        self.settle();
+    }
+
     fn text_and_cursor(&mut self) -> (String, (u32, u32)) {
         let workspace = self.workspace.clone();
         self.with(|_, cx| {
@@ -109,4 +159,69 @@ fn completes_diagnoses_navigates_and_renames() {
         ui.shows("Linha 3: pedido.Soma();") || ui.shows("Linha 4: pedido.Soma();")
     });
     ui.shot("23-referencias");
+}
+
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn quick_action_changes_the_code() {
+    let (mut ui, _) = open_shop();
+    // Sobre o `var`, o servidor oferece trocar pelo tipo.
+    ui.press("ctrl-end");
+    ui.press("up");
+    ui.press("home");
+    ui.press("right");
+    let workspace = ui.workspace.clone();
+    ui.wait_until("as ações aparecerem", |ui| {
+        ui.with(|window, cx| window.dispatch_action(Box::new(input::ToggleCodeActions), cx));
+        ui.settle();
+        ui.with(|_, cx| {
+            let active = workspace.read(cx).editor().unwrap().read(cx).active().unwrap().read(cx);
+            active.editor().read(cx).code_action_menu_state().open
+        })
+    });
+    ui.shot("24-acoes-rapidas");
+    let (before, _) = ui.text_and_cursor();
+    ui.press("enter");
+    ui.wait_until("a ação mudar o código", |ui| ui.text_and_cursor().0 != before);
+}
+
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn every_offered_quick_action_changes_the_code() {
+    let (mut ui, folder) = open_shop();
+    let code = "namespace Loja;\n\npublic class Cliente\n{\n    public string Nome = \"\";\n    \
+                public int Soma(int a)\n    {\n        var dobro = a * 2;\n        if (dobro > 1) \
+                return dobro;\n        return Outro(a);\n    }\n}\n\npublic class Vizinho { }\n";
+    fs::write(folder.join("Cliente.cs"), code).unwrap();
+    let file = folder.join("Cliente.cs");
+    let workspace = ui.workspace.clone();
+    ui.with(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.open_solution(folder.join("Loja.csproj"), window, cx)
+        });
+    });
+    ui.settle();
+    ui.double_click("Cliente.cs");
+    ui.wait_ready();
+    let mut tried = Vec::new();
+    // Classe, campo, método, variável, condição, nome que não existe e a segunda classe.
+    for (line, column) in [(2, 15), (4, 19), (5, 16), (7, 10), (8, 9), (9, 17), (13, 15)] {
+        for index in 0..40 {
+            let titles = ui.open_quick_actions(&file, (line, column));
+            let Some(title) = titles.get(index) else { break };
+            tried.push(title.clone());
+            for _ in 0..index {
+                ui.press("down");
+            }
+            ui.press("enter");
+            ui.wait_until(title, |ui| ui.text_of(&file) != code);
+            ui.restore(&file, code);
+        }
+    }
+    // Os títulos vêm no idioma do SDK.
+    let is_fix_all =
+        |title: &String| title.starts_with("Corrigir Tudo") || title.starts_with("Fix All");
+    assert!(tried.iter().any(is_fix_all), "{tried:?}");
+    let moved = fs::read_to_string(folder.join("Vizinho.cs")).unwrap();
+    assert!(moved.contains("public class Vizinho"), "{moved}");
 }

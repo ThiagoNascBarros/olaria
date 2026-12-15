@@ -853,7 +853,7 @@ impl Workspace {
         let writing = cx.background_spawn(async move {
             let mut errors = Vec::new();
             for (path, changes) in closed {
-                let result = Document::open(&path).and_then(|(mut document, text)| {
+                let result = Document::open_or_create(&path).and_then(|(mut document, text)| {
                     document.save(&edits::apply(&text, &changes), IfChanged::Fail)
                 });
                 errors.extend(result.err().map(|error| error.to_string()));
