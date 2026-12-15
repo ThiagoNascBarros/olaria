@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod assets;
 pub mod theme;
+pub mod views;
 
 use gpui_kit::{App, Result};
 
