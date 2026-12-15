@@ -24,7 +24,10 @@ use gpui_kit::{
 use jiff::tz::TimeZone;
 use olaria_core::git::{Branch, Change, ChangeKind, Commit, Status};
 
-use crate::{assets::AppIcon, theme::editor_background};
+use crate::{
+    assets::AppIcon,
+    theme::{editor_background, ui},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitEvent {
@@ -54,6 +57,8 @@ pub enum GitEvent {
 pub enum DiffSource {
     Change(Change, bool),
     Commit(Commit),
+    /// O disco e o que está em edição.
+    Disk(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,7 +254,7 @@ impl GitPanel {
         };
         let is_busy = self.busy.is_some();
         let header = h_flex()
-            .h(px(28.))
+            .h(ui(28.))
             .px_2()
             .child(div().flex_1().font_semibold().child(format!("{title} ({})", changes.len())))
             .children(event.map(|event| {
@@ -309,7 +314,7 @@ impl GitPanel {
         };
         h_flex()
             .w_full()
-            .h(px(26.))
+            .h(ui(26.))
             .pr_1()
             .when(is_selected, |row| row.bg(cx.theme().list_active))
             .child(
@@ -317,7 +322,7 @@ impl GitPanel {
                     .ghost()
                     .flex_1()
                     .min_w_0()
-                    .h(px(26.))
+                    .h(ui(26.))
                     .px_2()
                     .rounded(px(0.))
                     .accessibility_label(match section {
@@ -340,12 +345,12 @@ impl GitPanel {
                             .child(
                                 div()
                                     .flex_none()
-                                    .w(px(14.))
+                                    .w(ui(14.))
                                     .font_semibold()
                                     .text_color(change_color(change.kind, cx))
                                     .child(change.kind.letter()),
                             )
-                            .child(div().flex_none().max_w(px(200.)).truncate().child(name.clone()))
+                            .child(div().flex_none().max_w(ui(200.)).truncate().child(name.clone()))
                             .child(
                                 div()
                                     .flex_1()
@@ -526,7 +531,7 @@ impl HistoryPanel {
             .child(
                 div()
                     .flex_none()
-                    .w(px(64.))
+                    .w(ui(64.))
                     .font_family(cx.theme().mono_font_family.clone())
                     .text_color(cx.theme().primary)
                     .child(commit.short_hash().to_owned()),
@@ -535,16 +540,16 @@ impl HistoryPanel {
             .child(
                 div()
                     .flex_none()
-                    .w(px(180.))
+                    .w(ui(180.))
                     .truncate()
                     .text_color(muted)
                     .child(commit.author.clone()),
             )
-            .child(div().flex_none().w(px(130.)).text_color(muted).child(time));
+            .child(div().flex_none().w(ui(130.)).text_color(muted).child(time));
         Button::new(("commit", index))
             .ghost()
             .w_full()
-            .h(px(26.))
+            .h(ui(26.))
             .px_3()
             .rounded(px(0.))
             .when(is_selected, |row| row.bg(cx.theme().list_active))
@@ -691,6 +696,10 @@ impl DiffPanel {
                 format!("{name} ({what})")
             }
             DiffSource::Commit(commit) => format!("Commit {}", commit.short_hash()),
+            DiffSource::Disk(path) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                format!("{name} (disco e edição)")
+            }
         }
     }
 
@@ -706,6 +715,7 @@ impl DiffPanel {
             DiffSource::Change(change, true) => format!("{} (preparada)", change.path.display()),
             DiffSource::Change(change, false) => change.path.display().to_string(),
             DiffSource::Commit(commit) => format!("{}, por {}", commit.subject, commit.author),
+            DiffSource::Disk(_) => "À esquerda, o disco; à direita, a sua edição".to_owned(),
         };
         let resolved = match &self.source {
             DiffSource::Change(change, _) if self.is_conflict() => {
@@ -784,7 +794,7 @@ impl Panel for DiffPanel {
                 Button::new("close")
                     .ghost()
                     .xsmall()
-                    .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
+                    .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                     .accessibility_label(format!("Fechar {title}"))
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();

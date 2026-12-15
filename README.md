@@ -10,11 +10,11 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 <!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-### 🟩🟩🟩🟩🟩 ┃ 🟩🟩🟩⬜
+### 🟩🟩🟩🟩🟩 ┃ 🟩🟩🟩🟩⬜
 
-**8 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+**9 de 10 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
 
-**As etapas da primeira versão estão concluídas.** A próxima, 8. IA e extensões, fica para depois do lançamento.
+**As etapas da primeira versão estão concluídas**, e a 8 veio do uso dela. A próxima é a 9. IA e extensões.
 
 | Etapa | Entrega | Situação |
 |---|---|---|
@@ -26,7 +26,8 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 | 5. Testes | Encontrar, executar e depurar testes | 🟩 Concluída |
 | 6. Git | Alterações, histórico, branches, conflitos | 🟩 Concluída |
 | 7. Web | Arquivos `.http`, Hot Reload, cores em páginas web | 🟩 Concluída |
-| 8. IA e extensões | Assistente, MCP, API de extensões | ⬜ Pendente |
+| 8. Conforto no dia a dia | Salvamento automático, escala e zoom, terminal do Linux, menus com ícones | 🟩 Concluída |
+| 9. IA e extensões | Assistente, MCP, API de extensões | ⬜ Pendente |
 
 As etapas 0 a 7 formam a primeira versão.
 

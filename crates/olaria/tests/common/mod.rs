@@ -21,7 +21,11 @@ use gpui_kit::{
     test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
 };
 use olaria::{assets::Assets, workspace::Workspace};
-use olaria_core::{dotnet::Dotnet, settings::AppDirs};
+use olaria_core::{
+    dotnet::Dotnet,
+    settings::{AppDirs, AutoSave, Settings},
+    terminal::SystemTerminal,
+};
 
 /// Imita o `dotnet` o bastante para criar um projeto, sem depender do SDK.
 const FAKE_DOTNET: &str = r#"#!/bin/sh
@@ -128,6 +132,22 @@ impl Ui {
         fs::read_to_string(process.join("cmdline")).is_ok_and(is_ours).then_some(process)
     }
 
+    /// Troca o terminal do sistema por um sem janela, que guarda o que apareceu na tela.
+    pub fn fake_system_terminal(&mut self) {
+        let path = self._dir.path().join("terminal.sh");
+        let script = r#"sleep 60 | script -qfec "$*" "$(dirname "$0")/tela" >/dev/null"#;
+        fs::write(&path, script).unwrap();
+        let terminal = SystemTerminal::new("/bin/sh", &[path.to_str().unwrap()]);
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            workspace.update(cx, |workspace, _| workspace.set_system_terminal(terminal));
+        });
+    }
+
+    pub fn system_terminal(&self) -> String {
+        fs::read_to_string(self._dir.path().join("tela")).unwrap_or_default()
+    }
+
     /// Conteúdo de todas as sessões gravadas.
     pub fn saved_sessions(&self) -> String {
         let dir = self._dir.path().join("state/sessions");
@@ -157,6 +177,11 @@ impl Ui {
             data: dir.path().join("data"),
             home: home.clone(),
         };
+        if !dirs.settings_file().exists() {
+            // A maioria dos testes precisa decidir quando salvar.
+            let settings = Settings { auto_save: AutoSave::Off, ..Settings::default() };
+            settings.save(&dirs.settings_file()).unwrap();
+        }
         let shots = std::env::var_os("OLARIA_SHOTS").map(PathBuf::from);
         let draws = shots.is_some();
         let mut cx = HeadlessAppContext::with_platform(

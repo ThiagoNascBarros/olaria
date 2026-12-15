@@ -1,5 +1,14 @@
 # Novidades
 
+## Próxima versão
+
+### O que muda
+
+- **Salvamento automático**, já ligado: grava um segundo depois de você parar de digitar. Em Arquivo > Salvar automaticamente dá para gravar só ao trocar de aba ou de janela, ou desligar. Se outro programa mudar o arquivo, a Olaria para e pergunta qual versão fica
+- **Terminal do Linux:** a seta ao lado de Iniciar escolhe se o programa roda em uma aba da Olaria ou em uma janela do terminal do sistema, também ao depurar e com Hot Reload
+- **Escala e zoom:** `Ctrl` `+`, `Ctrl` `-` e `Ctrl` `0` mudam o tamanho do aplicativo inteiro, e `Ctrl` com a roda do mouse muda só o do código. Os dois estão no menu Exibir
+- **Menus com ícones**, e a barra de ferramentas sem Novo projeto e Abrir, que ficam no menu Arquivo e na tela inicial
+
 ## 0.1.2
 
 ### Correções

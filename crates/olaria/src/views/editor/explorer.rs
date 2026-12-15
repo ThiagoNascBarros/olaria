@@ -22,11 +22,13 @@ use gpui_kit::{
     },
     div,
     prelude::FluentBuilder as _,
-    px,
 };
 use olaria_core::solution::{DirEntry, Solution, SolutionItem, SolutionKind};
 
-use crate::{assets::AppIcon, theme::accents};
+use crate::{
+    assets::AppIcon,
+    theme::{accents, ui},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExplorerEvent {
@@ -354,8 +356,8 @@ impl Render for ExplorerPanel {
                 let is_strong = matches!(node.kind, NodeKind::Solution | NodeKind::Project);
                 let this = this.clone();
                 ListItem::new(index)
-                    .h(px(26.))
-                    .text_size(px(13.))
+                    .h(ui(26.))
+                    .text_size(ui(13.))
                     .px_2()
                     .selected(selected)
                     .on_click(move |event, _, cx| {
@@ -366,11 +368,11 @@ impl Render for ExplorerPanel {
                     .child(
                         h_flex()
                             .gap_1p5()
-                            .pl(px(entry.depth() as f32 * 14.))
+                            .pl(ui(entry.depth() as f32 * 14.))
                             .child(
                                 div()
                                     .flex_none()
-                                    .w(px(12.))
+                                    .w(ui(12.))
                                     .children(arrow.map(|arrow| Icon::new(arrow).xsmall())),
                             )
                             .child(Icon::new(icon).small().text_color(color))

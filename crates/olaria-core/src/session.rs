@@ -29,6 +29,8 @@ pub struct RunChoice {
     pub project: Option<PathBuf>,
     pub profile: Option<String>,
     pub release: bool,
+    /// Em uma janela do terminal do sistema, e não em uma aba.
+    pub outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -21,7 +21,7 @@ use gpui_kit::{
     Action, App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
     component::{
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+        ActiveTheme as _, Disableable as _, Icon, Side, Sizable as _,
         button::{Button, ButtonVariants as _},
         dock::{DockArea, DockLayout, DockPlacement, DockSkin, PanelId, PanelStyle, panel_handle},
         h_flex,
@@ -40,11 +40,12 @@ use olaria_core::{
     git::{Branch, Commit, Status},
     search::{SearchQuery, SearchResults},
     session::RunChoice,
+    settings::{AutoSave, Settings},
     solution::{DirEntry, Project, Solution},
 };
 
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
-pub use document::{DocumentEvent, DocumentPanel};
+pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
 pub use explorer::{ExplorerEvent, ExplorerPanel};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
@@ -57,13 +58,13 @@ pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 
 use crate::{
     actions::{
-        Debug, NewProject, OpenProject, Pause, Save, SaveAll, StepInto, StepOut, StepOver, Stop,
+        Debug, Pause, RunOutside, Save, SaveAll, SetEditorZoom, StepInto, StepOut, StepOver, Stop,
         Watch,
     },
     assets::AppIcon,
     debugger::Debugger,
     language::{FileEdits, OpenTexts},
-    theme::accents,
+    theme::{EDITOR_ZOOMS, accents, ui, ui_px},
 };
 
 #[derive(Debug, Clone)]
@@ -78,6 +79,11 @@ pub enum EditorEvent {
     Log(String),
     Tests(TestsEvent),
     Git(GitEvent),
+    Edited(Entity<DocumentPanel>),
+    /// O usuário foi para outra aba.
+    Left(Entity<DocumentPanel>),
+    ResolveSave(Entity<DocumentPanel>, ConflictChoice),
+    Zoom(bool),
     /// Enviar a requisição desta linha do documento.
     SendRequest(Entity<DocumentPanel>, usize),
 }
@@ -112,6 +118,10 @@ pub struct EditorView {
     run_choice: RunChoice,
     busy: Option<&'static str>,
     running: bool,
+    /// Se o programa está em uma janela do terminal do sistema.
+    running_outside: bool,
+    /// Zoom do código e se há salvamento automático, para a barra de status.
+    settings: Settings,
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
@@ -172,7 +182,7 @@ impl EditorView {
                 .panel_view(panel_handle(git.clone()), cx)
                 .panel_view(panel_handle(tests.clone()), cx);
             dock.set_dock(DockPlacement::Right, explorer, window, cx);
-            dock.set_dock_size(DockPlacement::Right, px(320.), window, cx);
+            dock.set_dock_size(DockPlacement::Right, ui_px(320., cx), window, cx);
             let output = DockLayout::tabs()
                 .panel_view(panel_handle(output.clone()), cx)
                 .panel_view(panel_handle(problems.clone()), cx)
@@ -180,7 +190,7 @@ impl EditorView {
                 .panel_view(panel_handle(test_result.clone()), cx)
                 .panel_view(panel_handle(history.clone()), cx);
             dock.set_dock(DockPlacement::Bottom, output, window, cx);
-            dock.set_dock_size(DockPlacement::Bottom, px(200.), window, cx);
+            dock.set_dock_size(DockPlacement::Bottom, ui_px(200., cx), window, cx);
         });
 
         Self {
@@ -203,6 +213,8 @@ impl EditorView {
             run_choice: RunChoice::default(),
             busy: None,
             running: false,
+            running_outside: false,
+            settings: Settings::default(),
             terminals: Vec::new(),
             packages: None,
             documents: Vec::new(),
@@ -424,8 +436,19 @@ impl EditorView {
         cx.notify();
     }
 
-    pub fn set_running(&mut self, running: bool, cx: &mut Context<Self>) {
+    pub fn set_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
+        self.settings = settings;
+        cx.notify();
+    }
+
+    pub fn set_outside(&mut self, outside: bool, cx: &mut Context<Self>) {
+        self.run_choice.outside = outside;
+        cx.notify();
+    }
+
+    pub fn set_running(&mut self, running: bool, outside: bool, cx: &mut Context<Self>) {
         self.running = running;
+        self.running_outside = outside;
         cx.notify();
     }
 
@@ -595,10 +618,7 @@ impl EditorView {
         let panel = cx.new(|cx| DocumentPanel::new(document, text, style, window, cx));
         let subscriptions = [
             cx.subscribe(&panel, |this, panel, event: &DocumentEvent, cx| match event {
-                DocumentEvent::Activated => {
-                    this.active = Some(panel);
-                    cx.notify();
-                }
+                DocumentEvent::Activated => this.set_active(panel, cx),
                 DocumentEvent::CloseRequested => cx.emit(EditorEvent::CloseRequested(panel)),
                 DocumentEvent::Open(path, position) => {
                     cx.emit(EditorEvent::OpenAt(path.clone(), *position));
@@ -613,7 +633,11 @@ impl EditorView {
                     let path = panel.read(cx).document().path().to_path_buf();
                     this.toggle_breakpoint(&path, *line, cx);
                 }
-                DocumentEvent::Edited => {}
+                DocumentEvent::Edited => cx.emit(EditorEvent::Edited(panel)),
+                DocumentEvent::Resolve(choice) => {
+                    cx.emit(EditorEvent::ResolveSave(panel, *choice));
+                }
+                DocumentEvent::Zoom(larger) => cx.emit(EditorEvent::Zoom(*larger)),
             }),
             cx.observe(&panel, |_, _, cx| cx.notify()),
         ];
@@ -640,7 +664,14 @@ impl EditorView {
         let id = PanelId::from(panel.entity_id());
         self.dock.update(cx, |dock, cx| dock.select_panel(id, window, cx));
         panel.update(cx, |panel, cx| panel.focus(window, cx));
-        self.active = Some(panel.clone());
+        self.set_active(panel.clone(), cx);
+    }
+
+    fn set_active(&mut self, panel: Entity<DocumentPanel>, cx: &mut Context<Self>) {
+        let previous = self.active.replace(panel.clone());
+        if let Some(previous) = previous.filter(|previous| *previous != panel) {
+            cx.emit(EditorEvent::Left(previous));
+        }
         cx.notify();
     }
 
@@ -667,6 +698,17 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.dock.update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
+    }
+
+    /// Mantém a proporção dos painéis laterais quando a escala muda.
+    pub fn scale_docks(&mut self, ratio: f32, window: &mut Window, cx: &mut Context<Self>) {
+        self.dock.update(cx, |dock, cx| {
+            for placement in [DockPlacement::Right, DockPlacement::Bottom] {
+                if let Some(size) = dock.dock_size(placement) {
+                    dock.set_dock_size(placement, size * ratio, window, cx);
+                }
+            }
+        });
     }
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -702,23 +744,11 @@ impl EditorView {
                     }
                 })
         };
-        let separator = || div().w(px(1.)).h(px(18.)).mx_1().bg(cx.theme().border);
+        let separator = || div().w(px(1.)).h(ui(18.)).mx_1().bg(cx.theme().border);
         h_flex()
             .px_2()
             .pb_1()
             .gap_0p5()
-            .child(button(
-                "tool-new",
-                Icon::new(AppIcon::DocumentAdd),
-                "Novo projeto (Ctrl+Shift+N)",
-                &NewProject,
-            ))
-            .child(button(
-                "tool-open",
-                Icon::new(AppIcon::FolderOpen).text_color(colors.amber),
-                "Abrir projeto ou solução (Ctrl+Shift+O)",
-                &OpenProject,
-            ))
             .child(
                 button(
                     "tool-save",
@@ -784,11 +814,8 @@ impl EditorView {
             item(name.into(), choice.release == release, RunChoice { release, ..choice.clone() })
         });
         let projects = self.run_options.projects.iter().map(|project| {
-            let change = RunChoice {
-                project: Some(project.file.clone()),
-                profile: None,
-                release: choice.release,
-            };
+            let change =
+                RunChoice { project: Some(project.file.clone()), profile: None, ..choice.clone() };
             item(project.name.clone(), choice.project.as_ref() == Some(&project.file), change)
         });
         let projects: Vec<_> = projects.collect();
@@ -848,6 +875,7 @@ impl EditorView {
                     })
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(Debug), cx)),
             )
+            .when(!is_debugging, |bar| bar.child(self.render_where_to_run()))
             .when(!is_active, |bar| {
                 bar.child(
                     Button::new("watch")
@@ -890,9 +918,70 @@ impl EditorView {
             })
     }
 
+    /// Seta ao lado de Iniciar, com o terminal que vai receber o programa.
+    fn render_where_to_run(&self) -> impl IntoElement + use<> {
+        let outside = self.run_choice.outside;
+        let icon = if outside { AppIcon::Console } else { AppIcon::PanelBottom };
+        Button::new("run-where")
+            .small()
+            .ghost()
+            .tooltip("Onde executar")
+            .accessibility_label("Onde executar")
+            // Como conteúdo, e não como ícone: só com ícone o botão é quadrado e corta a seta.
+            .child(Icon::new(icon).small())
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let option = |icon: AppIcon, label: &'static str, hint: &'static str, value| {
+                    PopupMenuItem::element(move |_, cx| {
+                        v_flex().py_1().child(label).child(
+                            div().text_xs().text_color(cx.theme().muted_foreground).child(hint),
+                        )
+                    })
+                    .accessibility_label(label)
+                    .icon(icon)
+                    .checked(outside == value)
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(Box::new(RunOutside(value)), cx);
+                    })
+                };
+                menu.check_side(Side::Right)
+                    .item(option(
+                        AppIcon::PanelBottom,
+                        "Terminal da Olaria",
+                        "Em uma aba do painel de baixo",
+                        false,
+                    ))
+                    .item(option(
+                        AppIcon::Console,
+                        "Terminal do Linux",
+                        "Em uma janela do terminal do sistema",
+                        true,
+                    ))
+            })
+    }
+
+    fn render_zoom(&self) -> impl IntoElement + use<> {
+        let current = self.settings.editor_zoom;
+        Button::new("editor-zoom")
+            .xsmall()
+            .ghost()
+            .label(format!("{current}%"))
+            .tooltip("Zoom do editor (Ctrl+roda do mouse)")
+            .accessibility_label(format!("Mudar o zoom do editor, em {current}%"))
+            .dropdown_menu(move |mut menu, _, _| {
+                for value in EDITOR_ZOOMS {
+                    let item = PopupMenuItem::new(format!("{value}%"))
+                        .checked(value == current)
+                        .action(Box::new(SetEditorZoom(value)));
+                    menu = menu.item(item);
+                }
+                menu
+            })
+    }
+
     fn render_status(&self, cx: &App) -> impl IntoElement + use<> {
         let bar =
-            h_flex().h(px(26.)).px_3().gap_4().text_xs().text_color(cx.theme().muted_foreground);
+            h_flex().h(ui(26.)).px_3().gap_4().text_xs().text_color(cx.theme().muted_foreground);
         let language = self.language.clone();
         let branch = self.git.read(cx).status().map(|status| {
             let name = status.branch.clone().unwrap_or_else(|| "sem branch".into());
@@ -912,17 +1001,31 @@ impl EditorView {
         };
         let (line, column) = active.cursor(cx);
         let document = active.document();
-        let idle = match (self.running, active.is_dirty()) {
-            (true, _) if self.debugger.read(cx).stopped().is_some() => "Parado",
-            (true, _) => "Em execução",
-            (false, true) => "Alterações não salvas",
-            (false, false) => "Pronto",
+        // Enquanto a gravação automática não chega, "não salvas" só assustaria.
+        let is_safe = !active.is_dirty() || self.settings.auto_save == AutoSave::AfterDelay;
+        let idle: SharedString = if active.problem().is_some() {
+            "Salvamento automático em pausa".into()
+        } else if self.running && self.debugger.read(cx).stopped().is_some() {
+            "Parado".into()
+        } else if self.running_outside {
+            "Em execução no terminal do Linux".into()
+        } else if self.running {
+            "Em execução".into()
+        } else if !is_safe {
+            "Alterações não salvas".into()
+        } else {
+            match active.saved_at() {
+                Some(time) => format!("Salvo às {}", time.strftime("%H:%M")).into(),
+                None => "Pronto".into(),
+            }
         };
-        bar.child(self.busy.unwrap_or(idle))
+        let idle = self.busy.map_or(idle, SharedString::from);
+        bar.child(idle)
             .child(div().flex_1())
             .children(branch)
             .child(language)
             .child(format!("Ln {line}, Col {column}"))
+            .child(self.render_zoom())
             .child(document.line_ending().label())
             .child(document.encoding().label())
     }

@@ -10,8 +10,10 @@ use gpui_kit::{
         h_flex,
         input::{Input, InputEvent, InputState},
     },
-    div, px,
+    div,
 };
+
+use crate::theme::ui_px;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -44,7 +46,7 @@ pub async fn ask<T: Copy + 'static>(
     // Quando o diálogo some, por qualquer motivo, o remetente some junto e a espera termina.
     let (sender, receiver) = async_channel::bounded(1);
     cx.update(|window, cx| {
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let buttons = choices.iter().enumerate().map(|(index, choice)| {
                 let (sender, value) = (sender.clone(), choice.value);
                 let button = Button::new(("choice", index)).label(choice.label);
@@ -59,7 +61,7 @@ pub async fn ask<T: Copy + 'static>(
                 })
             });
             dialog
-                .w(px(460.))
+                .w(ui_px(460., cx))
                 .overlay_closable(false)
                 .title(title.clone())
                 .child(div().child(message.clone()))
@@ -97,10 +99,10 @@ pub async fn ask_text(
             })
             .detach();
         let field = input.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let submit = submit.clone();
             dialog
-                .w(px(420.))
+                .w(ui_px(420., cx))
                 .title(title.clone())
                 .child(Input::new(&field).id("dialog-text").aria_label(title.clone()))
                 .footer(
