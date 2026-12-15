@@ -23,3 +23,4 @@ pub mod search;
 pub mod session;
 pub mod settings;
 pub mod solution;
+pub mod testing;
