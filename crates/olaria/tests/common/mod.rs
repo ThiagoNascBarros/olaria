@@ -86,6 +86,7 @@ impl Ui {
         let dirs = AppDirs {
             config: dir.path().join("config"),
             state: dir.path().join("state"),
+            data: dir.path().join("data"),
             home: home.clone(),
         };
         let shots = std::env::var_os("OLARIA_SHOTS").map(PathBuf::from);
@@ -128,6 +129,26 @@ impl Ui {
             self.cx.run_until_parked();
             self.cx.update_window(self.window, |_, window, cx| window.render_frame(cx)).unwrap();
         }
+    }
+
+    /// Espera algo que depende de outro processo. Falha depois de um minuto.
+    pub fn wait_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        for _ in 0..600 {
+            self.cx.run_until_parked();
+            self.cx.advance_clock(Duration::from_millis(100));
+            self.settle_once();
+            if done(self) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.shot("falhou");
+        panic!("não aconteceu a tempo: {what}");
+    }
+
+    fn settle_once(&mut self) {
+        self.cx.run_until_parked();
+        self.cx.update_window(self.window, |_, window, cx| window.render_frame(cx)).unwrap();
     }
 
     pub fn with<R>(&mut self, act: impl FnOnce(&mut Window, &mut App) -> R) -> R {

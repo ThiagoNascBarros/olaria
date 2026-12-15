@@ -1,6 +1,6 @@
 //! Uma aba do editor.
 
-use std::{ffi::OsStr, ops::Range};
+use std::{ffi::OsStr, ops::Range, path::PathBuf};
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -18,15 +18,24 @@ use gpui_kit::{
     px,
 };
 use lsp_types::{Position, Range as LspRange, TextEdit};
-use olaria_core::{document::Document, editorconfig::EditorStyle};
+use olaria_core::{
+    document::Document,
+    editorconfig::EditorStyle,
+    edits::{self, PositionEdit},
+};
 
-use crate::assets::AppIcon;
+use crate::{assets::AppIcon, language::FileEdits};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocumentEvent {
     /// A aba passou a ser a que recebe os comandos.
     Activated,
     CloseRequested,
+    Edited,
+    /// Mostrar outro lugar do código, como a definição de um símbolo.
+    Open(PathBuf, (u32, u32)),
+    /// Trocas, talvez em vários arquivos, pedidas por uma refatoração.
+    ApplyEdits(FileEdits),
 }
 
 pub struct DocumentPanel {
@@ -60,7 +69,10 @@ impl DocumentPanel {
         });
         let subscriptions = [
             cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
-                InputEvent::Change => this.update_dirty(cx),
+                InputEvent::Change => {
+                    this.update_dirty(cx);
+                    cx.emit(DocumentEvent::Edited);
+                }
                 InputEvent::Focus => cx.emit(DocumentEvent::Activated),
                 InputEvent::Blur | InputEvent::PressEnter { .. } => {}
             }),
@@ -95,6 +107,7 @@ impl DocumentPanel {
     pub fn restore_unsaved(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |editor, cx| editor.replace_all(text, window, cx));
         self.update_dirty(cx);
+        cx.emit(DocumentEvent::Edited);
     }
 
     /// Aplica trocas dadas em bytes do texto atual, mantendo o cursor no mesmo lugar do código.
@@ -127,6 +140,29 @@ impl DocumentPanel {
             editor.set_selected_range(cursor..cursor, cx);
         });
         self.update_dirty(cx);
+        cx.emit(DocumentEvent::Edited);
+    }
+
+    /// Trocas com posições do servidor de linguagem.
+    pub fn apply_position_edits(
+        &mut self,
+        edits: &[PositionEdit],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let edits = edits::to_byte_edits(&self.text(cx), edits);
+        self.apply_edits(edits, window, cx);
+    }
+
+    pub fn set_diagnostics(&self, items: Vec<lsp_types::Diagnostic>, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| {
+            let text = editor.text().clone();
+            if let Some(diagnostics) = editor.diagnostics_mut() {
+                diagnostics.reset(&text);
+                diagnostics.extend(items);
+            }
+            cx.notify();
+        });
     }
 
     /// Aplica as regras do `.editorconfig` que valem na hora de salvar.
@@ -153,6 +189,17 @@ impl DocumentPanel {
     ) {
         let position = Position::new(line, column);
         self.editor.update(cx, |editor, cx| editor.set_cursor_position(position, window, cx));
+    }
+
+    pub fn word_at_cursor(&self, cx: &App) -> String {
+        let editor = self.editor.read(cx);
+        editor.text().word_at(editor.cursor())
+    }
+
+    /// Largura do recuo e se ele usa tabulações.
+    pub fn indent(&self, cx: &App) -> (usize, bool) {
+        let tab = self.editor.read(cx).indent_tab_size();
+        (tab.tab_size, tab.hard_tabs)
     }
 
     /// Linha e coluna do cursor, a partir de 1.
@@ -183,6 +230,7 @@ impl DocumentPanel {
         let text = SharedString::from(text);
         self.editor.update(cx, |editor, cx| editor.set_value(text.clone(), window, cx));
         self.mark_saved(document, text, cx);
+        cx.emit(DocumentEvent::Edited);
     }
 
     fn update_dirty(&mut self, cx: &mut Context<Self>) {

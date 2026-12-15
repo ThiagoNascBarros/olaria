@@ -1,12 +1,14 @@
 //! Perguntas ao usuário que podem ser aguardadas em código assíncrono.
 
 use gpui_kit::{
-    AsyncWindowContext, ParentElement as _, SharedString, Styled as _,
+    App, AppContext as _, AsyncWindowContext, ParentElement as _, SharedString, Styled as _,
+    Window,
     component::{
         WindowExt as _,
         button::{Button, ButtonVariants as _},
         dialog::DialogFooter,
         h_flex,
+        input::{Input, InputEvent, InputState},
     },
     div, px,
 };
@@ -66,4 +68,65 @@ pub async fn ask<T: Copy + 'static>(
     })
     .ok()?;
     receiver.recv().await.ok()
+}
+
+/// Pede um texto curto. `None` se o usuário desistir ou deixar em branco.
+pub async fn ask_text(
+    title: impl Into<SharedString>,
+    confirm: &'static str,
+    initial: impl Into<SharedString>,
+    cx: &mut AsyncWindowContext,
+) -> Option<String> {
+    let (title, initial) = (title.into(), initial.into());
+    let (sender, receiver) = async_channel::bounded(1);
+    cx.update(|window, cx| {
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
+        let submit = {
+            let input = input.clone();
+            move |window: &mut Window, cx: &mut App| {
+                sender.try_send(input.read(cx).value().trim().to_owned()).ok();
+                window.close_dialog(cx);
+            }
+        };
+        let on_enter = submit.clone();
+        window
+            .subscribe(&input, cx, move |_, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    on_enter(window, cx);
+                }
+            })
+            .detach();
+        let field = input.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let submit = submit.clone();
+            dialog
+                .w(px(420.))
+                .title(title.clone())
+                .child(Input::new(&field).id("dialog-text").aria_label(title.clone()))
+                .footer(
+                    DialogFooter::new().child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("cancel")
+                                    .outline()
+                                    .label("Cancelar")
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("confirm")
+                                    .primary()
+                                    .label(confirm)
+                                    .on_click(move |_, window, cx| submit(window, cx)),
+                            ),
+                    ),
+                )
+        });
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+    })
+    .ok()?;
+    receiver.recv().await.ok().filter(|text| !text.is_empty())
 }

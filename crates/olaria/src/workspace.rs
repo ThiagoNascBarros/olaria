@@ -1,7 +1,6 @@
 //! A janela da Olaria: liga os eventos das telas ao backend.
 
 use std::{
-    collections::HashMap,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -30,9 +29,11 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use olaria_core::{
+    csharp::uri_to_path,
     document::{Document, DocumentError, IfChanged},
     dotnet::Dotnet,
     editorconfig::EditorStyle,
+    edits,
     project::{Layout, NewProject as ProjectRequest},
     recent::RecentStore,
     search::{self, SearchQuery},
@@ -43,12 +44,13 @@ use olaria_core::{
 
 use crate::{
     actions::{
-        CloseDocument, CloseSolution, FindInFiles, GoToFile, NewProject, OpenFolder, OpenProject,
-        Quit, Save, SaveAll, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
-        UseSystemTheme, set_menus,
+        CloseDocument, CloseSolution, FindInFiles, FindReferences, FormatDocument, GoToFile,
+        NewProject, OpenFolder, OpenProject, Quit, RenameSymbol, Save, SaveAll, ShowProblems,
+        ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
     },
     assets::AppIcon,
-    dialogs::{Choice, Tone, ask},
+    dialogs::{Choice, Tone, ask, ask_text},
+    language::{CSharp, FileEdits, LanguageEvent, LanguageStatus},
     theme,
     views::{
         display_path,
@@ -97,6 +99,7 @@ pub struct Workspace {
     start: Entity<StartView>,
     new_project: Option<Open<NewProjectView>>,
     editor: Option<Open<EditorView>>,
+    language: Option<(Entity<CSharp>, [Subscription; 2])>,
     go_to_file: Option<Open<GoToFileView>>,
     /// Interrompe a busca anterior quando outra começa.
     search_cancel: Arc<AtomicBool>,
@@ -154,6 +157,7 @@ impl Workspace {
             start,
             new_project: None,
             editor: None,
+            language: None,
             go_to_file: None,
             search_cancel: Arc::default(),
             last_session: Session::default(),
@@ -169,6 +173,16 @@ impl Workspace {
 
     pub fn editor(&self) -> Option<&Entity<EditorView>> {
         self.editor.as_ref().map(|editor| &editor.view)
+    }
+
+    pub fn language_status(&self, cx: &App) -> Option<LanguageStatus> {
+        Some(self.language.as_ref()?.0.read(cx).status().clone())
+    }
+
+    /// Códigos da lista de erros, para os testes.
+    pub fn problem_codes(&self, cx: &App) -> Vec<String> {
+        let Some(editor) = self.editor() else { return Vec::new() };
+        editor.read(cx).problems().read(cx).codes()
     }
 
     pub fn new_project(&self) -> Option<&Entity<NewProjectView>> {
@@ -316,6 +330,7 @@ impl Workspace {
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
             this.editor =
                 Some(Open { view: editor.clone(), _subscription: subscription, _session: None });
+            this.start_language(&editor, cx);
             this.show(Screen::Editor, window, cx);
             editor
         });
@@ -500,6 +515,7 @@ impl Workspace {
             EditorEvent::OpenAt(path, position) => {
                 self.open_file(editor, path.clone(), Some(*position), window, cx);
             }
+            EditorEvent::ApplyEdits(edits) => self.apply_file_edits(edits.clone(), window, cx),
             EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
         }
@@ -531,7 +547,7 @@ impl Workspace {
             let path = path.clone();
             async move { (Document::open(&path), EditorStyle::for_file(&path)) }
         });
-        cx.spawn_in(window, async move |_, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             // Um arquivo já aberto só é trazido para a frente, com o texto que está em edição.
             let activate = |editor: &mut EditorView, window: &mut Window, cx: &mut Context<_>| {
                 let Some(panel) = editor.find(&path, cx) else { return false };
@@ -545,19 +561,24 @@ impl Workspace {
                 return;
             }
             let (opened, style) = opening.await;
-            editor
-                .update_in(cx, |editor, window, cx| match opened {
-                    // Outro duplo clique pode ter aberto o mesmo arquivo durante a leitura.
-                    Ok(_) if activate(editor, window, cx) => {}
-                    Ok((document, text)) => {
-                        let panel = editor.add_document(document, text, style, window, cx);
-                        if let Some(position) = position {
-                            panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
-                        }
+            let added = editor.update_in(cx, |editor, window, cx| match opened {
+                // Outro duplo clique pode ter aberto o mesmo arquivo durante a leitura.
+                Ok(_) if activate(editor, window, cx) => None,
+                Ok((document, text)) => {
+                    let panel = editor.add_document(document, text, style, window, cx);
+                    if let Some(position) = position {
+                        panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
                     }
-                    Err(error) => notify_error(error.to_string(), window, cx),
-                })
-                .ok();
+                    Some(panel)
+                }
+                Err(error) => {
+                    notify_error(error.to_string(), window, cx);
+                    None
+                }
+            });
+            if let Ok(Some(panel)) = added {
+                this.update(cx, |this, cx| this.attach_language(&panel, cx)).ok();
+            }
         })
         .detach();
     }
@@ -568,15 +589,7 @@ impl Workspace {
         self.search_cancel = cancel.clone();
 
         let (roots, unsaved) = editor.read_with(cx, |editor, cx| {
-            let unsaved: HashMap<PathBuf, String> = editor
-                .dirty(cx)
-                .into_iter()
-                .map(|panel| {
-                    let panel = panel.read(cx);
-                    (panel.document().path().to_path_buf(), panel.text(cx).into())
-                })
-                .collect();
-            (search::roots(editor.solution()), unsaved)
+            (search::roots(editor.solution()), editor.unsaved_texts(cx))
         });
         let find = editor.read(cx).find_panel().downgrade();
         let is_cancelled = cancel.clone();
@@ -592,6 +605,202 @@ impl Workspace {
             let results = searching.await.map_err(|error| SharedString::from(error.to_string()));
             if !is_cancelled.load(Ordering::Relaxed) {
                 find.update(cx, |find, cx| find.set_results(results, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    // Linguagem
+
+    fn start_language(&mut self, editor: &Entity<EditorView>, cx: &mut Context<Self>) {
+        let solution = editor.read(cx).solution().clone();
+        let language = cx.new(|cx| CSharp::new(solution, self.dotnet.clone(), &self.dirs, cx));
+        let editor = editor.downgrade();
+        let subscriptions = [
+            cx.observe(&language, {
+                let editor = editor.clone();
+                move |_, language, cx| {
+                    let text = match language.read(cx).status() {
+                        LanguageStatus::Installing => "C#: instalando...".into(),
+                        LanguageStatus::Loading => "C#: carregando...".into(),
+                        LanguageStatus::Ready => "C# pronto".into(),
+                        LanguageStatus::Failed(_) => SharedString::from("C# indisponível"),
+                    };
+                    editor.update(cx, |editor, cx| editor.set_language_status(text, cx)).ok();
+                }
+            }),
+            cx.subscribe(&language, move |this, language, event: &LanguageEvent, cx| match event {
+                LanguageEvent::Problems => {
+                    let problems: Vec<_> = language.read(cx).problems().cloned().collect();
+                    editor
+                        .update(cx, |editor, cx| {
+                            editor.problems().update(cx, |panel, cx| panel.set(problems, cx));
+                        })
+                        .ok();
+                }
+                LanguageEvent::Log(line) => this.log(line.clone(), cx),
+                LanguageEvent::NeedsRestore(projects) => this.restore(projects.clone(), cx),
+            }),
+        ];
+        self.language = Some((language, subscriptions));
+    }
+
+    fn attach_language(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
+        if let Some((language, _)) = &self.language {
+            language.update(cx, |language, cx| language.attach(panel, cx));
+        }
+    }
+
+    /// Escreve uma linha no painel "Saída".
+    fn log(&mut self, line: impl Into<SharedString>, cx: &mut Context<Self>) {
+        if let Some(editor) = self.editor() {
+            editor.read(cx).output().clone().update(cx, |output, cx| output.push(line, cx));
+        }
+    }
+
+    /// Baixa os pacotes que faltam, para o servidor de C# entender as referências.
+    fn restore(&mut self, projects: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let dotnet = self.dotnet.clone();
+        let (sender, lines) = async_channel::unbounded();
+        let restoring = cx.background_spawn(async move {
+            for project in projects {
+                let folder = project.parent().unwrap_or(&project).to_path_buf();
+                let arguments = ["restore".into(), project.into_os_string()];
+                let result = dotnet.run(&arguments, &folder, &|line| {
+                    sender.try_send(line).ok();
+                });
+                if let Err(error) = result {
+                    sender.try_send(error.to_string()).ok();
+                }
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            while let Ok(line) = lines.recv().await {
+                this.update(cx, |this, cx| this.log(line, cx)).ok();
+            }
+            restoring.await;
+        })
+        .detach();
+    }
+
+    /// O documento ativo e o serviço de C#, para um comando sobre o cursor.
+    fn language_target(&self, cx: &App) -> Option<(Entity<CSharp>, Entity<DocumentPanel>)> {
+        let panel = self.editor()?.read(cx).active()?.clone();
+        Some((self.language.as_ref()?.0.clone(), panel))
+    }
+
+    fn rename_symbol(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((language, panel)) = self.language_target(cx) else { return };
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let current = panel.read(cx).word_at_cursor(cx);
+        if current.is_empty() {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let title = format!("Renomear {current}");
+            let Some(name) = ask_text(title, "Renomear", current.clone(), cx).await else { return };
+            if name == current {
+                return;
+            }
+            let request = language.read_with(cx, |language, cx| language.rename(&panel, name, cx));
+            let Some(request) = request else { return };
+            let result = request.await;
+            this.update_in(cx, |this, window, cx| match result {
+                Ok(edits) => this.apply_file_edits(edits, window, cx),
+                Err(error) => notify_error(error.to_string(), window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn find_references(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((language, panel)) = self.language_target(cx) else { return };
+        let Some(editor) = self.editor().cloned() else { return };
+        let Some(request) = language.read(cx).references(&panel, cx) else { return };
+        let word = panel.read(cx).word_at_cursor(cx);
+        cx.spawn_in(window, async move |_, cx| {
+            let locations = match request.await {
+                Ok(locations) => locations,
+                Err(error) => {
+                    cx.update(|window, cx| notify_error(error.to_string(), window, cx)).ok();
+                    return;
+                }
+            };
+            let unsaved = editor.read_with(cx, |editor, cx| editor.unsaved_texts(cx));
+            let describing = cx.background_spawn(async move {
+                let locations: Vec<_> = locations
+                    .into_iter()
+                    .filter_map(|location| {
+                        let (start, end) = (location.range.start, location.range.end);
+                        let range = (start.line, start.character)..(end.line, end.character);
+                        Some((uri_to_path(location.uri.as_str())?, range))
+                    })
+                    .collect();
+                edits::describe_locations(&locations, &unsaved)
+            });
+            let results = describing.await;
+            editor
+                .update_in(cx, |editor, window, cx| {
+                    editor.show_locations(&format!("Referências a {word}"), results, window, cx);
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    fn format_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((language, panel)) = self.language_target(cx) else { return };
+        let indent = panel.read(cx).indent(cx);
+        let Some(request) = language.read(cx).format(&panel, indent, cx) else { return };
+        let before = panel.read(cx).text(cx);
+        cx.spawn_in(window, async move |_, cx| {
+            let result = request.await;
+            panel
+                .update_in(cx, |panel, window, cx| match result {
+                    // As posições valem para o texto enviado; se ele mudou, a resposta não serve.
+                    Ok(edits) if panel.text(cx) == before => {
+                        panel.apply_position_edits(&edits, window, cx);
+                    }
+                    Ok(_) => {}
+                    Err(error) => notify_error(error.to_string(), window, cx),
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Aplica trocas em vários arquivos: nos abertos, pelo editor; nos outros, direto no disco.
+    fn apply_file_edits(&mut self, files: FileEdits, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor().cloned() else { return };
+        let mut closed = Vec::new();
+        for (path, edits) in files {
+            match editor.read(cx).find(&path, cx) {
+                Some(panel) => {
+                    panel.update(cx, |panel, cx| panel.apply_position_edits(&edits, window, cx));
+                }
+                None => closed.push((path, edits)),
+            }
+        }
+        if closed.is_empty() {
+            return;
+        }
+        let writing = cx.background_spawn(async move {
+            let mut errors = Vec::new();
+            for (path, changes) in closed {
+                let result = Document::open(&path).and_then(|(mut document, text)| {
+                    document.save(&edits::apply(&text, &changes), IfChanged::Fail)
+                });
+                errors.extend(result.err().map(|error| error.to_string()));
+            }
+            errors
+        });
+        cx.spawn_in(window, async move |_, cx| {
+            let errors = writing.await;
+            if !errors.is_empty() {
+                cx.update(|window, cx| notify_error(errors.join("\n"), window, cx)).ok();
             }
         })
         .detach();
@@ -766,6 +975,14 @@ impl Workspace {
                 }
             })
             .ok();
+        let panels: Vec<_> =
+            editor.read_with(cx, |editor, _| editor.documents().cloned().collect());
+        this.update(cx, |this, cx| {
+            for panel in panels {
+                this.attach_language(&panel, cx);
+            }
+        })
+        .ok();
     }
 
     /// Grava o documento. Devolve `false` se ele continua com alterações pendentes.
@@ -961,6 +1178,7 @@ impl Workspace {
                 this.update_in(cx, |this, window, cx| {
                     this.finish_session(cx);
                     this.editor = None;
+                    this.language = None;
                     this.refresh_recents(window, cx);
                     this.show(Screen::Start, window, cx);
                 })
@@ -1134,6 +1352,20 @@ impl Render for Workspace {
                     if let Some(editor) = this.editor().cloned() {
                         editor.update(cx, |editor, cx| editor.show_find(window, cx));
                     }
+                }))
+                .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_problems(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &RenameSymbol, window, cx| {
+                    this.rename_symbol(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &FindReferences, window, cx| {
+                    this.find_references(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &FormatDocument, window, cx| {
+                    this.format_document(window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
                     this.show_go_to_file(window, cx);

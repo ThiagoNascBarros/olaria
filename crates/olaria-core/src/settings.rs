@@ -41,6 +41,7 @@ pub struct AppDirs {
     pub home: PathBuf,
     pub config: PathBuf,
     pub state: PathBuf,
+    pub data: PathBuf,
 }
 
 impl AppDirs {
@@ -58,12 +59,18 @@ impl AppDirs {
         Some(Self {
             config: base("XDG_CONFIG_HOME", ".config"),
             state: base("XDG_STATE_HOME", ".local/state"),
+            data: base("XDG_DATA_HOME", ".local/share"),
             home,
         })
     }
 
     pub fn settings_file(&self) -> PathBuf {
         self.config.join("settings.json")
+    }
+
+    /// Programas que a Olaria baixa, como o servidor do C#.
+    pub fn tools_dir(&self) -> PathBuf {
+        self.data.join("tools")
     }
 
     pub fn sessions_dir(&self) -> PathBuf {

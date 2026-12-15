@@ -1,5 +1,6 @@
 //! Fluxos completos na janela, com disco de verdade.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
+#![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
 mod common;
 

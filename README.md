@@ -10,18 +10,18 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 <!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-### 🟩🟩🟧⬜⬜ ┃ ⬜⬜⬜⬜
+### 🟩🟩🟩🟧⬜ ┃ ⬜⬜⬜⬜
 
-**2 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+**3 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
 
-**Etapa atual: 2. Inteligência C#.** A próxima entrega traz sugestões, navegação e erros ao vivo no código C#.
+**Etapa atual: 3. Compilar e executar.** A próxima entrega compila, executa e gerencia pacotes sem sair da Olaria.
 
 | Etapa | Entrega | Situação |
 |---|---|---|
 | 0. Fundação | Janela, painéis encaixáveis, temas claro e escuro | 🟩 Concluída |
 | 1. Editor e solução | Criar projeto de console, abrir `.sln`/`.slnx`, editar, salvar e buscar em arquivos | 🟩 Concluída |
-| **2. Inteligência C#** | Completar, navegar, diagnosticar e refatorar | 🟧 Em andamento |
-| 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução | ⬜ Pendente |
+| 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar | 🟩 Concluída |
+| **3. Compilar e executar** | Build, lista de erros, NuGet, perfis de execução | 🟧 Em andamento |
 | 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | ⬜ Pendente |
 | 5. Testes | Explorador de testes, cobertura | ⬜ Pendente |
 | 6. Git | Alterações, histórico, branches, conflitos | ⬜ Pendente |
@@ -45,6 +45,9 @@ cargo run --release
 
 A primeira compilação demora, porque inclui o framework de interface. O `rustup` baixa sozinho a
 versão do Rust que o projeto usa. Para abrir algo direto: `cargo run --release -- caminho/Loja.slnx`.
+
+O suporte a C# vem do servidor oficial [Roslyn](https://github.com/dotnet/roslyn) (MIT). Ao abrir a
+primeira solução, a Olaria o baixa do NuGet para `~/.local/share/olaria/tools`.
 
 ## Desenvolvimento
 

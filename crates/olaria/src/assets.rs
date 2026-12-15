@@ -41,6 +41,7 @@ app_icons! {
     Error => "error-circle",
     Folder => "folder",
     FolderOpen => "folder-open",
+    Info => "info",
     Moon => "weather-moon",
     Pin => "pin",
     Project => "app-generic",

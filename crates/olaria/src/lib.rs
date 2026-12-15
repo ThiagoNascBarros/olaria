@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod assets;
 pub mod dialogs;
+pub mod language;
 pub mod theme;
 pub mod views;
 pub mod workspace;

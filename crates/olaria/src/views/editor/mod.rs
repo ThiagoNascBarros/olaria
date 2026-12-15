@@ -4,8 +4,12 @@ mod document;
 mod explorer;
 mod find;
 mod output;
+mod problems;
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use gpui_kit::{
     Action, App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
@@ -25,7 +29,7 @@ use gpui_kit::{
 use olaria_core::{
     document::Document,
     editorconfig::EditorStyle,
-    search::SearchQuery,
+    search::{SearchQuery, SearchResults},
     solution::{DirEntry, Solution},
 };
 
@@ -33,10 +37,12 @@ pub use document::{DocumentEvent, DocumentPanel};
 pub use explorer::{ExplorerEvent, ExplorerPanel};
 pub use find::{FindEvent, FindPanel};
 pub use output::OutputPanel;
+pub use problems::{OpenProblem, ProblemsPanel};
 
 use crate::{
     actions::{NewProject, OpenProject, Save, SaveAll},
     assets::AppIcon,
+    language::FileEdits,
     theme::accents,
 };
 
@@ -47,6 +53,7 @@ pub enum EditorEvent {
     OpenAt(PathBuf, (u32, u32)),
     Search(SearchQuery),
     CloseRequested(Entity<DocumentPanel>),
+    ApplyEdits(FileEdits),
 }
 
 pub struct EditorView {
@@ -55,9 +62,12 @@ pub struct EditorView {
     explorer: Entity<ExplorerPanel>,
     output: Entity<OutputPanel>,
     find: Entity<FindPanel>,
+    problems: Entity<ProblemsPanel>,
+    /// Situação do suporte a C#, para a barra de status.
+    language: SharedString,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -67,7 +77,11 @@ impl EditorView {
         let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), cx));
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
+        let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
         let subscriptions = [
+            cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
+                cx.emit(EditorEvent::OpenAt(path.clone(), *position));
+            }),
             cx.subscribe(&explorer, |_, _, event: &ExplorerEvent, cx| {
                 cx.emit(match event {
                     ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
@@ -90,6 +104,7 @@ impl EditorView {
             dock.set_dock_size(DockPlacement::Right, px(320.), window, cx);
             let output = DockLayout::tabs()
                 .panel_view(panel_handle(output.clone()), cx)
+                .panel_view(panel_handle(problems.clone()), cx)
                 .panel_view(panel_handle(find.clone()), cx);
             dock.set_dock(DockPlacement::Bottom, output, window, cx);
             dock.set_dock_size(DockPlacement::Bottom, px(200.), window, cx);
@@ -101,6 +116,8 @@ impl EditorView {
             explorer,
             output,
             find,
+            problems,
+            language: SharedString::default(),
             documents: Vec::new(),
             active: None,
             _subscriptions: subscriptions,
@@ -117,6 +134,40 @@ impl EditorView {
 
     pub fn output(&self) -> &Entity<OutputPanel> {
         &self.output
+    }
+
+    pub fn problems(&self) -> &Entity<ProblemsPanel> {
+        &self.problems
+    }
+
+    pub fn show_problems(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.problems.clone(), DockPlacement::Bottom, window, cx);
+    }
+
+    pub fn set_language_status(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.language = text.into();
+        cx.notify();
+    }
+
+    /// Mostra o painel de busca com uma lista pronta, como a de referências.
+    pub fn show_locations(
+        &mut self,
+        title: &str,
+        results: SearchResults,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find.update(cx, |find, cx| find.show_locations(title, results, cx));
+    }
+
+    /// Texto em edição dos arquivos com alterações não salvas.
+    pub fn unsaved_texts(&self, cx: &App) -> HashMap<PathBuf, String> {
+        let text = |panel: Entity<DocumentPanel>| {
+            let panel = panel.read(cx);
+            (panel.document().path().to_path_buf(), panel.text(cx).into())
+        };
+        self.dirty(cx).into_iter().map(text).collect()
     }
 
     pub fn find_panel(&self) -> &Entity<FindPanel> {
@@ -190,6 +241,13 @@ impl EditorView {
                     cx.notify();
                 }
                 DocumentEvent::CloseRequested => cx.emit(EditorEvent::CloseRequested(panel)),
+                DocumentEvent::Open(path, position) => {
+                    cx.emit(EditorEvent::OpenAt(path.clone(), *position));
+                }
+                DocumentEvent::ApplyEdits(edits) => {
+                    cx.emit(EditorEvent::ApplyEdits(edits.clone()));
+                }
+                DocumentEvent::Edited => {}
             }),
             cx.observe(&panel, |_, _, cx| cx.notify()),
         ];
@@ -321,13 +379,15 @@ impl EditorView {
     fn render_status(&self, cx: &App) -> impl IntoElement + use<> {
         let bar =
             h_flex().h(px(26.)).px_3().gap_4().text_xs().text_color(cx.theme().muted_foreground);
+        let language = self.language.clone();
         let Some(active) = self.active.as_ref().map(|active| active.read(cx)) else {
-            return bar.child("Pronto");
+            return bar.child("Pronto").child(div().flex_1()).child(language);
         };
         let (line, column) = active.cursor(cx);
         let document = active.document();
         bar.child(if active.is_dirty() { "Alterações não salvas" } else { "Pronto" })
             .child(div().flex_1())
+            .child(language)
             .child(format!("Ln {line}, Col {column}"))
             .child(document.line_ending().label())
             .child(document.encoding().label())
