@@ -885,7 +885,7 @@ impl Workspace {
         let active = editor.active().map(|active| active.read(cx).document().path().to_path_buf());
         Some((
             editor.solution().path.clone(),
-            Session { documents, active, run: editor.run_choice().clone() },
+            Session { documents, active, run: editor.run_choice().clone(), ..Session::default() },
         ))
     }
 
