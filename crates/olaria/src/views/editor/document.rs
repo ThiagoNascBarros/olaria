@@ -1,6 +1,6 @@
 //! Uma aba do editor.
 
-use std::{ffi::OsStr, ops::Range, path::PathBuf};
+use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -12,7 +12,8 @@ use gpui_kit::{
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{
-            Editor, EditorState, GutterColumn, InputEvent, InputHitArea, RopeExt as _, TabSize,
+            Editor, EditorState, GutterColumn, InputEvent, InputHitArea, LineDecorationCollection,
+            RopeExt as _, TabSize,
         },
     },
     div,
@@ -24,8 +25,10 @@ use olaria_core::{
     document::Document,
     editorconfig::EditorStyle,
     edits::{self, PositionEdit},
+    http,
 };
 
+use super::response::SendMarks;
 use crate::{assets::AppIcon, language::FileEdits};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +51,8 @@ pub struct DocumentPanel {
     /// Texto que está no disco, para saber se há alteração a salvar.
     saved: SharedString,
     dirty: bool,
+    /// Botões de enviar na margem de um arquivo `.http`.
+    send_marks: Option<LineDecorationCollection>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -75,6 +80,7 @@ impl DocumentPanel {
             cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
                     this.update_dirty(cx);
+                    this.update_send_marks(cx);
                     cx.emit(DocumentEvent::Edited);
                 }
                 InputEvent::Focus => cx.emit(DocumentEvent::Activated),
@@ -83,7 +89,16 @@ impl DocumentPanel {
             // Não há evento de cursor; o editor só avisa que algo mudou.
             cx.observe(&editor, |_, _, cx| cx.notify()),
         ];
-        Self { document, editor, saved, dirty: false, _subscriptions: subscriptions }
+        let mut this = Self {
+            send_marks: None,
+            document,
+            editor,
+            saved,
+            dirty: false,
+            _subscriptions: subscriptions,
+        };
+        this.update_send_marks(cx);
+        this
     }
 
     pub fn document(&self) -> &Document {
@@ -237,6 +252,27 @@ impl DocumentPanel {
         cx.emit(DocumentEvent::Edited);
     }
 
+    pub fn is_http(&self) -> bool {
+        let extension = self.document.path().extension();
+        extension.is_some_and(|extension| extension == "http" || extension == "rest")
+    }
+
+    fn update_send_marks(&mut self, cx: &mut Context<Self>) {
+        if !self.is_http() {
+            return;
+        }
+        let marks = Rc::new(SendMarks(http::parse(&self.text(cx))));
+        match &self.send_marks {
+            Some(collection) => collection.set_provider(marks, cx),
+            None => {
+                let collection = self
+                    .editor
+                    .update(cx, |editor, cx| editor.create_line_decorations_collection(marks, cx));
+                self.send_marks = Some(collection);
+            }
+        }
+    }
+
     fn update_dirty(&mut self, cx: &mut Context<Self>) {
         let rope = self.editor.read(cx).text();
         self.dirty = rope.len() != self.saved.len() || *rope != *self.saved;
@@ -248,6 +284,18 @@ fn language_of(document: &Document) -> &'static str {
     match document.path().extension().and_then(OsStr::to_str) {
         Some("cs" | "csx") => "csharp",
         Some("json") => "json",
+        // shortcut: sem cores para o C# dentro das páginas; isso pediria uma gramática de Razor.
+        Some("razor" | "cshtml" | "html" | "htm") => "html",
+        // O XML é parecido o bastante para as cores do HTML servirem.
+        Some("xml" | "csproj" | "fsproj" | "vbproj" | "props" | "targets" | "slnx" | "config") => {
+            "html"
+        }
+        Some("css" | "scss") => "css",
+        Some("js" | "mjs" | "cjs" | "jsx") => "javascript",
+        Some("ts" | "tsx") => "typescript",
+        Some("md") => "markdown",
+        Some("sql") => "sql",
+        Some("yml" | "yaml") => "yaml",
         _ => "text",
     }
 }

@@ -9,6 +9,7 @@ use std::{
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
 use olaria_core::{
     dotnet::DotnetError,
+    http,
     msbuild::{self, parse_diagnostic},
     problem::{Problem, Severity},
     process::Cancel,
@@ -18,7 +19,9 @@ use olaria_core::{
 };
 
 use super::{Workspace, notify_error};
-use crate::views::editor::{EditorView, RunOptions, TerminalCommand, TerminalEvent, TerminalPanel};
+use crate::views::editor::{
+    DocumentPanel, EditorView, RunOptions, TerminalCommand, TerminalEvent, TerminalPanel,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BuildKind {
@@ -39,6 +42,8 @@ pub(super) struct RunState {
     pub discovering: Option<Task<()>>,
     /// Se os testes em execução esperam o depurador.
     pub awaits_debugger: bool,
+    /// Requisição HTTP em andamento.
+    pub sending: Option<Task<()>>,
     /// Linhas com erros já vistas, pois o MSBuild repete todas no resumo final.
     pub seen: HashSet<String>,
     pub problems: Vec<Problem>,
@@ -275,7 +280,14 @@ impl Workspace {
     }
 
     /// Compila o projeto escolhido e o executa em um terminal.
-    pub(super) fn start_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    ///
+    /// Com `watch`, o `dotnet` acompanha os arquivos e aplica cada alteração salva sem reiniciar.
+    pub(super) fn start_program(
+        &mut self,
+        watch: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((choice, project)) = self.startup_choice(window, cx) else { return };
         if self.run.building.is_some() {
             return;
@@ -290,11 +302,16 @@ impl Workspace {
             }
             this.update_in(cx, |this, window, cx| {
                 let configuration = if choice.release { "Release" } else { "Debug" };
-                let mut arguments: Vec<String> =
-                    ["run", "--no-build", "-c", configuration, "--project"]
-                        .map(String::from)
-                        .to_vec();
-                arguments.push(project.to_string_lossy().into_owned());
+                let file = project.to_string_lossy().into_owned();
+                let mut arguments: Vec<String> = match watch {
+                    true => ["watch", "--project", &file, "run", "-c", configuration].to_vec(),
+                    false => {
+                        ["run", "--no-build", "-c", configuration, "--project", &file].to_vec()
+                    }
+                }
+                .into_iter()
+                .map(String::from)
+                .collect();
                 match choice.profile {
                     Some(profile) => arguments.extend(["--launch-profile".into(), profile]),
                     None => arguments.push("--no-launch-profile".into()),
@@ -305,7 +322,11 @@ impl Workspace {
                         title: name.into(),
                         folder: project.parent().unwrap_or(&project).to_path_buf(),
                         program: Some((this.dotnet.program().to_string_lossy().into(), arguments)),
-                        environment: HashMap::from([("DOTNET_NOLOGO".into(), "1".into())]),
+                        environment: HashMap::from([
+                            ("DOTNET_NOLOGO".into(), "1".into()),
+                            // Uma alteração que não dá para aplicar reinicia sem perguntar.
+                            ("DOTNET_WATCH_RESTART_ON_RUDE_EDIT".into(), "1".into()),
+                        ]),
                     },
                     window,
                     cx,
@@ -343,6 +364,49 @@ impl Workspace {
         let running = self.run.program.as_ref().is_some_and(|p| p.read(cx).is_running());
         if let Some(editor) = self.editor().cloned() {
             editor.update(cx, |editor, cx| editor.set_running(running, cx));
+        }
+    }
+
+    /// Envia a requisição da linha de um arquivo `.http`, como está na tela.
+    pub(super) fn send_request(
+        &mut self,
+        panel: &Entity<DocumentPanel>,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.editor().cloned() else { return };
+        if !panel.read(cx).is_http() {
+            return;
+        }
+        let file = http::parse(&panel.read(cx).text(cx));
+        let Some(request) = file.at(line) else {
+            return notify_error("Não há uma requisição neste arquivo.", window, cx);
+        };
+        let resolved = file.resolve(request);
+        let response = editor.update(cx, |editor, cx| editor.show_response(window, cx));
+        let request = match resolved {
+            Ok(request) => request,
+            Err(error) => {
+                let error = Err(error.to_string());
+                return response.update(cx, |response, cx| response.finish(error, window, cx));
+            }
+        };
+        let title = format!("Enviando {} {}", request.method, request.url);
+        response.update(cx, |response, cx| response.start(title, cx));
+        let sending = cx.background_spawn(async move { http::send(&request) });
+        // Trocar a tarefa descarta a resposta da requisição anterior.
+        self.run.sending = Some(cx.spawn_in(window, async move |_, cx| {
+            let result = sending.await.map_err(|error| error.to_string());
+            response.update_in(cx, |response, window, cx| response.finish(result, window, cx)).ok();
+        }));
+    }
+
+    pub(super) fn send_request_at_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let active = self.editor().and_then(|editor| editor.read(cx).active().cloned());
+        if let Some(active) = active {
+            let line = active.read(cx).cursor(cx).0.saturating_sub(1);
+            self.send_request(&active, usize::try_from(line).unwrap_or_default(), window, cx);
         }
     }
 

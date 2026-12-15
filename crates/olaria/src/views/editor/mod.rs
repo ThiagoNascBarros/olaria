@@ -8,6 +8,7 @@ mod git;
 mod output;
 mod packages;
 mod problems;
+mod response;
 mod terminal;
 mod tests;
 
@@ -50,12 +51,14 @@ pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
+pub use response::ResponsePanel;
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 
 use crate::{
     actions::{
         Debug, NewProject, OpenProject, Pause, Save, SaveAll, StepInto, StepOut, StepOver, Stop,
+        Watch,
     },
     assets::AppIcon,
     debugger::Debugger,
@@ -75,6 +78,8 @@ pub enum EditorEvent {
     Log(String),
     Tests(TestsEvent),
     Git(GitEvent),
+    /// Enviar a requisição desta linha do documento.
+    SendRequest(Entity<DocumentPanel>, usize),
 }
 
 /// O que pode ser iniciado na solução.
@@ -99,6 +104,8 @@ pub struct EditorView {
     history: Entity<HistoryPanel>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
+    /// Criado na primeira requisição.
+    response: Option<Entity<ResponsePanel>>,
     /// Situação do suporte a C#, para a barra de status.
     language: SharedString,
     run_options: RunOptions,
@@ -190,6 +197,7 @@ impl EditorView {
             history,
             diff: None,
             test_result,
+            response: None,
             language: SharedString::default(),
             run_options: RunOptions::default(),
             run_choice: RunChoice::default(),
@@ -335,6 +343,31 @@ impl EditorView {
 
     pub fn tests(&self) -> &Entity<TestsPanel> {
         &self.tests
+    }
+
+    pub fn response(&self) -> Option<&Entity<ResponsePanel>> {
+        self.response.as_ref()
+    }
+
+    pub fn show_response(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<ResponsePanel> {
+        let panel = match &self.response {
+            Some(panel) => panel.clone(),
+            None => {
+                let panel = cx.new(|cx| ResponsePanel::new(window, cx));
+                self.dock.update(cx, |dock, cx| {
+                    let handle = panel_handle(panel.clone());
+                    dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+                });
+                self.response = Some(panel.clone());
+                panel
+            }
+        };
+        self.show_panel(&panel, DockPlacement::Bottom, window, cx);
+        panel
     }
 
     pub fn show_tests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -572,6 +605,9 @@ impl EditorView {
                 }
                 DocumentEvent::ApplyEdits(edits) => {
                     cx.emit(EditorEvent::ApplyEdits(edits.clone()));
+                }
+                DocumentEvent::GutterClicked(line) if panel.read(cx).is_http() => {
+                    cx.emit(EditorEvent::SendRequest(panel, *line));
                 }
                 DocumentEvent::GutterClicked(line) => {
                     let path = panel.read(cx).document().path().to_path_buf();
@@ -812,6 +848,18 @@ impl EditorView {
                     })
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(Debug), cx)),
             )
+            .when(!is_active, |bar| {
+                bar.child(
+                    Button::new("watch")
+                        .small()
+                        .ghost()
+                        .icon(Icon::new(AppIcon::Fire).text_color(cx.theme().primary))
+                        .tooltip("Iniciar com Hot Reload (Alt+F10)")
+                        .accessibility_label("Iniciar com Hot Reload")
+                        .disabled(project.is_none())
+                        .on_click(|_, window, cx| window.dispatch_action(Box::new(Watch), cx)),
+                )
+            })
             .when(is_debugging, |bar| {
                 bar.child(
                     command("pause", AppIcon::Pause, "Pausar", Box::new(Pause))

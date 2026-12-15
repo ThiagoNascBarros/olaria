@@ -55,9 +55,9 @@ use crate::{
         Build, Clean, CloseDocument, CloseSolution, Debug, EditCondition, FindInFiles,
         FindReferences, FormatDocument, GoToFile, ManagePackages, NewProject, NewTerminal,
         OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, Run, RunTests, Save, SaveAll,
-        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
-        ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
-        UseSystemTheme, set_menus,
+        SendRequest, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver,
+        Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
+        UseSystemTheme, Watch, set_menus,
     },
     assets::AppIcon,
     debugger::Debugger,
@@ -553,6 +553,7 @@ impl Workspace {
                 self.open_file(editor, path.clone(), Some(*position), window, cx);
             }
             EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
+            EditorEvent::SendRequest(panel, line) => self.send_request(panel, *line, window, cx),
             EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
@@ -1431,9 +1432,17 @@ impl Render for Workspace {
                 .on_action(cx.listener(|this, _: &Clean, window, cx| {
                     this.build_solution(BuildKind::Clean, window, cx);
                 }))
-                .on_action(cx.listener(|this, _: &Run, window, cx| this.start_program(window, cx)))
+                .on_action(
+                    cx.listener(|this, _: &Run, window, cx| this.start_program(false, window, cx)),
+                )
                 .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
                 .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
+                .on_action(cx.listener(|this, _: &Watch, window, cx| {
+                    this.start_program(true, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SendRequest, window, cx| {
+                    this.send_request_at_cursor(window, cx);
+                }))
                 .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
                 .on_action(cx.listener(|this, _: &RunTests, window, cx| {
                     this.run_all_tests(window, cx);
