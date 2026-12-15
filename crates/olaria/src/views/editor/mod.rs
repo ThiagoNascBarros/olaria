@@ -8,6 +8,7 @@ mod output;
 mod packages;
 mod problems;
 mod terminal;
+mod tests;
 
 use std::{
     collections::HashMap,
@@ -47,6 +48,7 @@ pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
+pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 
 use crate::{
     actions::{
@@ -68,6 +70,7 @@ pub enum EditorEvent {
     ApplyEdits(FileEdits),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
     Log(String),
+    Tests(TestsEvent),
 }
 
 /// O que pode ser iniciado na solução.
@@ -87,6 +90,8 @@ pub struct EditorView {
     output: Entity<OutputPanel>,
     find: Entity<FindPanel>,
     problems: Entity<ProblemsPanel>,
+    tests: Entity<TestsPanel>,
+    test_result: Entity<TestResultPanel>,
     /// Situação do suporte a C#, para a barra de status.
     language: SharedString,
     run_options: RunOptions,
@@ -97,7 +102,7 @@ pub struct EditorView {
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -113,7 +118,12 @@ impl EditorView {
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
+        let tests = cx.new(TestsPanel::new);
+        let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let subscriptions = [
+            cx.subscribe(&tests, |_, _, event: &TestsEvent, cx| {
+                cx.emit(EditorEvent::Tests(event.clone()));
+            }),
             cx.observe(&debugger, |_, _, cx| cx.notify()),
             cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
                 cx.emit(EditorEvent::OpenAt(path.clone(), *position));
@@ -135,13 +145,16 @@ impl EditorView {
         let (dock, skin) = DockSkin::dock_area("editor", None, window, cx);
         skin.set_panel_style(PanelStyle::TabBar, cx);
         dock.update(cx, |dock, cx| {
-            let explorer = DockLayout::tabs().panel_view(panel_handle(explorer.clone()), cx);
+            let explorer = DockLayout::tabs()
+                .panel_view(panel_handle(explorer.clone()), cx)
+                .panel_view(panel_handle(tests.clone()), cx);
             dock.set_dock(DockPlacement::Right, explorer, window, cx);
             dock.set_dock_size(DockPlacement::Right, px(320.), window, cx);
             let output = DockLayout::tabs()
                 .panel_view(panel_handle(output.clone()), cx)
                 .panel_view(panel_handle(problems.clone()), cx)
-                .panel_view(panel_handle(find.clone()), cx);
+                .panel_view(panel_handle(find.clone()), cx)
+                .panel_view(panel_handle(test_result.clone()), cx);
             dock.set_dock(DockPlacement::Bottom, output, window, cx);
             dock.set_dock_size(DockPlacement::Bottom, px(200.), window, cx);
         });
@@ -155,6 +168,8 @@ impl EditorView {
             output,
             find,
             problems,
+            tests,
+            test_result,
             language: SharedString::default(),
             run_options: RunOptions::default(),
             run_choice: RunChoice::default(),
@@ -219,6 +234,18 @@ impl EditorView {
         if let Some((panel, _)) = panels.find(|(panel, _)| panel.read(cx).kind() == kind) {
             self.show_panel(&panel.clone(), DockPlacement::Bottom, window, cx);
         }
+    }
+
+    pub fn tests(&self) -> &Entity<TestsPanel> {
+        &self.tests
+    }
+
+    pub fn show_tests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.tests.clone(), DockPlacement::Right, window, cx);
+    }
+
+    pub fn show_test_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.test_result.clone(), DockPlacement::Bottom, window, cx);
     }
 
     pub fn run_choice(&self) -> &RunChoice {

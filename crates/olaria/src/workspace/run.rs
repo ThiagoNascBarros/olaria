@@ -2,6 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsString,
     path::PathBuf,
 };
 
@@ -13,6 +14,7 @@ use olaria_core::{
     process::Cancel,
     session::RunChoice,
     solution::SolutionKind,
+    testing,
 };
 
 use super::{Workspace, notify_error};
@@ -31,6 +33,10 @@ pub(super) struct RunState {
     pub building: Option<Building>,
     /// Compilação e o que vem depois dela. Descartar desiste do que ainda não aconteceu.
     pub task: Option<Task<()>>,
+    /// Procura por testes em andamento.
+    pub discovering: Option<Task<()>>,
+    /// Se os testes em execução esperam o depurador.
+    pub awaits_debugger: bool,
     /// Linhas com erros já vistas, pois o MSBuild repete todas no resumo final.
     pub seen: HashSet<String>,
     pub problems: Vec<Problem>,
@@ -38,6 +44,12 @@ pub(super) struct RunState {
     /// Se o programa depurado já parou alguma vez.
     pub has_stopped: bool,
     pub _debugger: Option<Subscription>,
+}
+
+/// Uma chamada ao `dotnet`.
+pub(super) struct DotnetCommand {
+    pub arguments: Vec<OsString>,
+    pub folder: PathBuf,
 }
 
 /// Compilação em andamento. Descartar interrompe o `dotnet`.
@@ -82,22 +94,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<bool>> {
-        if self.run.building.is_some() {
-            return None;
-        }
-        let editor = self.editor()?.clone();
-        let cancel = Cancel::default();
-        self.run.building = Some(Building(cancel.clone()));
-        self.run.problems.clear();
-        self.run.seen.clear();
-        let release = editor.read(cx).run_choice().release;
-        editor.update(cx, |editor, cx| {
-            editor.output().update(cx, |output, cx| output.clear(cx));
-            editor.show_output(window, cx);
-            editor.set_busy(Some("Compilando..."), cx);
-        });
-        self.update_problems(cx);
-
+        let release = self.editor()?.read(cx).run_choice().release;
         let folder = target.parent().unwrap_or(&target).to_path_buf();
         let verb = if kind == BuildKind::Clean { "clean" } else { "build" };
         let mut arguments = vec![verb.into(), target.into_os_string()];
@@ -108,56 +105,118 @@ impl Workspace {
         if kind == BuildKind::Rebuild {
             arguments.push("--no-incremental".into());
         }
-        let dotnet = self.dotnet.clone();
-        let dirty = self.dirty(cx);
+        let commands = vec![DotnetCommand { arguments, folder }];
+        let building = self.execute("Compilando...", commands, false, window, cx)?;
         Some(cx.spawn_in(window, async move |this, cx| {
-            for panel in dirty {
-                if !Self::save_document(&this, &panel, cx).await {
-                    this.update(cx, |this, cx| this.finish_build(cx)).ok();
-                    return false;
-                }
-            }
-            let (sender, lines) = async_channel::unbounded();
-            let building = cx.background_spawn(async move {
-                dotnet.run_until(&arguments, &folder, &cancel, &|line| {
-                    sender.try_send(line).ok();
-                })
-            });
-            while let Ok(line) = lines.recv().await {
-                let mut batch = vec![line];
-                while let Ok(line) = lines.try_recv() {
-                    batch.push(line);
-                }
-                this.update(cx, |this, cx| this.on_build_lines(batch, cx)).ok();
-            }
             let result = building.await;
             let succeeded = result.is_ok();
-            this.update_in(cx, |this, window, cx| {
-                this.finish_build(cx);
-                match result {
-                    Ok(()) => {}
-                    Err(DotnetError::Cancelled) => this.log("Compilação interrompida.", cx),
-                    // Os erros de compilação já estão na lista; os outros só aparecem aqui.
-                    Err(DotnetError::Failed { .. }) if this.has_build_errors() => {
-                        if let Some(editor) = this.editor().cloned() {
-                            editor.update(cx, |editor, cx| editor.show_problems(window, cx));
-                        }
-                    }
-                    Err(error) => notify_error(error.to_string(), window, cx),
-                }
+            this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => {}
+                Err(DotnetError::Cancelled) => this.log("Compilação interrompida.", cx),
+                Err(error) => this.report_build_failure(&error, window, cx),
             })
             .ok();
             succeeded
         }))
     }
 
-    fn has_build_errors(&self) -> bool {
-        self.run.problems.iter().any(|problem| problem.severity == Severity::Error)
+    /// Mostra por que o `dotnet` falhou: na lista de erros, se eles estão lá, ou em um aviso.
+    pub(super) fn report_build_failure(
+        &mut self,
+        error: &DotnetError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_listed = self.run.problems.iter().any(|p| p.severity == Severity::Error);
+        match self.editor().cloned() {
+            Some(editor) if is_listed && matches!(error, DotnetError::Failed { .. }) => {
+                editor.update(cx, |editor, cx| editor.show_problems(window, cx));
+            }
+            _ => notify_error(error.to_string(), window, cx),
+        }
     }
 
-    fn on_build_lines(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
+    /// Salva tudo e roda os comandos em sequência, com a saída e os erros nos painéis.
+    ///
+    /// Um comando que falha não impede os seguintes, mas é o erro devolvido. `None` se outra
+    /// execução está em andamento.
+    pub(super) fn execute(
+        &mut self,
+        busy: &'static str,
+        commands: Vec<DotnetCommand>,
+        debug: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<(), DotnetError>>> {
+        if self.run.building.is_some() {
+            return None;
+        }
+        let editor = self.editor()?.clone();
+        let cancel = Cancel::default();
+        self.run.building = Some(Building(cancel.clone()));
+        self.run.awaits_debugger = debug;
+        self.run.problems.clear();
+        self.run.seen.clear();
+        editor.update(cx, |editor, cx| {
+            editor.output().update(cx, |output, cx| output.clear(cx));
+            editor.show_output(window, cx);
+            editor.set_busy(Some(busy), cx);
+        });
+        self.update_problems(cx);
+
+        let mut dotnet = self.dotnet.clone();
+        if debug {
+            // O processo dos testes anuncia o número dele e espera o depurador.
+            dotnet = dotnet.with_variable("VSTEST_HOST_DEBUG", "1");
+        }
+        let dirty = self.dirty(cx);
+        Some(cx.spawn_in(window, async move |this, cx| {
+            for panel in dirty {
+                if !Self::save_document(&this, &panel, cx).await {
+                    this.update(cx, |this, cx| this.finish_build(cx)).ok();
+                    return Err(DotnetError::Cancelled);
+                }
+            }
+            let (sender, lines) = async_channel::unbounded();
+            let (finished, outcome) = async_channel::bounded(1);
+            // Uma linha de execução própria: isto pode durar minutos, e as de fundo são poucas.
+            std::thread::spawn(move || {
+                let mut result = Ok(());
+                for DotnetCommand { arguments, folder } in commands {
+                    let ended = dotnet.run_until(&arguments, &folder, &cancel, &|line| {
+                        sender.try_send(line).ok();
+                    });
+                    let is_cancelled = matches!(ended, Err(DotnetError::Cancelled));
+                    if is_cancelled || result.is_ok() {
+                        result = ended;
+                    }
+                    if is_cancelled {
+                        break;
+                    }
+                }
+                finished.try_send(result).ok();
+            });
+            while let Ok(line) = lines.recv().await {
+                let mut batch = vec![line];
+                while let Ok(line) = lines.try_recv() {
+                    batch.push(line);
+                }
+                this.update_in(cx, |this, window, cx| this.on_build_lines(batch, window, cx)).ok();
+            }
+            let result = outcome.recv().await.unwrap_or(Err(DotnetError::Cancelled));
+            this.update(cx, |this, cx| this.finish_build(cx)).ok();
+            result
+        }))
+    }
+
+    fn on_build_lines(&mut self, lines: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.run.problems.len();
         for line in lines {
+            if self.run.awaits_debugger
+                && let Some(process) = testing::debug_host(&line)
+            {
+                self.attach_to_tests(process, window, cx);
+            }
             if let Some(problem) = parse_diagnostic(&line)
                 && self.run.seen.insert(line.trim().to_owned())
             {

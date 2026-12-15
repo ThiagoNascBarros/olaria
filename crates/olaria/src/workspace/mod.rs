@@ -2,6 +2,7 @@
 
 mod debug;
 mod run;
+mod testing;
 
 use std::{
     io,
@@ -51,9 +52,9 @@ use crate::{
     actions::{
         Build, Clean, CloseDocument, CloseSolution, Debug, EditCondition, FindInFiles,
         FindReferences, FormatDocument, GoToFile, ManagePackages, NewProject, NewTerminal,
-        OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, Run, Save, SaveAll,
-        ShowProblems, StepInto, StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer,
-        ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
+        OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, Run, RunTests, Save, SaveAll,
+        ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop, ToggleBreakpoint,
+        ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
     },
     assets::AppIcon,
     debugger::Debugger,
@@ -136,6 +137,7 @@ impl Workspace {
                 {
                     let explorer = editor.view.read(cx).explorer().clone();
                     explorer.update(cx, |explorer, cx| explorer.reload(cx));
+                    this.discover_tests(cx);
                 }
             }),
         ];
@@ -347,6 +349,7 @@ impl Workspace {
             });
             this.run = RunState { _debugger: Some(debugging), ..RunState::default() };
             this.start_language(&editor, cx);
+            this.discover_tests(cx);
             this.show(Screen::Editor, window, cx);
             editor
         });
@@ -534,6 +537,7 @@ impl Workspace {
                 self.open_file(editor, path.clone(), Some(*position), window, cx);
             }
             EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
+            EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
             EditorEvent::ApplyEdits(edits) => self.apply_file_edits(edits.clone(), window, cx),
             EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
@@ -1051,7 +1055,10 @@ impl Workspace {
                 result
             };
             match result {
-                Ok(()) => return true,
+                Ok(()) => {
+                    this.update(cx, |this, cx| this.discover_tests(cx)).ok();
+                    return true;
+                }
                 Err(DocumentError::ChangedOnDisk(path)) => {
                     match Self::ask_conflict(&path, cx).await {
                         Some(Conflict::Overwrite) => if_changed = IfChanged::Overwrite,
@@ -1406,6 +1413,14 @@ impl Render for Workspace {
                 .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
                 .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
                 .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
+                .on_action(cx.listener(|this, _: &RunTests, window, cx| {
+                    this.run_all_tests(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ShowTests, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_tests(window, cx));
+                    }
+                }))
                 .on_action(cx.listener(|this, _: &StepOver, _, cx| this.step("next", cx)))
                 .on_action(cx.listener(|this, _: &StepInto, _, cx| this.step("stepIn", cx)))
                 .on_action(cx.listener(|this, _: &StepOut, _, cx| this.step("stepOut", cx)))

@@ -253,6 +253,20 @@ impl Debugger {
 
     /// Inicia o programa e envia os pontos de interrupção.
     pub fn start(&mut self, launch: &Launch, cx: &mut Context<Self>) -> Result<(), String> {
+        self.begin("launch", launch.to_json(), cx)
+    }
+
+    /// Depura um processo que já existe.
+    pub fn attach_to(&mut self, process: i64, cx: &mut Context<Self>) -> Result<(), String> {
+        self.begin("attach", json!({"processId": process, "justMyCode": true}), cx)
+    }
+
+    fn begin(
+        &mut self,
+        command: &str,
+        arguments: Value,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let (sender, events) = async_channel::unbounded();
         let client = self.tool.start(move |event| {
             sender.try_send(event).ok();
@@ -274,7 +288,7 @@ impl Debugger {
                     "linesStartAt1": true, "columnsStartAt1": true,
                 }),
             ),
-            request(&client, "launch", launch.to_json()),
+            request(&client, command, arguments),
         ];
         let paths: HashSet<_> = self.breakpoints.iter().map(|point| &*point.path).collect();
         for path in paths {

@@ -34,6 +34,8 @@ actions!([
     StepOut,
     ToggleBreakpoint,
     EditCondition,
+    RunTests,
+    ShowTests,
     NewTerminal,
     ManagePackages,
     UseSystemTheme,
@@ -62,6 +64,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-f5", Stop, None),
         KeyBinding::new("f9", ToggleBreakpoint, None),
         KeyBinding::new("shift-f9", EditCondition, None),
+        KeyBinding::new("ctrl-shift-t", RunTests, None),
         KeyBinding::new("f10", StepOver, None),
         KeyBinding::new("f11", StepInto, None),
         KeyBinding::new("shift-f11", StepOut, None),
@@ -159,6 +162,13 @@ pub fn set_menus(has_editor: bool, cx: &mut App) {
                 MenuItem::separator(),
                 in_editor(MenuItem::action("Alternar ponto de interrupção", ToggleBreakpoint)),
                 in_editor(MenuItem::action("Condição do ponto...", EditCondition)),
+            ],
+        ),
+        menu(
+            "Testar",
+            vec![
+                in_editor(MenuItem::action("Gerenciador de Testes", ShowTests)),
+                in_editor(MenuItem::action("Executar todos os testes", RunTests)),
             ],
         ),
         menu(
