@@ -32,6 +32,11 @@ impl OutputPanel {
         Self { lines: Vec::new(), scroll: ScrollHandle::new(), focus_handle: cx.focus_handle() }
     }
 
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.lines.clear();
+        cx.notify();
+    }
+
     pub fn push(&mut self, line: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.lines.push(line.into());
         let excess = self.lines.len().saturating_sub(MAX_LINES);
@@ -72,10 +77,7 @@ impl Panel for OutputPanel {
                 .icon(Icon::new(AppIcon::Delete))
                 .tooltip("Limpar")
                 .accessibility_label("Limpar a saída")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.lines.clear();
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|this, _, _, cx| this.clear(cx))),
         ])
     }
 }

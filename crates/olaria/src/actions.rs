@@ -1,7 +1,7 @@
 //! Ações, atalhos e o menu do aplicativo.
 
 use gpui_kit::{
-    App, KeyBinding, Menu, MenuItem, SharedString, actions,
+    App, KeyBinding, Menu, MenuItem, NoAction, SharedString, actions,
     component::{GlobalState, input},
 };
 
@@ -22,6 +22,13 @@ actions!([
     RenameSymbol,
     FindReferences,
     FormatDocument,
+    Build,
+    Rebuild,
+    Clean,
+    Run,
+    Stop,
+    NewTerminal,
+    ManagePackages,
     UseSystemTheme,
     UseLightTheme,
     UseDarkTheme,
@@ -42,6 +49,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-f", FindInFiles, None),
         KeyBinding::new("ctrl-p", GoToFile, None),
         KeyBinding::new("ctrl-t", GoToFile, None),
+        KeyBinding::new("ctrl-shift-b", Build, None),
+        KeyBinding::new("f5", Run, None),
+        KeyBinding::new("ctrl-f5", Run, None),
+        KeyBinding::new("shift-f5", Stop, None),
+        KeyBinding::new("ctrl-`", NewTerminal, None),
         KeyBinding::new("f2", RenameSymbol, None),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("shift-alt-f", FormatDocument, None),
@@ -49,6 +61,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-space", input::ShowCompletions, Some("Input")),
         KeyBinding::new("alt-enter", input::ToggleCodeActions, Some("Input")),
     ]);
+    // No terminal, estas combinações são do programa que está rodando.
+    let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q", "f2", "f5", "f12"];
+    cx.bind_keys(keys.map(|key| KeyBinding::new(key, NoAction, Some("Terminal"))));
 }
 
 /// Monta o menu. Os itens que agem no editor ficam desabilitados quando ele não está na tela.
@@ -108,6 +123,24 @@ pub fn set_menus(has_editor: bool, cx: &mut App) {
                 MenuItem::action("Tema do sistema", UseSystemTheme),
                 MenuItem::action("Tema claro", UseLightTheme),
                 MenuItem::action("Tema escuro", UseDarkTheme),
+            ],
+        ),
+        menu(
+            "Compilar",
+            vec![
+                in_editor(MenuItem::action("Compilar solução", Build)),
+                in_editor(MenuItem::action("Recompilar tudo", Rebuild)),
+                in_editor(MenuItem::action("Limpar", Clean)),
+                MenuItem::separator(),
+                in_editor(MenuItem::action("Iniciar sem depurar", Run)),
+                in_editor(MenuItem::action("Parar", Stop)),
+            ],
+        ),
+        menu(
+            "Ferramentas",
+            vec![
+                in_editor(MenuItem::action("Pacotes NuGet", ManagePackages)),
+                in_editor(MenuItem::action("Novo terminal", NewTerminal)),
             ],
         ),
     ];
