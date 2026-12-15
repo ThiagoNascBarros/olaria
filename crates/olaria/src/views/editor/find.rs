@@ -113,6 +113,31 @@ impl FindPanel {
         cx.notify();
     }
 
+    /// Mostra lugares do código que não vieram de uma busca por texto, como as referências.
+    pub fn show_locations(&mut self, title: &str, results: SearchResults, cx: &mut Context<Self>) {
+        let status = format!("{title}: {}", summary(&results));
+        self.rows = Rc::new(self.to_rows(results));
+        self.status = Status::Done(status.into());
+        cx.notify();
+    }
+
+    fn to_rows(&self, results: SearchResults) -> Vec<Row> {
+        let mut rows = Vec::new();
+        for file in results.files {
+            let label = file.path.strip_prefix(&self.root).unwrap_or(&file.path);
+            rows.push(Row::File {
+                label: label.display().to_string().into(),
+                count: file.lines.len(),
+                path: file.path.clone(),
+            });
+            let path = file.path;
+            rows.extend(
+                file.lines.into_iter().map(|found| Row::Line { path: path.clone(), found }),
+            );
+        }
+        rows
+    }
+
     pub fn set_results(
         &mut self,
         results: Result<SearchResults, SharedString>,
@@ -124,19 +149,7 @@ impl FindPanel {
             Ok(_) if self.text.read(cx).value().is_empty() => Status::Idle,
             Ok(results) => {
                 let status = summary(&results);
-                for file in results.files {
-                    let label = file.path.strip_prefix(&self.root).unwrap_or(&file.path);
-                    rows.push(Row::File {
-                        label: label.display().to_string().into(),
-                        count: file.lines.len(),
-                        path: file.path.clone(),
-                    });
-                    rows.extend(
-                        file.lines
-                            .into_iter()
-                            .map(|found| Row::Line { path: file.path.clone(), found }),
-                    );
-                }
+                rows = self.to_rows(results);
                 Status::Done(status)
             }
         };
