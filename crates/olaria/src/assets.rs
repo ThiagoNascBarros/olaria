@@ -1,0 +1,84 @@
+//! Ícones e fontes embutidos no executável.
+
+use std::borrow::Cow;
+
+use gpui_kit::{App, AssetSource, Result, SharedString, component::IconNamed};
+
+macro_rules! app_icons {
+    ($($name:ident => $file:literal,)*) => {
+        /// Ícones Fluent da Olaria. A cor vem do texto ao redor.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum AppIcon { $($name,)* }
+
+        impl IconNamed for AppIcon {
+            fn path(self) -> SharedString {
+                match self { $(Self::$name => concat!("icons/fluent-", $file, ".svg").into(),)* }
+            }
+        }
+
+        const ICONS: &[(&str, &[u8])] = &[
+            $((
+                concat!("icons/fluent-", $file, ".svg"),
+                include_bytes!(concat!("../assets/icons/fluent-", $file, ".svg")),
+            ),)*
+        ];
+    };
+}
+
+app_icons! {
+    ArrowLeft => "arrow-left",
+    ArrowRight => "arrow-right",
+    Branches => "square-multiple",
+    Braces => "braces",
+    Checkmark => "checkmark-circle",
+    Console => "window-console",
+    Delete => "delete",
+    Dismiss => "dismiss",
+    Document => "document",
+    DocumentAdd => "document-add",
+    DocumentFolder => "document-folder",
+    DocumentText => "document-text",
+    Error => "error-circle",
+    Folder => "folder",
+    FolderOpen => "folder-open",
+    Moon => "weather-moon",
+    Pin => "pin",
+    Project => "app-generic",
+    Redo => "arrow-redo",
+    Refresh => "arrow-clockwise",
+    Save => "save",
+    SaveAll => "save-multiple",
+    Search => "search",
+    Sun => "weather-sunny",
+    Undo => "arrow-undo",
+    Warning => "warning",
+}
+
+/// Os ícones da Olaria e, na falta deles, os que os componentes do kit usam.
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        match ICONS.iter().find(|(name, _)| *name == path) {
+            Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
+            None => gpui_kit::assets::Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut names = gpui_kit::assets::Assets.list(path)?;
+        names.extend(
+            ICONS.iter().filter(|(name, _)| name.starts_with(path)).map(|(name, _)| (*name).into()),
+        );
+        Ok(names)
+    }
+}
+
+pub fn load_fonts(cx: &App) -> Result<()> {
+    cx.text_system().add_fonts(vec![
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/CascadiaCode-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/CascadiaCode-Bold.ttf")),
+    ])
+}

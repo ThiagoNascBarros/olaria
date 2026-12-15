@@ -1,0 +1,180 @@
+//! Janela da Olaria sem tela, com disco de verdade em uma pasta temporária.
+//!
+//! Com `OLARIA_SHOTS=pasta`, cada `shot` salva um PNG desenhado pelo renderizador real.
+#![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
+
+use std::{
+    fs,
+    io::ErrorKind,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Arc,
+    time::Duration,
+};
+
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, MouseButton, MouseDownEvent,
+    MouseUpEvent, PlatformInput, Window,
+    component::Root,
+    px, size,
+    test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
+};
+use olaria::{assets::Assets, workspace::Workspace};
+use olaria_core::{dotnet::Dotnet, settings::AppDirs};
+
+/// Imita o `dotnet` o bastante para criar um projeto, sem depender do SDK.
+const FAKE_DOTNET: &str = r#"#!/bin/sh
+out=; name=; prev=
+for arg; do
+  case "$prev" in --output) out=$arg ;; --name) name=$arg ;; esac
+  prev=$arg
+done
+case "$1 $2" in
+  "--version ") echo 10.0.116 ;;
+  "new sln") echo "<Solution></Solution>" > "$out/$name.slnx"; echo "solução criada" ;;
+  "new console") mkdir -p "$out"; echo "<Project/>" > "$out/$name.csproj"
+    printf '\357\273\277Console.WriteLine("Hello, World!");\n' > "$out/Program.cs"; echo "projeto criado" ;;
+  sln*) echo "<Solution><Project Path=\"$4\" /></Solution>" > "$2"; echo "projeto adicionado" ;;
+  *) echo "comando inesperado: $*" >&2; exit 1 ;;
+esac
+"#;
+
+pub struct Ui {
+    pub cx: HeadlessAppContext,
+    pub window: AnyWindowHandle,
+    pub workspace: Entity<Workspace>,
+    pub home: PathBuf,
+    shots: Option<PathBuf>,
+    _dir: tempfile::TempDir,
+}
+
+impl Ui {
+    /// Abre a Olaria com o `dotnet` falso.
+    pub fn new() -> Self {
+        Self::with_dotnet(|dir| {
+            let path = dir.join("dotnet-falso");
+            fs::write(&path, FAKE_DOTNET).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            // Um teste paralelo pode ter feito fork com este arquivo ainda aberto para escrita, e até o
+            // filho dele trocar de programa o sistema recusa executá-lo.
+            while matches!(
+                Command::new(&path).arg("--version").output(),
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy
+            ) {}
+            Dotnet::new(path)
+        })
+    }
+
+    pub fn with_dotnet(dotnet: impl FnOnce(&Path) -> Dotnet) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir(&home).unwrap();
+        let dirs = AppDirs {
+            config: dir.path().join("config"),
+            state: dir.path().join("state"),
+            home: home.clone(),
+        };
+        let dotnet = dotnet(dir.path());
+
+        let shots = std::env::var_os("OLARIA_SHOTS").map(PathBuf::from);
+        let draws = shots.is_some();
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("Inter")),
+            Arc::new(Assets),
+            move || match draws {
+                true => gpui_kit::platform::current_headless_renderer(),
+                false => Ok(None),
+            },
+        );
+        cx.allow_parking();
+        cx.update(olaria::init).unwrap();
+        let mut workspace = None;
+        let window = cx
+            .open_window(size(px(1440.), px(900.)), |window, cx| {
+                let view = cx.new(|cx| Workspace::new(dirs, dotnet, window, cx));
+                workspace = Some(view.clone());
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+            .unwrap();
+        let mut ui = Self {
+            cx,
+            window: window.into(),
+            workspace: workspace.unwrap(),
+            home,
+            shots,
+            _dir: dir,
+        };
+        ui.settle();
+        ui
+    }
+
+    /// Deixa as tarefas e animações terminarem e desenha o resultado.
+    pub fn settle(&mut self) {
+        for _ in 0..4 {
+            self.cx.run_until_parked();
+            self.cx.advance_clock(Duration::from_millis(250));
+            self.cx.run_until_parked();
+            self.cx.update_window(self.window, |_, window, cx| window.render_frame(cx)).unwrap();
+        }
+    }
+
+    pub fn with<R>(&mut self, act: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+        self.cx.update_window(self.window, |_, window, cx| act(window, cx)).unwrap()
+    }
+
+    /// Clica no elemento com este nome acessível.
+    pub fn click(&mut self, label: &str) {
+        self.click_times(label, 1);
+    }
+
+    pub fn double_click(&mut self, label: &str) {
+        self.click_times(label, 2);
+    }
+
+    fn click_times(&mut self, label: &str, times: usize) {
+        self.with(|window, cx| {
+            let position = window.find_by_label(label).bounds().center();
+            let button = MouseButton::Left;
+            window.pointer_move(position, None, cx);
+            for click_count in 1..=times {
+                let down = MouseDownEvent { button, position, click_count, ..Default::default() };
+                let up = MouseUpEvent { button, position, click_count, ..Default::default() };
+                window.dispatch_event(PlatformInput::MouseDown(down), cx);
+                window.dispatch_event(PlatformInput::MouseUp(up), cx);
+            }
+        });
+        self.settle();
+    }
+
+    pub fn press(&mut self, keys: &str) {
+        self.with(|window, cx| window.press(keys, cx));
+        self.settle();
+    }
+
+    /// Troca todo o texto do campo.
+    pub fn fill(&mut self, id: &'static str, text: &str) {
+        self.with(|window, cx| {
+            window.click(id, cx);
+            window.press("ctrl-a", cx);
+            window.input(text, cx);
+        });
+        self.settle();
+    }
+
+    pub fn shows(&mut self, label: &str) -> bool {
+        self.with(|window, _| window.try_find_by_label(label).is_some())
+    }
+
+    pub fn right_edge(&mut self, label: &str) -> f32 {
+        self.with(|window, _| window.find_by_label(label).bounds().right().into())
+    }
+
+    pub fn shot(&mut self, name: &str) {
+        let Some(dir) = self.shots.clone() else { return };
+        self.settle();
+        let image = self.cx.capture_screenshot(self.window).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        image.save(dir.join(format!("{name}.png"))).unwrap();
+    }
+}

@@ -1,0 +1,878 @@
+//! A janela da Olaria: liga os eventos das telas ao backend.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use gpui_kit::{
+    App, AppContext as _, AsyncWindowContext, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
+    Render, SharedString, Styled as _, Subscription, WeakEntity, Window,
+    component::{
+        ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar, WindowExt as _,
+        button::{Button, ButtonVariants as _},
+        dock::DockPlacement,
+        h_flex,
+        menu::AppMenuBar,
+        notification::Notification,
+        v_flex,
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px,
+};
+use jiff::Timestamp;
+use olaria_core::{
+    document::{Document, DocumentError, IfChanged},
+    dotnet::Dotnet,
+    project::{Layout, NewProject as ProjectRequest},
+    recent::RecentStore,
+    settings::{AppDirs, Settings, ThemeChoice},
+    solution::{Solution, SolutionError, list_dir},
+};
+
+use crate::{
+    actions::{
+        CloseDocument, CloseSolution, NewProject, OpenFolder, OpenProject, Quit, Save, SaveAll,
+        ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
+    },
+    assets::AppIcon,
+    dialogs::{Choice, Tone, ask},
+    theme,
+    views::{
+        display_path,
+        editor::{DocumentPanel, EditorEvent, EditorView},
+        logo,
+        new_project::{CreateStatus, NewProjectEvent, NewProjectView},
+        start::{StartEvent, StartView},
+    },
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Start,
+    NewProject,
+    Editor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unsaved {
+    Save,
+    Discard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Conflict {
+    Overwrite,
+    Reload,
+}
+
+struct Open<T> {
+    view: Entity<T>,
+    _subscription: Subscription,
+}
+
+pub struct Workspace {
+    dirs: AppDirs,
+    dotnet: Dotnet,
+    recents: RecentStore,
+    /// Conta as leituras da lista, para uma que termine atrasada não trocar a mais nova.
+    recents_revision: u64,
+    settings: Settings,
+    screen: Screen,
+    menu_bar: Entity<AppMenuBar>,
+    start: Entity<StartView>,
+    new_project: Option<Open<NewProjectView>>,
+    editor: Option<Open<EditorView>>,
+    /// Uma gravação por vez: duas do mesmo arquivo veriam uma à outra como mudança externa.
+    save_lock: Arc<async_lock::Mutex<()>>,
+    focus_handle: FocusHandle,
+    _subscriptions: [Subscription; 3],
+}
+
+impl Workspace {
+    pub fn new(dirs: AppDirs, dotnet: Dotnet, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let start = cx.new(|cx| StartView::new(dirs.home.clone(), window, cx));
+        let subscriptions = [
+            cx.subscribe_in(&start, window, Self::on_start_event),
+            cx.observe_window_appearance(window, |this, window, cx| {
+                theme::apply(this.settings.theme, window, cx);
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active()
+                    && let Some(editor) = &this.editor
+                {
+                    let explorer = editor.view.read(cx).explorer().clone();
+                    explorer.update(cx, |explorer, cx| explorer.reload(cx));
+                }
+            }),
+        ];
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            this.update(cx, |this, cx| this.allow_close(window, cx)).unwrap_or(true)
+        });
+
+        // Lido antes do primeiro quadro para a janela não piscar com o tema errado.
+        let (settings, error) = match Settings::load(&dirs.settings_file()) {
+            Ok(settings) => (settings, None),
+            Err(error) => (Settings::default(), Some(error)),
+        };
+        theme::apply(settings.theme, window, cx);
+        if let Some(error) = error {
+            notify_error(format!("Não foi possível ler as preferências: {error}"), window, cx);
+        }
+
+        let mut this = Self {
+            recents: RecentStore::new(dirs.recent_file()),
+            recents_revision: 0,
+            dirs,
+            dotnet,
+            settings,
+            screen: Screen::Start,
+            menu_bar: AppMenuBar::new(cx),
+            start,
+            new_project: None,
+            editor: None,
+            save_lock: Arc::default(),
+            focus_handle: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        };
+        this.focus_handle.focus(window, cx);
+        this.refresh_recents(window, cx);
+        this
+    }
+
+    pub fn editor(&self) -> Option<&Entity<EditorView>> {
+        self.editor.as_ref().map(|editor| &editor.view)
+    }
+
+    pub fn new_project(&self) -> Option<&Entity<NewProjectView>> {
+        self.new_project.as_ref().map(|open| &open.view)
+    }
+
+    fn show(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        self.screen = screen;
+        set_menus(screen == Screen::Editor, cx);
+        self.menu_bar.update(cx, |menu_bar, cx| menu_bar.reload(cx));
+        let solution = self.editor().map(|editor| editor.read(cx).solution().name.clone());
+        window.set_window_title(&match solution {
+            Some(name) if screen == Screen::Editor => format!("{name} - Olaria"),
+            _ => "Olaria".to_owned(),
+        });
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    // Início
+
+    fn on_start_event(
+        &mut self,
+        _: &Entity<StartView>,
+        event: &StartEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            StartEvent::Open(path) => self.open_solution(path.clone(), window, cx),
+            StartEvent::NewProject => self.show_new_project(window, cx),
+            StartEvent::OpenProject => self.pick_and_open(false, window, cx),
+            StartEvent::OpenFolder => self.pick_and_open(true, window, cx),
+            StartEvent::SetPinned(path, pinned) => {
+                let (path, pinned) = (path.clone(), *pinned);
+                self.update_recents(move |recents| recents.set_pinned(&path, pinned), window, cx);
+            }
+            StartEvent::Remove(path) => {
+                let path = path.clone();
+                self.update_recents(move |recents| recents.remove(&path), window, cx);
+            }
+        }
+    }
+
+    fn refresh_recents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_recents(|_| Ok(()), window, cx);
+    }
+
+    /// Aplica a mudança e relê a lista, tudo fora da thread da interface.
+    fn update_recents(
+        &mut self,
+        change: impl FnOnce(&RecentStore) -> io::Result<()> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.recents_revision += 1;
+        let revision = self.recents_revision;
+        let recents = self.recents.clone();
+        let task = cx.background_spawn(async move {
+            change(&recents)?;
+            recents.list()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |this, window, cx| match result {
+                Ok(_) if this.recents_revision != revision => {}
+                Ok(entries) => this.start.update(cx, |start, cx| start.set_entries(entries, cx)),
+                Err(error) => {
+                    let message = format!("Não foi possível atualizar os recentes: {error}");
+                    notify_error(message, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn pick_and_open(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: Some("Abrir".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = paths.await;
+            this.update_in(cx, |this, window, cx| match picked {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        this.open_solution(path, window, cx);
+                    }
+                }
+                Ok(Err(error)) => notify_error(format!("{error:#}"), window, cx),
+                Ok(Ok(None)) | Err(_) => {}
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Abre uma solução, um projeto ou uma pasta no lugar do que estiver aberto.
+    pub fn open_solution(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            Self::load_solution(this, path, cx).await;
+        })
+        .detach();
+    }
+
+    async fn load_solution(
+        this: WeakEntity<Self>,
+        path: PathBuf,
+        cx: &mut AsyncWindowContext,
+    ) -> Option<Entity<EditorView>> {
+        let solution = cx.background_spawn({
+            let path = path.clone();
+            async move { Solution::open(&path) }
+        });
+        let solution = match solution.await {
+            Ok(solution) => solution,
+            Err(SolutionError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+                Self::offer_to_forget(this, path, cx).await;
+                return None;
+            }
+            Err(error) => {
+                cx.update(|window, cx| notify_error(error.to_string(), window, cx)).ok();
+                return None;
+            }
+        };
+        if !Self::confirm_unsaved(&this, cx).await {
+            return None;
+        }
+        this.update_in(cx, |this, window, cx| {
+            let opened = solution.path.clone();
+            this.update_recents(
+                move |recents| recents.touch(&opened, Timestamp::now()),
+                window,
+                cx,
+            );
+            let editor = cx.new(|cx| EditorView::new(solution, window, cx));
+            let subscription = cx.subscribe_in(&editor, window, Self::on_editor_event);
+            // A árvore pede as primeiras pastas ao ser criada, antes desta inscrição existir.
+            let explorer = editor.read(cx).explorer().clone();
+            explorer.update(cx, |explorer, cx| explorer.reload(cx));
+            this.editor = Some(Open { view: editor.clone(), _subscription: subscription });
+            this.show(Screen::Editor, window, cx);
+            editor
+        })
+        .ok()
+    }
+
+    async fn offer_to_forget(this: WeakEntity<Self>, path: PathBuf, cx: &mut AsyncWindowContext) {
+        let remove = ask(
+            "Projeto não encontrado",
+            format!("{} não existe mais. Remover da lista de recentes?", path.display()),
+            vec![
+                Choice::new("Manter", Tone::Neutral, false),
+                Choice::new("Remover", Tone::Primary, true),
+            ],
+            cx,
+        );
+        if remove.await == Some(true) {
+            this.update_in(cx, |this, window, cx| {
+                this.update_recents(move |recents| recents.remove(&path), window, cx);
+            })
+            .ok();
+        }
+    }
+
+    // Criar projeto
+
+    fn show_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.new_project.is_none() {
+            let home = self.dirs.home.clone();
+            let view = cx.new(|cx| NewProjectView::new(home, window, cx));
+            let subscription = cx.subscribe_in(&view, window, Self::on_new_project_event);
+            self.new_project = Some(Open { view, _subscription: subscription });
+        }
+        self.show(Screen::NewProject, window, cx);
+        let Some(view) = self.new_project().cloned() else { return };
+        view.update(cx, |view, cx| view.focus_name(window, cx));
+
+        let (dotnet, home) = (self.dotnet.clone(), self.dirs.home.clone());
+        let sdk = cx.background_spawn(async move { dotnet.sdk_version(&home) });
+        cx.spawn(async move |_, cx| {
+            let sdk = sdk.await.map_err(|error| SharedString::from(error.to_string()));
+            view.update(cx, |view, cx| view.set_sdk(sdk, cx));
+        })
+        .detach();
+    }
+
+    fn on_new_project_event(
+        &mut self,
+        view: &Entity<NewProjectView>,
+        event: &NewProjectEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            NewProjectEvent::Cancel => self.leave_new_project(window, cx),
+            NewProjectEvent::Browse => self.pick_location(view.clone(), window, cx),
+            NewProjectEvent::Create(project) => {
+                self.create_project(view.clone(), project.clone(), window, cx);
+            }
+        }
+    }
+
+    fn leave_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_project = None;
+        let screen = if self.editor.is_some() { Screen::Editor } else { Screen::Start };
+        self.show(screen, window, cx);
+    }
+
+    fn pick_location(
+        &mut self,
+        view: Entity<NewProjectView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Escolher".into()),
+        });
+        cx.spawn_in(window, async move |_, cx| {
+            let picked = paths.await;
+            cx.update(|window, cx| match picked {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.first() {
+                        view.update(cx, |view, cx| view.set_location(path, window, cx));
+                    }
+                }
+                Ok(Err(error)) => notify_error(format!("{error:#}"), window, cx),
+                Ok(Ok(None)) | Err(_) => {}
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn create_project(
+        &mut self,
+        view: Entity<NewProjectView>,
+        project: ProjectRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        view.update(cx, |view, cx| {
+            view.set_status(CreateStatus::Running("Iniciando o dotnet...".into()), cx);
+        });
+        let dotnet = self.dotnet.clone();
+        let (sender, lines) = async_channel::unbounded();
+        let creation = cx.background_spawn(async move {
+            project.create(&dotnet, &|line| {
+                sender.try_send(line).ok();
+            })
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let mut log = Vec::new();
+            while let Ok(line) = lines.recv().await {
+                log.push(line.clone());
+                view.update(cx, |view, cx| {
+                    view.set_status(CreateStatus::Running(line.into()), cx);
+                });
+            }
+            match creation.await {
+                Ok(layout) => Self::open_created(this, layout, log, cx).await,
+                Err(error) => view.update(cx, |view, cx| {
+                    view.set_status(CreateStatus::Failed(error.to_string().into()), cx);
+                }),
+            }
+        })
+        .detach();
+    }
+
+    async fn open_created(
+        this: WeakEntity<Self>,
+        layout: Layout,
+        log: Vec<String>,
+        cx: &mut AsyncWindowContext,
+    ) {
+        let editor = Self::load_solution(this.clone(), layout.solution_file.clone(), cx).await;
+        this.update_in(cx, |this, window, cx| {
+            this.new_project = None;
+            let message =
+                format!("Projeto criado em {}", display_path(&layout.root, &this.dirs.home));
+            let Some(editor) = editor else {
+                // O projeto existe, mas o usuário preferiu ficar com o que estava aberto.
+                window.push_notification(Notification::success(message), cx);
+                this.refresh_recents(window, cx);
+                return this.leave_new_project(window, cx);
+            };
+            editor.read(cx).output().clone().update(cx, |output, cx| {
+                for line in log {
+                    output.push(line, cx);
+                }
+                output.push(message, cx);
+            });
+            this.open_file(&editor, layout.project_dir.join("Program.cs"), window, cx);
+        })
+        .ok();
+    }
+
+    // Editor
+
+    fn on_editor_event(
+        &mut self,
+        editor: &Entity<EditorView>,
+        event: &EditorEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            EditorEvent::LoadDir(path) => self.load_dir(editor, path.clone(), cx),
+            EditorEvent::OpenFile(path) => self.open_file(editor, path.clone(), window, cx),
+            EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
+        }
+    }
+
+    fn load_dir(&mut self, editor: &Entity<EditorView>, path: PathBuf, cx: &mut Context<Self>) {
+        let editor = editor.downgrade();
+        let listing = cx.background_spawn({
+            let path = path.clone();
+            async move { list_dir(&path) }
+        });
+        cx.spawn(async move |_, cx| {
+            let entries = listing.await.map_err(|error| SharedString::from(error.to_string()));
+            editor.update(cx, |editor, cx| editor.set_dir(path, entries, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn open_file(
+        &mut self,
+        editor: &Entity<EditorView>,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editor = editor.downgrade();
+        let opening = cx.background_spawn({
+            let path = path.clone();
+            async move { Document::open(&path) }
+        });
+        cx.spawn_in(window, async move |_, cx| {
+            // Um arquivo já aberto só é trazido para a frente, com o texto que está em edição.
+            let activate = |editor: &mut EditorView, window: &mut Window, cx: &mut Context<_>| {
+                let panel = editor.find(&path, cx);
+                panel.map(|panel| editor.activate(&panel, window, cx)).is_some()
+            };
+            if editor.update_in(cx, activate).unwrap_or(true) {
+                return;
+            }
+            let opened = opening.await;
+            editor
+                .update_in(cx, |editor, window, cx| match opened {
+                    // Outro duplo clique pode ter aberto o mesmo arquivo durante a leitura.
+                    Ok(_) if activate(editor, window, cx) => {}
+                    Ok((document, text)) => editor.add_document(document, text, window, cx),
+                    Err(error) => notify_error(error.to_string(), window, cx),
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Grava o documento. Devolve `false` se ele continua com alterações pendentes.
+    async fn save_document(
+        this: &WeakEntity<Self>,
+        panel: &Entity<DocumentPanel>,
+        cx: &mut AsyncWindowContext,
+    ) -> bool {
+        let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) else { return false };
+        let mut if_changed = IfChanged::Fail;
+        loop {
+            let result = {
+                let _guard = lock.lock().await;
+                let (mut document, text) =
+                    panel.read_with(cx, |panel, cx| (panel.document().clone(), panel.text(cx)));
+                let (result, document, text) = cx
+                    .background_spawn(async move {
+                        let result = document.save(&text, if_changed);
+                        (result, document, text)
+                    })
+                    .await;
+                if result.is_ok() {
+                    panel.update(cx, |panel, cx| panel.mark_saved(document, text, cx));
+                }
+                result
+            };
+            match result {
+                Ok(()) => return true,
+                Err(DocumentError::ChangedOnDisk(path)) => {
+                    match Self::ask_conflict(&path, cx).await {
+                        Some(Conflict::Overwrite) => if_changed = IfChanged::Overwrite,
+                        Some(Conflict::Reload) => return Self::reload(panel, path, cx).await,
+                        None => return false,
+                    }
+                }
+                Err(error) => {
+                    cx.update(|window, cx| notify_error(error.to_string(), window, cx)).ok();
+                    return false;
+                }
+            }
+        }
+    }
+
+    async fn ask_conflict(path: &Path, cx: &mut AsyncWindowContext) -> Option<Conflict> {
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+        ask(
+            "O arquivo mudou no disco",
+            format!(
+                "Outro programa alterou {name} depois que você o abriu. Sobrescrever apaga a \
+                 alteração dele; recarregar descarta a sua."
+            ),
+            vec![
+                Choice::new("Cancelar", Tone::Neutral, None),
+                Choice::new("Recarregar", Tone::Neutral, Some(Conflict::Reload)),
+                Choice::new("Sobrescrever", Tone::Danger, Some(Conflict::Overwrite)),
+            ],
+            cx,
+        )
+        .await
+        .flatten()
+    }
+
+    async fn reload(
+        panel: &Entity<DocumentPanel>,
+        path: PathBuf,
+        cx: &mut AsyncWindowContext,
+    ) -> bool {
+        let opened = cx.background_spawn(async move { Document::open(&path) }).await;
+        cx.update(|window, cx| match opened {
+            Ok((document, text)) => {
+                panel.update(cx, |panel, cx| panel.replace(document, text, window, cx));
+                true
+            }
+            Err(error) => {
+                notify_error(error.to_string(), window, cx);
+                false
+            }
+        })
+        .unwrap_or(false)
+    }
+
+    fn save_all(
+        &mut self,
+        panels: Vec<Entity<DocumentPanel>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            for panel in panels {
+                Self::save_document(&this, &panel, cx).await;
+            }
+        })
+        .detach();
+    }
+
+    fn dirty(&self, cx: &App) -> Vec<Entity<DocumentPanel>> {
+        self.editor().map(|editor| editor.read(cx).dirty(cx)).unwrap_or_default()
+    }
+
+    /// Pergunta sobre as alterações não salvas. `true` se for seguro fechar tudo.
+    async fn confirm_unsaved(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) -> bool {
+        Self::wait_for_saves(this, cx).await;
+        match this.read_with(cx, |this, cx| this.dirty(cx)) {
+            Ok(dirty) => Self::confirm_discard(this, dirty, cx).await,
+            Err(_) => true,
+        }
+    }
+
+    /// Espera a gravação em andamento. Antes dela terminar, não dá para saber o que falta salvar.
+    async fn wait_for_saves(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) {
+        if let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) {
+            lock.lock().await;
+        }
+    }
+
+    async fn confirm_discard(
+        this: &WeakEntity<Self>,
+        dirty: Vec<Entity<DocumentPanel>>,
+        cx: &mut AsyncWindowContext,
+    ) -> bool {
+        let message = match &dirty[..] {
+            [] => return true,
+            [panel] => {
+                let name = panel.read_with(cx, |panel, _| panel.name());
+                format!("{name} tem alterações que ainda não foram salvas.")
+            }
+            many => format!("{} arquivos têm alterações que ainda não foram salvas.", many.len()),
+        };
+        let answer = ask(
+            "Salvar as alterações?",
+            message,
+            vec![
+                Choice::new("Cancelar", Tone::Neutral, None),
+                Choice::new("Não salvar", Tone::Danger, Some(Unsaved::Discard)),
+                Choice::new("Salvar", Tone::Primary, Some(Unsaved::Save)),
+            ],
+            cx,
+        );
+        match answer.await.flatten() {
+            None => false,
+            Some(Unsaved::Discard) => true,
+            Some(Unsaved::Save) => {
+                for panel in &dirty {
+                    if !Self::save_document(this, panel, cx).await {
+                        return false;
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    fn close_document(
+        &mut self,
+        panel: Entity<DocumentPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            Self::wait_for_saves(&this, cx).await;
+            let dirty = panel.read_with(cx, |panel, _| panel.is_dirty());
+            let dirty = if dirty { vec![panel.clone()] } else { Vec::new() };
+            if Self::confirm_discard(&this, dirty, cx).await {
+                this.update_in(cx, |this, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.remove_document(&panel, window, cx));
+                        if editor.read(cx).documents().next().is_none() {
+                            this.focus_handle.focus(window, cx);
+                        }
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn close_solution(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_none() || window.has_active_dialog(cx) {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            if Self::confirm_unsaved(&this, cx).await {
+                this.update_in(cx, |this, window, cx| {
+                    this.editor = None;
+                    this.refresh_recents(window, cx);
+                    this.show(Screen::Start, window, cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Decide se a janela pode fechar agora. Se houver o que salvar, pergunta e fecha depois.
+    fn allow_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let is_saving = self.save_lock.try_lock().is_none();
+        if !is_saving && self.dirty(cx).is_empty() {
+            return true;
+        }
+        if !window.has_active_dialog(cx) {
+            cx.spawn_in(window, async move |this, cx| {
+                if Self::confirm_unsaved(&this, cx).await {
+                    cx.update(|window, _| window.remove_window()).ok();
+                }
+            })
+            .detach();
+        }
+        false
+    }
+
+    fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.allow_close(window, cx) {
+            window.remove_window();
+        }
+    }
+
+    // Aparência
+
+    fn set_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.theme = choice;
+        theme::apply(choice, window, cx);
+        let (settings, file) = (self.settings.clone(), self.dirs.settings_file());
+        let saving = cx.background_spawn(async move { settings.save(&file) });
+        cx.spawn_in(window, async move |_, cx| {
+            if let Err(error) = saving.await {
+                let message = format!("Não foi possível guardar a preferência de tema: {error}");
+                cx.update(|window, cx| notify_error(message, window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let is_dark = cx.theme().is_dark();
+        let (icon, label, next) = match is_dark {
+            true => (AppIcon::Sun, "Mudar para o tema claro", ThemeChoice::Light),
+            false => (AppIcon::Moon, "Mudar para o tema escuro", ThemeChoice::Dark),
+        };
+        let solution = self
+            .editor()
+            .filter(|_| self.screen == Screen::Editor)
+            .map(|editor| SharedString::from(editor.read(cx).solution().name.clone()));
+        TitleBar::new()
+            .on_close_window(cx.listener(|this, _, window, cx| this.request_close(window, cx)))
+            .child(h_flex().gap_2().child(logo(18., cx)).child(self.menu_bar.clone()).when_some(
+                solution,
+                |bar, name| {
+                    bar.child(
+                        div()
+                            .flex_none()
+                            .max_w(px(280.))
+                            .truncate()
+                            .px_2()
+                            .rounded(cx.theme().radius)
+                            .bg(cx.theme().muted)
+                            .text_sm()
+                            .font_semibold()
+                            .child(name),
+                    )
+                },
+            ))
+            .child(
+                h_flex()
+                    .px_2()
+                    // Sem isto, o clique nos botões começa a arrastar a janela.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        Button::new("toggle-theme")
+                            .ghost()
+                            .small()
+                            .icon(Icon::new(icon))
+                            .tooltip(label)
+                            .accessibility_label(label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_theme(next, window, cx);
+                            })),
+                    ),
+            )
+    }
+
+    fn toggle_dock(&self, placement: DockPlacement, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.editor().cloned() {
+            editor.update(cx, |editor, cx| editor.toggle_dock(placement, window, cx));
+        }
+    }
+}
+
+fn notify_error(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    window.push_notification(Notification::error(message).autohide(false), cx);
+}
+
+impl Focusable for Workspace {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.screen {
+            Screen::Start => self.start.clone().into_any_element(),
+            Screen::NewProject => {
+                div().size_full().children(self.new_project().cloned()).into_any_element()
+            }
+            Screen::Editor => div().size_full().children(self.editor().cloned()).into_any_element(),
+        };
+        v_flex()
+            .id("workspace")
+            .key_context("Workspace")
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .text_size(px(13.))
+            .on_action(cx.listener(|this, _: &NewProject, window, cx| {
+                this.show_new_project(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenProject, window, cx| {
+                this.pick_and_open(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| {
+                this.pick_and_open(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_close(window, cx)))
+            .on_action(cx.listener(|this, _: &UseSystemTheme, window, cx| {
+                this.set_theme(ThemeChoice::System, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &UseLightTheme, window, cx| {
+                this.set_theme(ThemeChoice::Light, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &UseDarkTheme, window, cx| {
+                this.set_theme(ThemeChoice::Dark, window, cx);
+            }))
+            .when(self.screen == Screen::Editor, |root| {
+                root.on_action(cx.listener(|this, _: &Save, window, cx| {
+                    let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
+                    let dirty = active.filter(|active| active.read(cx).is_dirty());
+                    this.save_all(dirty.into_iter().collect(), window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SaveAll, window, cx| {
+                    this.save_all(this.dirty(cx), window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &CloseDocument, window, cx| {
+                    let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
+                    if let Some(active) = active {
+                        this.close_document(active, window, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &CloseSolution, window, cx| {
+                    this.close_solution(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ToggleExplorer, window, cx| {
+                    this.toggle_dock(DockPlacement::Right, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ToggleOutput, window, cx| {
+                    this.toggle_dock(DockPlacement::Bottom, window, cx);
+                }))
+            })
+            .child(self.render_title_bar(cx))
+            .child(div().flex_1().min_h_0().child(content))
+    }
+}
