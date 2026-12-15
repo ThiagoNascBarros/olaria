@@ -390,3 +390,16 @@ fn stopping_the_build_frees_the_interface() {
     ui.wait_until("a barra voltar ao normal", |ui| !ui.shows("Parar"));
     assert!(ui.build_process().is_none());
 }
+
+#[test]
+fn unsaved_text_of_a_deleted_file_is_kept_elsewhere() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    ui.type_at_start("// não salvo\n");
+    ui.wait_until("a sessão ser guardada", |ui| ui.saved_sessions().contains("não salvo"));
+    let (program, solution) = (ui.program(), ui.home.join("projetos/Loja/Loja.slnx"));
+    let mut ui = ui.crash_and_reopen();
+    fs::remove_file(program).unwrap();
+    ui.open_solution(solution);
+    assert_eq!(ui.recovered_texts(), [format!("// não salvo\n{HELLO}")]);
+}

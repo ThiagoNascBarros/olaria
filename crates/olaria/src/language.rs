@@ -147,6 +147,13 @@ impl CSharp {
         self.documents.values().flat_map(|document| &document.problems)
     }
 
+    /// Texto atual dos arquivos acompanhados, para conferir antes de aplicar uma resposta.
+    pub fn open_texts(&self, cx: &App) -> OpenTexts {
+        let panels =
+            self.documents.iter().filter_map(|(path, open)| Some((path, open.panel.upgrade()?)));
+        panels.map(|(path, panel)| (path.clone(), panel.read(cx).text(cx))).collect()
+    }
+
     /// Se os erros deste arquivo já vêm do servidor, ao vivo.
     pub fn covers(&self, path: &Path) -> bool {
         self.status == LanguageStatus::Ready && self.documents.contains_key(path)
@@ -437,6 +444,10 @@ impl CSharp {
 }
 
 pub type FileEdits = Vec<(PathBuf, Vec<PositionEdit>)>;
+
+/// Texto de cada arquivo aberto quando um pedido foi feito. As posições da resposta só valem
+/// para ele.
+pub type OpenTexts = HashMap<PathBuf, SharedString>;
 
 fn request(
     client: &LspClient,
@@ -742,6 +753,8 @@ impl CodeActionProvider for Provider {
         let Some(client) = self.client(&text, cx) else { return Task::ready(Ok(())) };
         let service = self.service.clone();
         let path = self.path.clone();
+        let before =
+            service.read_with(cx, |service, cx| service.open_texts(cx)).unwrap_or_default();
         cx.spawn(async move |cx| {
             let action = match action.edit {
                 Some(_) => action,
@@ -754,7 +767,7 @@ impl CodeActionProvider for Provider {
             service.update(cx, |service, cx| {
                 let panel = service.documents.get(&path).and_then(|open| open.panel.upgrade());
                 if let Some(panel) = panel {
-                    panel.update(cx, |_, cx| cx.emit(DocumentEvent::ApplyEdits(edits)));
+                    panel.update(cx, |_, cx| cx.emit(DocumentEvent::ApplyEdits(edits, before)));
                 }
             })?;
             Ok(())

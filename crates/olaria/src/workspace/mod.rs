@@ -55,14 +55,14 @@ use crate::{
         Build, Clean, CloseDocument, CloseSolution, Debug, EditCondition, FindInFiles,
         FindReferences, FormatDocument, GoToFile, ManagePackages, NewProject, NewTerminal,
         OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, Run, RunTests, Save, SaveAll,
-        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
-        ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
-        UseSystemTheme, set_menus,
+        SendRequest, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver,
+        Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
+        UseSystemTheme, Watch, set_menus,
     },
     assets::AppIcon,
     debugger::Debugger,
     dialogs::{Choice, Tone, ask, ask_text},
-    language::{CSharp, FileEdits, LanguageEvent, LanguageStatus},
+    language::{CSharp, FileEdits, LanguageEvent, LanguageStatus, OpenTexts},
     theme,
     views::{
         display_path,
@@ -370,7 +370,10 @@ impl Workspace {
             editor
         });
         let editor = editor.ok()?;
-        Self::restore_session(&this, &editor, cx).await;
+        if !Self::restore_session(&this, &editor, cx).await {
+            // Sem o observador, a sessão que não pôde ser lida também não é sobrescrita.
+            return Some(editor);
+        }
         this.update(cx, |this, cx| {
             // Só agora: antes disso, a sessão guardada seria trocada por uma vazia.
             let observer = cx.observe(&editor, |this, _, cx| this.schedule_session_save(cx));
@@ -553,10 +556,13 @@ impl Workspace {
                 self.open_file(editor, path.clone(), Some(*position), window, cx);
             }
             EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
+            EditorEvent::SendRequest(panel, line) => self.send_request(panel, *line, window, cx),
             EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
-            EditorEvent::ApplyEdits(edits) => self.apply_file_edits(edits.clone(), window, cx),
+            EditorEvent::ApplyEdits(edits, before) => {
+                self.apply_file_edits(edits.clone(), before, window, cx);
+            }
             EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
         }
@@ -742,11 +748,13 @@ impl Workspace {
             if name.is_empty() || name == current {
                 return;
             }
-            let request = language.read_with(cx, |language, cx| language.rename(&panel, name, cx));
+            let (request, before) = language.read_with(cx, |language, cx| {
+                (language.rename(&panel, name, cx), language.open_texts(cx))
+            });
             let Some(request) = request else { return };
             let result = request.await;
             this.update_in(cx, |this, window, cx| match result {
-                Ok(edits) => this.apply_file_edits(edits, window, cx),
+                Ok(edits) => this.apply_file_edits(edits, &before, window, cx),
                 Err(error) => notify_error(error.to_string(), window, cx),
             })
             .ok();
@@ -811,8 +819,23 @@ impl Workspace {
     }
 
     /// Aplica trocas em vários arquivos: nos abertos, pelo editor; nos outros, direto no disco.
-    fn apply_file_edits(&mut self, files: FileEdits, window: &mut Window, cx: &mut Context<Self>) {
+    /// Aplica trocas que valem para os textos em `before`. Se algum já é outro, não muda nada:
+    /// as posições cairiam no lugar errado.
+    fn apply_file_edits(
+        &mut self,
+        files: FileEdits,
+        before: &OpenTexts,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.editor().cloned() else { return };
+        let is_stale = files.iter().any(|(path, _)| {
+            let panel = editor.read(cx).find(path, cx);
+            panel.is_some_and(|panel| before.get(path) != Some(&panel.read(cx).text(cx)))
+        });
+        if is_stale {
+            return notify_error("O código mudou durante o pedido. Tente outra vez.", window, cx);
+        }
         let mut closed = Vec::new();
         for (path, edits) in files {
             match editor.read(cx).find(&path, cx) {
@@ -984,32 +1007,57 @@ impl Workspace {
         }
     }
 
-    /// Reabre as abas da última vez em que a solução foi usada.
+    /// Reabre as abas da última vez em que a solução foi usada. Devolve `false` se a sessão existe
+    /// mas não pôde ser lida.
     async fn restore_session(
         this: &WeakEntity<Self>,
         editor: &Entity<EditorView>,
         cx: &mut AsyncWindowContext,
-    ) {
+    ) -> bool {
         let solution = editor.read_with(cx, |editor, _| editor.solution().path.clone());
-        let Ok(sessions) = this.read_with(cx, |this, _| this.sessions.clone()) else { return };
+        let Ok(sessions) = this.read_with(cx, |this, _| this.sessions.clone()) else {
+            return false;
+        };
         let loading = cx.background_spawn(async move {
-            let session = sessions.load(&solution).unwrap_or_default();
+            let loaded = sessions.load(&solution);
+            let problem = loaded.as_ref().err().map(ToString::to_string);
+            let session = loaded.unwrap_or_default();
+            let mut recovered = Vec::new();
             let documents: Vec<_> = session
                 .documents
                 .into_iter()
                 .filter_map(|open| {
-                    // Um arquivo apagado ou que deixou de ser texto simplesmente não volta.
-                    let (document, text) = Document::open(&open.path).ok()?;
-                    Some((open, document, text))
+                    match Document::open(&open.path) {
+                        Ok((document, text)) => Some((open, document, text)),
+                        // Um arquivo apagado não volta, mas o texto não salvo não pode sumir.
+                        Err(_) => {
+                            recovered.extend(sessions.recover(&open));
+                            None
+                        }
+                    }
                 })
                 .map(|(open, document, text)| {
                     let style = EditorStyle::for_file(&open.path);
                     (open, document, text, style)
                 })
                 .collect();
-            (documents, session.active, session.run, session.breakpoints)
+            (documents, session.active, session.run, session.breakpoints, recovered, problem)
         });
-        let (documents, active, run, breakpoints) = loading.await;
+        let (documents, active, run, breakpoints, recovered, problem) = loading.await;
+        cx.update(|window, cx| {
+            for file in recovered {
+                let message = format!(
+                    "Um arquivo com alterações não salvas não existe mais. O texto está em {}",
+                    file.display()
+                );
+                notify_error(message, window, cx);
+            }
+            if let Some(problem) = &problem {
+                let message = format!("Não foi possível ler as abas da última vez: {problem}");
+                notify_error(message, window, cx);
+            }
+        })
+        .ok();
         let debugger = editor.read_with(cx, |editor, _| editor.debugger().clone());
         debugger.update(cx, |debugger, cx| debugger.set_breakpoints(breakpoints, cx));
         this.update(cx, |this, cx| this.load_run_options(editor, run, cx)).ok();
@@ -1040,6 +1088,7 @@ impl Workspace {
             }
         })
         .ok();
+        problem.is_none()
     }
 
     /// Grava o documento. Devolve `false` se ele continua com alterações pendentes.
@@ -1431,9 +1480,17 @@ impl Render for Workspace {
                 .on_action(cx.listener(|this, _: &Clean, window, cx| {
                     this.build_solution(BuildKind::Clean, window, cx);
                 }))
-                .on_action(cx.listener(|this, _: &Run, window, cx| this.start_program(window, cx)))
+                .on_action(
+                    cx.listener(|this, _: &Run, window, cx| this.start_program(false, window, cx)),
+                )
                 .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
                 .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
+                .on_action(cx.listener(|this, _: &Watch, window, cx| {
+                    this.start_program(true, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SendRequest, window, cx| {
+                    this.send_request_at_cursor(window, cx);
+                }))
                 .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
                 .on_action(cx.listener(|this, _: &RunTests, window, cx| {
                     this.run_all_tests(window, cx);

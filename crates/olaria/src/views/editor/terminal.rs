@@ -298,6 +298,17 @@ impl TerminalPanel {
     ) {
         self.focus_handle.focus(window, cx);
         let (point, side) = self.point_at(event.position);
+        if event.modifiers.control {
+            let text: String = {
+                let terminal = self.terminal.lock();
+                let row = &terminal.grid()[point.line];
+                (0..self.size.columns).map(|column| row[Column(column)].c).collect()
+            };
+            if let Some(url) = url_at(&text, point.column.0) {
+                cx.open_url(url);
+            }
+            return;
+        }
         let kind = match event.click_count {
             1 => SelectionType::Simple,
             2 => SelectionType::Semantic,
@@ -478,6 +489,16 @@ fn resolve(color: Color, cx: &App) -> Hsla {
         }
         Color::Named(_) => theme.foreground,
     }
+}
+
+/// Endereço web escrito na coluna, contada em letras.
+fn url_at(line: &str, column: usize) -> Option<&str> {
+    let (offset, _) = line.char_indices().nth(column)?;
+    let start = line[..offset].rfind(char::is_whitespace).map_or(0, |start| start + 1);
+    let end = line[offset..].find(char::is_whitespace).map_or(line.len(), |end| offset + end);
+    let word = line.get(start..end)?;
+    let url = &word[word.find("http://").or_else(|| word.find("https://"))?..];
+    Some(url.trim_end_matches(['.', ',', ';', ')', ']', '>', '"', '\'']))
 }
 
 /// Bytes que um terminal espera para uma tecla. `None` deixa a tecla para a janela.
@@ -674,6 +695,15 @@ mod tests {
         assert_eq!(bytes("backspace", None).as_deref(), Some("\x7f"));
         assert_eq!(bytes("ctrl-left", None).as_deref(), Some("\x1b[1;5D"));
         assert_eq!(bytes("shift-tab", None).as_deref(), Some("\x1b[Z"));
+    }
+
+    #[test]
+    fn finds_the_address_under_the_pointer() {
+        let line = "olá: ouvindo em (http://localhost:5210). Pronto";
+        assert_eq!(url_at(line, 25), Some("http://localhost:5210"));
+        assert_eq!(url_at(line, 2), None);
+        assert_eq!(url_at(line, 45), None);
+        assert_eq!(url_at("", 0), None);
     }
 
     #[test]

@@ -135,6 +135,12 @@ impl Ui {
         files.map(|file| fs::read_to_string(file.path()).unwrap_or_default()).collect()
     }
 
+    /// Textos não salvos de arquivos que sumiram.
+    pub fn recovered_texts(&self) -> Vec<String> {
+        let files = fs::read_dir(self._dir.path().join("state/recovered")).into_iter().flatten();
+        files.flatten().map(|file| fs::read_to_string(file.path()).unwrap()).collect()
+    }
+
     /// Simula uma queda: abandona a janela sem fechar nada e abre outra com os mesmos dados.
     pub fn crash_and_reopen(self) -> Self {
         let Self { cx, _dir, .. } = self;

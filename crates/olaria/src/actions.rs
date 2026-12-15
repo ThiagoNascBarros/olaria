@@ -27,6 +27,8 @@ actions!([
     Clean,
     Debug,
     Run,
+    Watch,
+    SendRequest,
     Stop,
     Pause,
     StepOver,
@@ -63,6 +65,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-b", Build, None),
         KeyBinding::new("f5", Debug, None),
         KeyBinding::new("ctrl-f5", Run, None),
+        KeyBinding::new("alt-f10", Watch, None),
+        KeyBinding::new("ctrl-alt-r", SendRequest, None),
         KeyBinding::new("shift-f5", Stop, None),
         KeyBinding::new("f9", ToggleBreakpoint, None),
         KeyBinding::new("shift-f9", EditCondition, None),
@@ -163,6 +167,7 @@ pub fn set_menus(has_editor: bool, cx: &mut App) {
             vec![
                 in_editor(MenuItem::action("Iniciar ou continuar", Debug)),
                 in_editor(MenuItem::action("Iniciar sem depurar", Run)),
+                in_editor(MenuItem::action("Iniciar com Hot Reload", Watch)),
                 in_editor(MenuItem::action("Pausar", Pause)),
                 in_editor(MenuItem::action("Parar", Stop)),
                 MenuItem::separator(),
@@ -186,6 +191,7 @@ pub fn set_menus(has_editor: bool, cx: &mut App) {
             vec![
                 in_editor(MenuItem::action("Pacotes NuGet", ManagePackages)),
                 in_editor(MenuItem::action("Novo terminal", NewTerminal)),
+                in_editor(MenuItem::action("Enviar requisição HTTP", SendRequest)),
             ],
         ),
     ];
