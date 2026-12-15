@@ -1,6 +1,6 @@
 //! Uma aba do editor.
 
-use std::ffi::OsStr;
+use std::{ffi::OsStr, ops::Range};
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -11,13 +11,14 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
-        input::{Editor, EditorState, InputEvent, TabSize},
+        input::{Editor, EditorState, InputEvent, RopeExt as _, TabSize},
     },
     div,
     prelude::FluentBuilder as _,
     px,
 };
-use olaria_core::document::Document;
+use lsp_types::{Position, Range as LspRange, TextEdit};
+use olaria_core::{document::Document, editorconfig::EditorStyle};
 
 use crate::assets::AppIcon;
 
@@ -44,6 +45,7 @@ impl DocumentPanel {
     pub fn new(
         document: Document,
         text: String,
+        style: EditorStyle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -53,7 +55,7 @@ impl DocumentPanel {
                 .language(language_of(&document))
                 .line_number(true)
                 .soft_wrap(false)
-                .tab_size(TabSize { tab_size: 4, hard_tabs: false })
+                .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
                 .default_value(saved.clone())
         });
         let subscriptions = [
@@ -87,6 +89,70 @@ impl DocumentPanel {
     pub fn name(&self) -> SharedString {
         let path = self.document.path();
         path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into()
+    }
+
+    /// Troca o texto sem marcar como salvo. Serve para devolver o que estava em edição.
+    pub fn restore_unsaved(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| editor.replace_all(text, window, cx));
+        self.update_dirty(cx);
+    }
+
+    /// Aplica trocas dadas em bytes do texto atual, mantendo o cursor no mesmo lugar do código.
+    pub fn apply_edits(
+        &mut self,
+        mut edits: Vec<(Range<usize>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if edits.is_empty() {
+            return;
+        }
+        // Do fim para o começo, para uma troca não deslocar as posições das seguintes.
+        edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        self.editor.update(cx, |editor, cx| {
+            let mut cursor = editor.cursor();
+            for (range, new_text) in edits {
+                if range.end <= cursor {
+                    cursor = cursor - range.len() + new_text.len();
+                } else if range.start < cursor {
+                    cursor = range.start;
+                }
+                let text = editor.text();
+                let range = LspRange::new(
+                    text.offset_to_position(range.start),
+                    text.offset_to_position(range.end),
+                );
+                editor.apply_lsp_edits(&vec![TextEdit { range, new_text }], window, cx);
+            }
+            editor.set_selected_range(cursor..cursor, cx);
+        });
+        self.update_dirty(cx);
+    }
+
+    /// Aplica as regras do `.editorconfig` que valem na hora de salvar.
+    pub fn apply_style(
+        &mut self,
+        style: &EditorStyle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(line_ending) = style.line_ending {
+            self.document.set_line_ending(line_ending);
+        }
+        let fixes = style.fixes(&self.text(cx));
+        let edits = fixes.into_iter().map(|(range, text)| (range, text.to_owned())).collect();
+        self.apply_edits(edits, window, cx);
+    }
+
+    /// Leva o cursor a uma linha e coluna, a partir de 0, e mostra o trecho.
+    pub fn go_to(
+        &mut self,
+        (line, column): (u32, u32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let position = Position::new(line, column);
+        self.editor.update(cx, |editor, cx| editor.set_cursor_position(position, window, cx));
     }
 
     /// Linha e coluna do cursor, a partir de 1.

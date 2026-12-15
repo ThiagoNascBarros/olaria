@@ -2,6 +2,7 @@
 
 mod document;
 mod explorer;
+mod find;
 mod output;
 
 use std::path::{Path, PathBuf};
@@ -23,11 +24,14 @@ use gpui_kit::{
 };
 use olaria_core::{
     document::Document,
+    editorconfig::EditorStyle,
+    search::SearchQuery,
     solution::{DirEntry, Solution},
 };
 
 pub use document::{DocumentEvent, DocumentPanel};
 pub use explorer::{ExplorerEvent, ExplorerPanel};
+pub use find::{FindEvent, FindPanel};
 pub use output::OutputPanel;
 
 use crate::{
@@ -40,6 +44,8 @@ use crate::{
 pub enum EditorEvent {
     LoadDir(PathBuf),
     OpenFile(PathBuf),
+    OpenAt(PathBuf, (u32, u32)),
+    Search(SearchQuery),
     CloseRequested(Entity<DocumentPanel>),
 }
 
@@ -48,9 +54,10 @@ pub struct EditorView {
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
     output: Entity<OutputPanel>,
+    find: Entity<FindPanel>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -59,12 +66,21 @@ impl EditorView {
     pub fn new(solution: Solution, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), cx));
         let output = cx.new(OutputPanel::new);
-        let subscription = cx.subscribe(&explorer, |_, _, event: &ExplorerEvent, cx| {
-            cx.emit(match event {
-                ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
-                ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
-            });
-        });
+        let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
+        let subscriptions = [
+            cx.subscribe(&explorer, |_, _, event: &ExplorerEvent, cx| {
+                cx.emit(match event {
+                    ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
+                    ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
+                });
+            }),
+            cx.subscribe(&find, |_, _, event: &FindEvent, cx| {
+                cx.emit(match event {
+                    FindEvent::Search(query) => EditorEvent::Search(query.clone()),
+                    FindEvent::Open(path, position) => EditorEvent::OpenAt(path.clone(), *position),
+                });
+            }),
+        ];
 
         let (dock, skin) = DockSkin::dock_area("editor", None, window, cx);
         skin.set_panel_style(PanelStyle::TabBar, cx);
@@ -72,9 +88,11 @@ impl EditorView {
             let explorer = DockLayout::tabs().panel_view(panel_handle(explorer.clone()), cx);
             dock.set_dock(DockPlacement::Right, explorer, window, cx);
             dock.set_dock_size(DockPlacement::Right, px(320.), window, cx);
-            let output = DockLayout::tabs().panel_view(panel_handle(output.clone()), cx);
+            let output = DockLayout::tabs()
+                .panel_view(panel_handle(output.clone()), cx)
+                .panel_view(panel_handle(find.clone()), cx);
             dock.set_dock(DockPlacement::Bottom, output, window, cx);
-            dock.set_dock_size(DockPlacement::Bottom, px(170.), window, cx);
+            dock.set_dock_size(DockPlacement::Bottom, px(200.), window, cx);
         });
 
         Self {
@@ -82,9 +100,10 @@ impl EditorView {
             dock,
             explorer,
             output,
+            find,
             documents: Vec::new(),
             active: None,
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -98,6 +117,34 @@ impl EditorView {
 
     pub fn output(&self) -> &Entity<OutputPanel> {
         &self.output
+    }
+
+    pub fn find_panel(&self) -> &Entity<FindPanel> {
+        &self.find
+    }
+
+    /// Mostra o painel de busca com o texto selecionado no editor, se houver.
+    pub fn show_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected =
+            self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find.update(cx, |find, cx| find.start(selected.unwrap_or_default(), window, cx));
+    }
+
+    fn show_panel<P: Render>(
+        &mut self,
+        panel: &Entity<P>,
+        placement: DockPlacement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = PanelId::from(panel.entity_id());
+        self.dock.update(cx, |dock, cx| {
+            if !dock.is_dock_open(placement) {
+                dock.toggle_dock(placement, window, cx);
+            }
+            dock.select_panel(id, window, cx);
+        });
     }
 
     pub fn active(&self) -> Option<&Entity<DocumentPanel>> {
@@ -131,10 +178,11 @@ impl EditorView {
         &mut self,
         document: Document,
         text: String,
+        style: EditorStyle,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let panel = cx.new(|cx| DocumentPanel::new(document, text, window, cx));
+    ) -> Entity<DocumentPanel> {
+        let panel = cx.new(|cx| DocumentPanel::new(document, text, style, window, cx));
         let subscriptions = [
             cx.subscribe(&panel, |this, panel, event: &DocumentEvent, cx| match event {
                 DocumentEvent::Activated => {
@@ -156,6 +204,7 @@ impl EditorView {
             );
         });
         self.activate(&panel, window, cx);
+        panel
     }
 
     pub fn activate(
