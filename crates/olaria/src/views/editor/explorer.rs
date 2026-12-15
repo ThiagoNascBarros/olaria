@@ -2,6 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsStr,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -275,7 +276,7 @@ fn icon_for(node: &Node, cx: &App) -> (AppIcon, Hsla) {
         NodeKind::Project => (AppIcon::Project, colors.teal),
         NodeKind::MissingProject => (AppIcon::Warning, colors.amber),
         NodeKind::Error => (AppIcon::Error, cx.theme().danger),
-        NodeKind::File => match node.path.extension().and_then(|extension| extension.to_str()) {
+        NodeKind::File => match node.path.extension().and_then(OsStr::to_str) {
             Some("cs") => (AppIcon::DocumentText, colors.teal),
             Some("csproj" | "props" | "targets") => (AppIcon::Project, colors.teal),
             Some("json") => (AppIcon::Braces, colors.olive),

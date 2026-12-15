@@ -36,10 +36,10 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// O `tempfile` cria com 0600; o umask do usuário reduz isto para o padrão dele.
+/// O `tempfile` cria com 0600; aqui fica o padrão comum, ainda sujeito ao umask do usuário.
 fn new_file_permissions() -> fs::Permissions {
     use std::os::unix::fs::PermissionsExt;
-    fs::Permissions::from_mode(0o666)
+    fs::Permissions::from_mode(0o644)
 }
 
 /// Grava um JSON do app, criando a pasta se preciso.

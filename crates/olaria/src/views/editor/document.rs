@@ -1,5 +1,7 @@
 //! Uma aba do editor.
 
+use std::ffi::OsStr;
+
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, SharedString,
@@ -125,7 +127,7 @@ impl DocumentPanel {
 }
 
 fn language_of(document: &Document) -> &'static str {
-    match document.path().extension().and_then(|extension| extension.to_str()) {
+    match document.path().extension().and_then(OsStr::to_str) {
         Some("cs" | "csx") => "csharp",
         Some("json") => "json",
         _ => "text",

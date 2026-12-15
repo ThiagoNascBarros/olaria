@@ -34,7 +34,10 @@ use olaria_core::{
 };
 
 use crate::{
-    actions::*,
+    actions::{
+        CloseDocument, CloseSolution, NewProject, OpenFolder, OpenProject, Quit, Save, SaveAll,
+        ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
+    },
     assets::AppIcon,
     dialogs::{Choice, Tone, ask},
     theme,

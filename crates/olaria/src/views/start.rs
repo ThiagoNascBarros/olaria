@@ -1,5 +1,6 @@
 //! Tela inicial: projetos recentes e formas de começar.
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use gpui_kit::{
@@ -227,7 +228,7 @@ fn emit(
 
 fn icon_for(entry: &RecentEntry, cx: &App) -> (AppIcon, Hsla) {
     let colors = accents(cx);
-    match entry.path.extension().and_then(|extension| extension.to_str()) {
+    match entry.path.extension().and_then(OsStr::to_str) {
         Some("sln" | "slnx") => (AppIcon::Branches, colors.clay),
         Some("csproj") => (AppIcon::Project, colors.teal),
         _ => (AppIcon::Folder, colors.amber),
