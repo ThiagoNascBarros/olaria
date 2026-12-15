@@ -28,11 +28,14 @@ impl Workspace {
             return debugger.update(cx, |debugger, cx| debugger.resume("continue", cx));
         }
         let Some((choice, project)) = self.startup_choice(window, cx) else { return };
+        if self.run.building.is_some() {
+            return;
+        }
         self.stop_program(cx);
         let Some(building) = self.build(BuildKind::Build, project.clone(), window, cx) else {
             return;
         };
-        cx.spawn_in(window, async move |this, cx| {
+        self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
             if !building.await {
                 return;
             }
@@ -68,8 +71,7 @@ impl Workspace {
                 Err(error) => notify_error(error.to_string(), window, cx),
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn launch(
@@ -82,7 +84,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // Outro programa pode ter sido iniciado enquanto este era preparado.
-        self.stop_program(cx);
+        self.stop_running(cx);
         let Some(editor) = self.editor().cloned() else { return };
         let folder = project.parent().unwrap_or(&project).to_path_buf();
         let name = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();

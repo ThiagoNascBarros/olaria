@@ -92,7 +92,7 @@ enum Conflict {
 struct Open<T> {
     view: Entity<T>,
     _subscription: Subscription,
-    _session: Option<Subscription>,
+    session_observer: Option<Subscription>,
 }
 
 pub struct Workspace {
@@ -340,8 +340,11 @@ impl Workspace {
             // A árvore pede as primeiras pastas ao ser criada, antes desta inscrição existir.
             let explorer = editor.read(cx).explorer().clone();
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
-            this.editor =
-                Some(Open { view: editor.clone(), _subscription: subscription, _session: None });
+            this.editor = Some(Open {
+                view: editor.clone(),
+                _subscription: subscription,
+                session_observer: None,
+            });
             this.run = RunState { _debugger: Some(debugging), ..RunState::default() };
             this.start_language(&editor, cx);
             this.show(Screen::Editor, window, cx);
@@ -352,8 +355,9 @@ impl Workspace {
         this.update(cx, |this, cx| {
             // Só agora: antes disso, a sessão guardada seria trocada por uma vazia.
             let observer = cx.observe(&editor, |this, _, cx| this.schedule_session_save(cx));
-            if let Some(open) = &mut this.editor {
-                open._session = Some(observer);
+            // Outra solução pode ter sido aberta enquanto esta era restaurada.
+            if let Some(open) = this.editor.as_mut().filter(|open| open.view == editor) {
+                open.session_observer = Some(observer);
             }
         })
         .ok()?;
@@ -385,7 +389,8 @@ impl Workspace {
             let home = self.dirs.home.clone();
             let view = cx.new(|cx| NewProjectView::new(home, window, cx));
             let subscription = cx.subscribe_in(&view, window, Self::on_new_project_event);
-            self.new_project = Some(Open { view, _subscription: subscription, _session: None });
+            self.new_project =
+                Some(Open { view, _subscription: subscription, session_observer: None });
         }
         self.show(Screen::NewProject, window, cx);
         let Some(view) = self.new_project().cloned() else { return };
@@ -823,7 +828,7 @@ impl Workspace {
         let view = cx.new(|cx| GoToFileView::new(window, cx));
         let subscription = cx.subscribe_in(&view, window, Self::on_go_to_file_event);
         self.go_to_file =
-            Some(Open { view: view.clone(), _subscription: subscription, _session: None });
+            Some(Open { view: view.clone(), _subscription: subscription, session_observer: None });
         cx.notify();
 
         let solution = editor.read(cx).solution();
@@ -941,6 +946,13 @@ impl Workspace {
     /// Grava na própria thread da interface: é pouco, e a janela pode estar prestes a fechar.
     fn finish_session(&mut self, cx: &mut Context<Self>) {
         self.session_task = None;
+        // Com a janela fechando, nada disto seria encerrado sozinho.
+        self.stop_program(cx);
+        self.run = RunState::default();
+        if self.editor.as_ref().is_none_or(|open| open.session_observer.is_none()) {
+            // As abas ainda estavam voltando: gravar agora apagaria as que faltam.
+            return;
+        }
         let Some((solution, mut session)) = self.session(cx) else { return };
         for document in &mut session.documents {
             document.unsaved = None;
@@ -1202,7 +1214,6 @@ impl Workspace {
                     this.finish_session(cx);
                     this.editor = None;
                     this.language = None;
-                    this.run = RunState::default();
                     this.refresh_recents(window, cx);
                     this.show(Screen::Start, window, cx);
                 })

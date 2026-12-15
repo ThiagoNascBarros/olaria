@@ -64,6 +64,8 @@ impl Netcoredbg {
         let mut curl = Command::new("curl");
         // `=https` impede que um redirecionamento leve a um endereço sem criptografia.
         curl.args(["--fail", "--silent", "--show-error", "--location", "--proto", "=https"]);
+        // Desiste de uma conexão parada, em vez de esperar para sempre.
+        curl.args(["--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30"]);
         run(curl.arg("--output").arg(&archive).arg(url))?;
 
         let mut check = Command::new("sha256sum")
@@ -78,7 +80,11 @@ impl Netcoredbg {
             return Err(io::Error::other("o arquivo baixado não é o esperado"));
         }
         run(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(temporary.path()))?;
-        std::fs::rename(temporary.path().join("netcoredbg"), &self.dir)
+        match std::fs::rename(temporary.path().join("netcoredbg"), &self.dir) {
+            // Outra instalação terminou antes.
+            Err(_) if self.is_installed() => Ok(()),
+            result => result,
+        }
     }
 
     /// Inicia o depurador. `on_event` roda na thread de leitura, então deve só repassar.

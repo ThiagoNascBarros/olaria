@@ -240,7 +240,13 @@ impl Debugger {
             point.line = line;
         }
         if moved {
-            self.breakpoints.dedup_by(|a, b| a.line == b.line && a.path == b.path);
+            self.breakpoints.dedup_by(|next, kept| {
+                let same = next.line == kept.line && next.path == kept.path;
+                if same && kept.condition.is_none() {
+                    kept.condition = next.condition.take();
+                }
+                same
+            });
             cx.notify();
         }
     }
@@ -538,7 +544,7 @@ impl Debugger {
         let evaluating: Vec<_> = self
             .watches
             .iter()
-            .filter_map(|watch| Some((watch.clone(), self.evaluate(watch)?)))
+            .filter_map(|watch| Some((watch.clone(), self.evaluate(watch, "watch")?)))
             .collect();
         cx.spawn(async move |this, cx| {
             let mut watches = Vec::new();
@@ -569,11 +575,12 @@ impl Debugger {
     fn evaluate(
         &self,
         expression: &str,
+        context: &str,
     ) -> Option<impl Future<Output = Result<Variable, RpcError>> + use<>> {
         let session = self.session.as_ref()?;
         let stopped = session.stopped.as_ref()?;
         let frame = stopped.frames.get(stopped.frame)?.id;
-        let arguments = json!({"expression": expression, "frameId": frame, "context": "watch"});
+        let arguments = json!({"expression": expression, "frameId": frame, "context": context});
         let name = expression.to_owned();
         let evaluating = request(&session.client, "evaluate", arguments);
         Some(async move {
@@ -801,8 +808,10 @@ impl HoverProvider for Values {
         let Some((range, expression)) = expression_at(line, offset - start) else {
             return fallback;
         };
-        let evaluating =
-            self.debugger.upgrade().and_then(|debugger| debugger.read(cx).evaluate(expression));
+        let evaluating = self
+            .debugger
+            .upgrade()
+            .and_then(|debugger| debugger.read(cx).evaluate(expression, "hover"));
         let Some(evaluating) = evaluating else { return fallback };
         let expression = expression.to_owned();
         let range = lsp_types::Range::new(

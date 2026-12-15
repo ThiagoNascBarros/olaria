@@ -265,6 +265,16 @@ impl TerminalPanel {
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(LINE_HEIGHT)).y / px(LINE_HEIGHT);
         let lines = if delta > 0. { delta.ceil() } else { delta.floor() } as i32;
+        let mode = *self.terminal.lock().mode();
+        if mode.contains(TermMode::ALT_SCREEN) {
+            // Programas de tela cheia, como o less, não usam o histórico: rolam com as setas.
+            let arrow = if lines > 0 { "up" } else { "down" };
+            let keystroke = Keystroke { key: arrow.into(), ..Keystroke::default() };
+            if let Some(bytes) = key_bytes(&keystroke, mode.contains(TermMode::APP_CURSOR)) {
+                self.write(bytes.repeat(lines.unsigned_abs() as usize));
+            }
+            return;
+        }
         self.terminal.lock().scroll_display(Scroll::Delta(lines));
         cx.notify();
     }

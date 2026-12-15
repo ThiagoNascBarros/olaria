@@ -305,6 +305,8 @@ impl Panel for PackagesPanel {
                     .xsmall()
                     .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
                     .accessibility_label("Fechar Pacotes NuGet")
+                    // Reabrir a aba permitiria uma segunda alteração no mesmo projeto.
+                    .disabled(self.changing.is_some())
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();
                         cx.emit(PackagesEvent::CloseRequested);
