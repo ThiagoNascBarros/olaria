@@ -1,15 +1,20 @@
 //! A janela da Olaria: liga os eventos das telas ao backend.
 
 use std::{
+    collections::HashMap,
     io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use gpui_kit::{
     App, AppContext as _, AsyncWindowContext, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, PathPromptOptions,
-    Render, SharedString, Styled as _, Subscription, WeakEntity, Window,
+    Render, SharedString, Styled as _, Subscription, Task, WeakEntity, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar, WindowExt as _,
         button::{Button, ButtonVariants as _},
@@ -27,16 +32,20 @@ use jiff::Timestamp;
 use olaria_core::{
     document::{Document, DocumentError, IfChanged},
     dotnet::Dotnet,
+    editorconfig::EditorStyle,
     project::{Layout, NewProject as ProjectRequest},
     recent::RecentStore,
+    search::{self, SearchQuery},
+    session::{OpenDocument, Session, SessionStore, Unsaved as UnsavedText},
     settings::{AppDirs, Settings, ThemeChoice},
     solution::{Solution, SolutionError, list_dir},
 };
 
 use crate::{
     actions::{
-        CloseDocument, CloseSolution, NewProject, OpenFolder, OpenProject, Quit, Save, SaveAll,
-        ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
+        CloseDocument, CloseSolution, FindInFiles, GoToFile, NewProject, OpenFolder, OpenProject,
+        Quit, Save, SaveAll, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
+        UseSystemTheme, set_menus,
     },
     assets::AppIcon,
     dialogs::{Choice, Tone, ask},
@@ -44,6 +53,7 @@ use crate::{
     views::{
         display_path,
         editor::{DocumentPanel, EditorEvent, EditorView},
+        go_to_file::{FileEntry, GoToFile as GoToFileView, GoToFileEvent},
         logo,
         new_project::{CreateStatus, NewProjectEvent, NewProjectView},
         start::{StartEvent, StartView},
@@ -72,6 +82,7 @@ enum Conflict {
 struct Open<T> {
     view: Entity<T>,
     _subscription: Subscription,
+    _session: Option<Subscription>,
 }
 
 pub struct Workspace {
@@ -86,6 +97,13 @@ pub struct Workspace {
     start: Entity<StartView>,
     new_project: Option<Open<NewProjectView>>,
     editor: Option<Open<EditorView>>,
+    go_to_file: Option<Open<GoToFileView>>,
+    /// Interrompe a busca anterior quando outra começa.
+    search_cancel: Arc<AtomicBool>,
+    sessions: SessionStore,
+    last_session: Session,
+    /// Gravação de sessão agendada.
+    session_task: Option<Task<()>>,
     /// Uma gravação por vez: duas do mesmo arquivo veriam uma à outra como mudança externa.
     save_lock: Arc<async_lock::Mutex<()>>,
     focus_handle: FocusHandle,
@@ -125,6 +143,7 @@ impl Workspace {
         }
 
         let mut this = Self {
+            sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
             recents_revision: 0,
             dirs,
@@ -135,6 +154,10 @@ impl Workspace {
             start,
             new_project: None,
             editor: None,
+            go_to_file: None,
+            search_cancel: Arc::default(),
+            last_session: Session::default(),
+            session_task: None,
             save_lock: Arc::default(),
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -277,7 +300,9 @@ impl Workspace {
         if !Self::confirm_unsaved(&this, cx).await {
             return None;
         }
-        this.update_in(cx, |this, window, cx| {
+        let editor = this.update_in(cx, |this, window, cx| {
+            this.finish_session(cx);
+            this.last_session = Session::default();
             let opened = solution.path.clone();
             this.update_recents(
                 move |recents| recents.touch(&opened, Timestamp::now()),
@@ -289,11 +314,22 @@ impl Workspace {
             // A árvore pede as primeiras pastas ao ser criada, antes desta inscrição existir.
             let explorer = editor.read(cx).explorer().clone();
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
-            this.editor = Some(Open { view: editor.clone(), _subscription: subscription });
+            this.editor =
+                Some(Open { view: editor.clone(), _subscription: subscription, _session: None });
             this.show(Screen::Editor, window, cx);
             editor
+        });
+        let editor = editor.ok()?;
+        Self::restore_session(&this, &editor, cx).await;
+        this.update(cx, |this, cx| {
+            // Só agora: antes disso, a sessão guardada seria trocada por uma vazia.
+            let observer = cx.observe(&editor, |this, _, cx| this.schedule_session_save(cx));
+            if let Some(open) = &mut this.editor {
+                open._session = Some(observer);
+            }
         })
-        .ok()
+        .ok()?;
+        Some(editor)
     }
 
     async fn offer_to_forget(this: WeakEntity<Self>, path: PathBuf, cx: &mut AsyncWindowContext) {
@@ -321,7 +357,7 @@ impl Workspace {
             let home = self.dirs.home.clone();
             let view = cx.new(|cx| NewProjectView::new(home, window, cx));
             let subscription = cx.subscribe_in(&view, window, Self::on_new_project_event);
-            self.new_project = Some(Open { view, _subscription: subscription });
+            self.new_project = Some(Open { view, _subscription: subscription, _session: None });
         }
         self.show(Screen::NewProject, window, cx);
         let Some(view) = self.new_project().cloned() else { return };
@@ -444,7 +480,7 @@ impl Workspace {
                 }
                 output.push(message, cx);
             });
-            this.open_file(&editor, layout.project_dir.join("Program.cs"), window, cx);
+            this.open_file(&editor, layout.project_dir.join("Program.cs"), None, window, cx);
         })
         .ok();
     }
@@ -460,7 +496,11 @@ impl Workspace {
     ) {
         match event {
             EditorEvent::LoadDir(path) => self.load_dir(editor, path.clone(), cx),
-            EditorEvent::OpenFile(path) => self.open_file(editor, path.clone(), window, cx),
+            EditorEvent::OpenFile(path) => self.open_file(editor, path.clone(), None, window, cx),
+            EditorEvent::OpenAt(path, position) => {
+                self.open_file(editor, path.clone(), Some(*position), window, cx);
+            }
+            EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
         }
     }
@@ -482,34 +522,250 @@ impl Workspace {
         &mut self,
         editor: &Entity<EditorView>,
         path: PathBuf,
+        position: Option<(u32, u32)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let editor = editor.downgrade();
         let opening = cx.background_spawn({
             let path = path.clone();
-            async move { Document::open(&path) }
+            async move { (Document::open(&path), EditorStyle::for_file(&path)) }
         });
         cx.spawn_in(window, async move |_, cx| {
             // Um arquivo já aberto só é trazido para a frente, com o texto que está em edição.
             let activate = |editor: &mut EditorView, window: &mut Window, cx: &mut Context<_>| {
-                let panel = editor.find(&path, cx);
-                panel.map(|panel| editor.activate(&panel, window, cx)).is_some()
+                let Some(panel) = editor.find(&path, cx) else { return false };
+                editor.activate(&panel, window, cx);
+                if let Some(position) = position {
+                    panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
+                }
+                true
             };
             if editor.update_in(cx, activate).unwrap_or(true) {
                 return;
             }
-            let opened = opening.await;
+            let (opened, style) = opening.await;
             editor
                 .update_in(cx, |editor, window, cx| match opened {
                     // Outro duplo clique pode ter aberto o mesmo arquivo durante a leitura.
                     Ok(_) if activate(editor, window, cx) => {}
-                    Ok((document, text)) => editor.add_document(document, text, window, cx),
+                    Ok((document, text)) => {
+                        let panel = editor.add_document(document, text, style, window, cx);
+                        if let Some(position) = position {
+                            panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
+                        }
+                    }
                     Err(error) => notify_error(error.to_string(), window, cx),
                 })
                 .ok();
         })
         .detach();
+    }
+
+    fn search(&mut self, editor: &Entity<EditorView>, query: SearchQuery, cx: &mut Context<Self>) {
+        self.search_cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.search_cancel = cancel.clone();
+
+        let (roots, unsaved) = editor.read_with(cx, |editor, cx| {
+            let unsaved: HashMap<PathBuf, String> = editor
+                .dirty(cx)
+                .into_iter()
+                .map(|panel| {
+                    let panel = panel.read(cx);
+                    (panel.document().path().to_path_buf(), panel.text(cx).into())
+                })
+                .collect();
+            (search::roots(editor.solution()), unsaved)
+        });
+        let find = editor.read(cx).find_panel().downgrade();
+        let is_cancelled = cancel.clone();
+        let timer = cx.background_executor().timer(Duration::from_millis(150));
+        cx.spawn(async move |_, cx| {
+            // Espera a digitação assentar antes de varrer o disco.
+            timer.await;
+            if is_cancelled.load(Ordering::Relaxed) {
+                return;
+            }
+            let searching = cx
+                .background_spawn(async move { search::search(&roots, &query, &unsaved, &cancel) });
+            let results = searching.await.map_err(|error| SharedString::from(error.to_string()));
+            if !is_cancelled.load(Ordering::Relaxed) {
+                find.update(cx, |find, cx| find.set_results(results, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    fn show_go_to_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor().cloned() else { return };
+        let view = cx.new(|cx| GoToFileView::new(window, cx));
+        let subscription = cx.subscribe_in(&view, window, Self::on_go_to_file_event);
+        self.go_to_file =
+            Some(Open { view: view.clone(), _subscription: subscription, _session: None });
+        cx.notify();
+
+        let solution = editor.read(cx).solution();
+        let (roots, root) = (search::roots(solution), solution.root.clone());
+        let listing = cx.background_spawn(async move {
+            let entry = |path: PathBuf| FileEntry {
+                label: path.strip_prefix(&root).unwrap_or(&path).display().to_string().into(),
+                path,
+            };
+            let mut files: Vec<_> = search::list_files(&roots).into_iter().map(entry).collect();
+            files.sort_by(|a, b| a.label.cmp(&b.label));
+            files
+        });
+        cx.spawn(async move |_, cx| {
+            let files = listing.await;
+            view.update(cx, |view, cx| view.set_files(files, cx));
+        })
+        .detach();
+    }
+
+    fn on_go_to_file_event(
+        &mut self,
+        _: &Entity<GoToFileView>,
+        event: &GoToFileEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.go_to_file = None;
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+        let Some(editor) = self.editor().cloned() else { return };
+        let active = editor.read(cx).active().cloned();
+        if let Some(active) = &active {
+            active.update(cx, |active, cx| active.focus(window, cx));
+        }
+        match event {
+            GoToFileEvent::Go(Some(path), line) => {
+                let position = line.map(|line| (line - 1, 0));
+                self.open_file(&editor, path.clone(), position, window, cx);
+            }
+            GoToFileEvent::Go(None, Some(line)) => {
+                if let Some(active) = active {
+                    active.update(cx, |active, cx| active.go_to((line - 1, 0), window, cx));
+                }
+            }
+            GoToFileEvent::Go(None, None) | GoToFileEvent::Dismiss => {}
+        }
+    }
+
+    fn session(&self, cx: &App) -> Option<(PathBuf, Session)> {
+        let editor = self.editor()?.read(cx);
+        let documents = editor
+            .documents()
+            .map(|panel| {
+                let panel = panel.read(cx);
+                let document = panel.document();
+                let (line, column) = panel.cursor(cx);
+                OpenDocument {
+                    path: document.path().to_path_buf(),
+                    cursor: (line - 1, column - 1),
+                    unsaved: panel.is_dirty().then(|| UnsavedText {
+                        text: panel.text(cx).into(),
+                        disk_hash: document.disk_hash(),
+                    }),
+                }
+            })
+            .collect();
+        let active = editor.active().map(|active| active.read(cx).document().path().to_path_buf());
+        Some((editor.solution().path.clone(), Session { documents, active }))
+    }
+
+    /// Guarda as abas e o texto não salvo pouco depois de cada mudança, para sobreviver a uma
+    /// queda do aplicativo ou da máquina.
+    fn schedule_session_save(&mut self, cx: &mut Context<Self>) {
+        // Não reinicia a espera: o cursor piscando também notifica, e ela nunca terminaria.
+        if self.session_task.is_some() {
+            return;
+        }
+        let timer = cx.background_executor().timer(Duration::from_secs(1));
+        self.session_task = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            if let Ok(saving) = this.update(cx, Self::save_session) {
+                saving.await;
+            }
+            this.update(cx, |this, _| this.session_task = None).ok();
+        }));
+    }
+
+    fn save_session(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let Some((solution, session)) = self.session(cx) else { return Task::ready(()) };
+        if session == self.last_session {
+            return Task::ready(());
+        }
+        self.last_session = session.clone();
+        let sessions = self.sessions.clone();
+        cx.background_spawn(async move {
+            // Falhar aqui não atrapalha o trabalho: só a restauração deixa de acontecer.
+            if let Err(error) = sessions.save(&solution, &session) {
+                eprintln!("Não foi possível guardar a sessão: {error}");
+            }
+        })
+    }
+
+    /// Encerra a sessão da solução aberta. O que o usuário não salvou aqui foi descartado por ele,
+    /// então não pode voltar depois.
+    ///
+    /// Grava na própria thread da interface: é pouco, e a janela pode estar prestes a fechar.
+    fn finish_session(&mut self, cx: &mut Context<Self>) {
+        self.session_task = None;
+        let Some((solution, mut session)) = self.session(cx) else { return };
+        for document in &mut session.documents {
+            document.unsaved = None;
+        }
+        if let Err(error) = self.sessions.save(&solution, &session) {
+            eprintln!("Não foi possível guardar a sessão: {error}");
+        }
+    }
+
+    /// Reabre as abas da última vez em que a solução foi usada.
+    async fn restore_session(
+        this: &WeakEntity<Self>,
+        editor: &Entity<EditorView>,
+        cx: &mut AsyncWindowContext,
+    ) {
+        let solution = editor.read_with(cx, |editor, _| editor.solution().path.clone());
+        let Ok(sessions) = this.read_with(cx, |this, _| this.sessions.clone()) else { return };
+        let loading = cx.background_spawn(async move {
+            let session = sessions.load(&solution).unwrap_or_default();
+            let documents: Vec<_> = session
+                .documents
+                .into_iter()
+                .filter_map(|open| {
+                    // Um arquivo apagado ou que deixou de ser texto simplesmente não volta.
+                    let (document, text) = Document::open(&open.path).ok()?;
+                    Some((open, document, text))
+                })
+                .map(|(open, document, text)| {
+                    let style = EditorStyle::for_file(&open.path);
+                    (open, document, text, style)
+                })
+                .collect();
+            (documents, session.active)
+        });
+        let (documents, active) = loading.await;
+        editor
+            .update_in(cx, |editor, window, cx| {
+                for (open, mut document, text, style) in documents {
+                    if let Some(unsaved) = &open.unsaved {
+                        document.set_disk_hash(unsaved.disk_hash);
+                    }
+                    let panel = editor.add_document(document, text, style, window, cx);
+                    panel.update(cx, |panel, cx| {
+                        if let Some(unsaved) = open.unsaved {
+                            panel.restore_unsaved(unsaved.text, window, cx);
+                        }
+                        panel.go_to(open.cursor, window, cx);
+                    });
+                }
+                if let Some(panel) = active.and_then(|path| editor.find(&path, cx)) {
+                    editor.activate(&panel, window, cx);
+                }
+            })
+            .ok();
     }
 
     /// Grava o documento. Devolve `false` se ele continua com alterações pendentes.
@@ -523,6 +779,12 @@ impl Workspace {
         loop {
             let result = {
                 let _guard = lock.lock().await;
+                let path = panel.read_with(cx, |panel, _| panel.document().path().to_path_buf());
+                let style = cx.background_spawn(async move { EditorStyle::for_file(&path) }).await;
+                cx.update(|window, cx| {
+                    panel.update(cx, |panel, cx| panel.apply_style(&style, window, cx));
+                })
+                .ok();
                 let (mut document, text) =
                     panel.read_with(cx, |panel, cx| (panel.document().clone(), panel.text(cx)));
                 let (result, document, text) = cx
@@ -697,6 +959,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             if Self::confirm_unsaved(&this, cx).await {
                 this.update_in(cx, |this, window, cx| {
+                    this.finish_session(cx);
                     this.editor = None;
                     this.refresh_recents(window, cx);
                     this.show(Screen::Start, window, cx);
@@ -711,11 +974,13 @@ impl Workspace {
     fn allow_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let is_saving = self.save_lock.try_lock().is_none();
         if !is_saving && self.dirty(cx).is_empty() {
+            self.finish_session(cx);
             return true;
         }
         if !window.has_active_dialog(cx) {
             cx.spawn_in(window, async move |this, cx| {
                 if Self::confirm_unsaved(&this, cx).await {
+                    this.update(cx, |this, cx| this.finish_session(cx)).ok();
                     cx.update(|window, _| window.remove_window()).ok();
                 }
             })
@@ -865,6 +1130,14 @@ impl Render for Workspace {
                 .on_action(cx.listener(|this, _: &CloseSolution, window, cx| {
                     this.close_solution(window, cx);
                 }))
+                .on_action(cx.listener(|this, _: &FindInFiles, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_find(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
+                    this.show_go_to_file(window, cx);
+                }))
                 .on_action(cx.listener(|this, _: &ToggleExplorer, window, cx| {
                     this.toggle_dock(DockPlacement::Right, window, cx);
                 }))
@@ -874,5 +1147,6 @@ impl Render for Workspace {
             })
             .child(self.render_title_bar(cx))
             .child(div().flex_1().min_h_0().child(content))
+            .children(self.go_to_file.as_ref().map(|open| open.view.clone()))
     }
 }

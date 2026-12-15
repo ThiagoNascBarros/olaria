@@ -16,6 +16,8 @@ actions!([
     Quit,
     ToggleExplorer,
     ToggleOutput,
+    FindInFiles,
+    GoToFile,
     UseSystemTheme,
     UseLightTheme,
     UseDarkTheme,
@@ -32,6 +34,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-q", Quit, None),
         KeyBinding::new("ctrl-alt-l", ToggleExplorer, None),
         KeyBinding::new("ctrl-alt-o", ToggleOutput, None),
+        KeyBinding::new("ctrl-shift-f", FindInFiles, None),
+        KeyBinding::new("ctrl-p", GoToFile, None),
+        KeyBinding::new("ctrl-t", GoToFile, None),
     ]);
 }
 
@@ -72,6 +77,8 @@ pub fn set_menus(has_editor: bool, cx: &mut App) {
                 MenuItem::action("Selecionar tudo", input::SelectAll),
                 MenuItem::separator(),
                 MenuItem::action("Localizar", input::Search),
+                in_editor(MenuItem::action("Localizar em arquivos", FindInFiles)),
+                in_editor(MenuItem::action("Ir para arquivo...", GoToFile)),
             ],
         ),
         menu(

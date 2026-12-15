@@ -10,18 +10,17 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 <!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-### 🟩🟧⬜⬜⬜ ┃ ⬜⬜⬜⬜
+### 🟩🟩🟧⬜⬜ ┃ ⬜⬜⬜⬜
 
-**1 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+**2 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
 
-**Etapa atual: 1. Editor e solução.** Já dá para criar um projeto de console, abrir soluções, editar e salvar.
-Faltam a busca em arquivos, o EditorConfig e a restauração da sessão.
+**Etapa atual: 2. Inteligência C#.** A próxima entrega traz sugestões, navegação e erros ao vivo no código C#.
 
 | Etapa | Entrega | Situação |
 |---|---|---|
 | 0. Fundação | Janela, painéis encaixáveis, temas claro e escuro | 🟩 Concluída |
-| **1. Editor e solução** | Criar projeto de console, abrir `.sln`/`.slnx`, editar, salvar e buscar em arquivos | 🟧 Em andamento |
-| 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar | ⬜ Pendente |
+| 1. Editor e solução | Criar projeto de console, abrir `.sln`/`.slnx`, editar, salvar e buscar em arquivos | 🟩 Concluída |
+| **2. Inteligência C#** | Completar, navegar, diagnosticar e refatorar | 🟧 Em andamento |
 | 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução | ⬜ Pendente |
 | 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | ⬜ Pendente |
 | 5. Testes | Explorador de testes, cobertura | ⬜ Pendente |

@@ -68,15 +68,26 @@ impl Ui {
 
     pub fn with_dotnet(dotnet: impl FnOnce(&Path) -> Dotnet) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("home")).unwrap();
+        let dotnet = dotnet(dir.path());
+        Self::open(dir, dotnet)
+    }
+
+    /// Simula uma queda: abandona a janela sem fechar nada e abre outra com os mesmos dados.
+    pub fn crash_and_reopen(self) -> Self {
+        let Self { cx, _dir, .. } = self;
+        drop(cx);
+        let dotnet = Dotnet::new(_dir.path().join("dotnet-falso"));
+        Self::open(_dir, dotnet)
+    }
+
+    fn open(dir: tempfile::TempDir, dotnet: Dotnet) -> Self {
         let home = dir.path().join("home");
-        fs::create_dir(&home).unwrap();
         let dirs = AppDirs {
             config: dir.path().join("config"),
             state: dir.path().join("state"),
             home: home.clone(),
         };
-        let dotnet = dotnet(dir.path());
-
         let shots = std::env::var_os("OLARIA_SHOTS").map(PathBuf::from);
         let draws = shots.is_some();
         let mut cx = HeadlessAppContext::with_platform(

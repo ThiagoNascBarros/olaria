@@ -40,6 +40,14 @@ impl Ui {
         })
     }
 
+    fn cursor(&mut self) -> (u32, u32) {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().read(cx);
+            editor.active().unwrap().read(cx).cursor(cx)
+        })
+    }
+
     fn open_tabs(&mut self) -> usize {
         let workspace = self.workspace.clone();
         self.with(|_, cx| match workspace.read(cx).editor() {
@@ -265,4 +273,93 @@ fn closing_during_a_save_never_loses_the_last_edit() {
         assert_eq!(disk, format!("\u{feff}{HELLO}"), "passo {steps}");
         ui.double_click("Program.cs");
     }
+}
+
+#[test]
+fn finds_text_in_files_and_jumps_to_the_line() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    let other = ui.project().join("Pedido.cs");
+    fs::write(&other, "class Pedido\n{\n    decimal Desconto;\n}\n").unwrap();
+    ui.type_at_start("// desconto novo\n");
+
+    ui.press("ctrl-shift-f");
+    ui.with(|window, cx| window.input("desconto", cx));
+    ui.settle();
+    ui.shot("11-localizar");
+    assert!(ui.shows("Linha 1: // desconto novo"), "o texto ainda não salvo também é buscado");
+
+    ui.click("Linha 3: decimal Desconto;");
+    assert!(ui.active_text().starts_with("class Pedido"));
+    assert_eq!(ui.cursor(), (3, 13));
+}
+
+#[test]
+fn go_to_file_opens_by_approximate_name_and_line() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    fs::write(ui.project().join("PedidoService.cs"), "a\nb\nc\n").unwrap();
+
+    ui.press("ctrl-p");
+    ui.with(|window, cx| window.input("ps:2", cx));
+    ui.settle();
+    ui.shot("12-ir-para");
+    ui.press("enter");
+    assert_eq!(ui.active_text(), "a\nb\nc\n");
+    assert_eq!(ui.cursor(), (2, 1));
+
+    ui.press("ctrl-p");
+    ui.press("down");
+    ui.press("escape");
+    ui.with(|window, cx| window.input("x", cx));
+    ui.settle();
+    assert!(ui.active_text().contains('x'), "o foco volta para o editor");
+}
+
+#[test]
+fn unsaved_text_survives_a_crash() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    ui.double_click("Loja.Cli.csproj");
+    ui.double_click("Program.cs");
+    ui.type_at_start("// não salvo\n");
+    for _ in 0..8 {
+        ui.settle();
+    }
+
+    let mut ui = ui.crash_and_reopen();
+    ui.click("Abrir Loja.slnx em ~/projetos/Loja");
+    assert_eq!(ui.open_tabs(), 2);
+    assert_eq!(ui.active_text(), format!("// não salvo\n{HELLO}"));
+    assert_eq!(ui.cursor(), (2, 1));
+    assert!(ui.shows("Fechar Program.cs, com alterações não salvas"));
+    assert_eq!(fs::read_to_string(ui.program()).unwrap(), format!("\u{feff}{HELLO}"));
+}
+
+#[test]
+fn discarded_text_does_not_come_back() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    ui.type_at_start("// descartado\n");
+    for _ in 0..8 {
+        ui.settle();
+    }
+    ui.with(|window, cx| window.dispatch_action(Box::new(olaria::actions::CloseSolution), cx));
+    ui.settle();
+    ui.click("Não salvar");
+    ui.click("Abrir Loja.slnx em ~/projetos/Loja");
+    assert_eq!(ui.active_text(), HELLO);
+}
+
+#[test]
+fn editorconfig_rules_apply_on_save_and_keep_the_cursor() {
+    let mut ui = Ui::new();
+    ui.create_project();
+    let rules = "root = true\n[*.cs]\ntrim_trailing_whitespace = true\nend_of_line = crlf\n";
+    fs::write(ui.home.join("projetos/Loja/.editorconfig"), rules).unwrap();
+    ui.type_at_start("a;   \nb;");
+    ui.press("ctrl-s");
+    assert_eq!(ui.active_text(), format!("a;\nb;{HELLO}"));
+    assert_eq!(ui.cursor(), (2, 3));
+    assert!(fs::read_to_string(ui.program()).unwrap().contains("a;\r\nb;"));
 }

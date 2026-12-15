@@ -1,0 +1,86 @@
+//! O que estava aberto em cada solução, inclusive o texto que ainda não tinha sido salvo.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::fsutil::{read_json, write_json};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    pub documents: Vec<OpenDocument>,
+    pub active: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenDocument {
+    pub path: PathBuf,
+    /// Linha e coluna do cursor, a partir de 0.
+    pub cursor: (u32, u32),
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<Unsaved>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unsaved {
+    pub text: String,
+    /// Versão do arquivo sobre a qual a edição foi feita. Veja `Document::disk_hash`.
+    pub disk_hash: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SessionStore {
+    dir: PathBuf,
+}
+
+impl SessionStore {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    fn file(&self, solution: &Path) -> PathBuf {
+        // O caminho com as barras trocadas: legível e sem colisão, já que `%` também é trocado.
+        let name = solution.to_string_lossy().replace('%', "%25").replace('/', "%2F");
+        // Nomes de arquivo têm limite de 255 bytes; o fim é a parte que distingue projetos.
+        let start = name.ceil_char_boundary(name.len().saturating_sub(200));
+        self.dir.join(format!("{}.json", &name[start..]))
+    }
+
+    pub fn load(&self, solution: &Path) -> io::Result<Session> {
+        read_json(&self.file(solution))
+    }
+
+    pub fn save(&self, solution: &Path, session: &Session) -> io::Result<()> {
+        write_json(&self.file(solution), session)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_solution_has_its_own_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(dir.path().join("sessoes"));
+        let session = Session {
+            documents: vec![OpenDocument {
+                path: "/a/Program.cs".into(),
+                cursor: (3, 7),
+                unsaved: Some(Unsaved { text: "olá\n".into(), disk_hash: u64::MAX }),
+            }],
+            active: Some("/a/Program.cs".into()),
+        };
+        store.save(Path::new("/a/Loja.slnx"), &session).unwrap();
+
+        assert_eq!(store.load(Path::new("/a/Loja.slnx")).unwrap(), session);
+        assert_eq!(store.load(Path::new("/a%2FLoja.slnx")).unwrap(), Session::default());
+        let deep = PathBuf::from(format!("/{}/É.slnx", "á".repeat(500)));
+        store.save(&deep, &session).unwrap();
+        assert_eq!(store.load(&deep).unwrap(), session);
+    }
+}
