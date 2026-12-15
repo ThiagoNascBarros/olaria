@@ -1,5 +1,15 @@
 # Novidades
 
+## 0.1.1
+
+### Correção
+
+- Com o terminal em uso, trocar de aba no painel de baixo fazia os atalhos e os botões da barra, inclusive o Parar, deixarem de responder até um clique em outro lugar
+
+### Para instalar
+
+Baixe o `.deb` abaixo e instale com `sudo apt install ./olaria_0.1.1_amd64.deb`. Precisa de Wayland com Vulkan, em Ubuntu 24.04, Debian 13 ou mais novos, e do .NET SDK 10. O que a Olaria faz está nas notas da [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0).
+
 ## 0.1.0
 
 Primeira versão da Olaria, uma IDE para C# e .NET no Linux.
