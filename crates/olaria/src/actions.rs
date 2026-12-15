@@ -1,9 +1,7 @@
-//! Ações, atalhos e o menu do aplicativo.
+//! Ações e atalhos do aplicativo.
 
-use gpui_kit::{
-    App, KeyBinding, Menu, MenuItem, NoAction, SharedString, actions,
-    component::{GlobalState, input},
-};
+use gpui_kit::{Action, App, KeyBinding, NoAction, actions, component::input};
+use olaria_core::settings::AutoSave;
 
 actions!([
     NewProject,
@@ -45,7 +43,31 @@ actions!([
     UseSystemTheme,
     UseLightTheme,
     UseDarkTheme,
+    IncreaseScale,
+    DecreaseScale,
+    ResetScale,
+    ZoomEditorIn,
+    ZoomEditorOut,
 ]);
+
+/// Tamanho da interface, em porcentagem.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetAppScale(pub u16);
+
+/// Tamanho do código, em porcentagem.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetEditorZoom(pub u16);
+
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetAutoSave(pub AutoSave);
+
+/// Se os programas rodam no terminal do Linux, e não no da Olaria.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct RunOutside(pub bool);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -76,6 +98,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f11", StepInto, None),
         KeyBinding::new("shift-f11", StepOut, None),
         KeyBinding::new("ctrl-`", NewTerminal, None),
+        // Em muitos teclados o `+` fica com o `=`, com ou sem Shift.
+        KeyBinding::new("ctrl-=", IncreaseScale, None),
+        KeyBinding::new("ctrl-+", IncreaseScale, None),
+        KeyBinding::new("ctrl-shift-=", IncreaseScale, None),
+        KeyBinding::new("ctrl--", DecreaseScale, None),
+        KeyBinding::new("ctrl-0", ResetScale, None),
         KeyBinding::new("f2", RenameSymbol, None),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("shift-alt-f", FormatDocument, None),
@@ -86,114 +114,4 @@ pub fn bind_keys(cx: &mut App) {
     // No terminal, estas combinações são do programa que está rodando.
     let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];
     cx.bind_keys(keys.map(|key| KeyBinding::new(key, NoAction, Some("Terminal"))));
-}
-
-/// Monta o menu. Os itens que agem no editor ficam desabilitados quando ele não está na tela.
-pub fn set_menus(has_editor: bool, cx: &mut App) {
-    let in_editor = |item: MenuItem| item.disabled(!has_editor);
-    let menu = |name: &str, items| Menu {
-        name: SharedString::from(name.to_owned()),
-        items,
-        disabled: false,
-    };
-    let menus = [
-        menu(
-            "Arquivo",
-            vec![
-                MenuItem::action("Novo projeto...", NewProject),
-                MenuItem::action("Abrir projeto ou solução...", OpenProject),
-                MenuItem::action("Abrir pasta...", OpenFolder),
-                MenuItem::separator(),
-                in_editor(MenuItem::action("Salvar", Save)),
-                in_editor(MenuItem::action("Salvar tudo", SaveAll)),
-                MenuItem::separator(),
-                in_editor(MenuItem::action("Fechar aba", CloseDocument)),
-                in_editor(MenuItem::action("Fechar solução", CloseSolution)),
-                MenuItem::separator(),
-                MenuItem::action("Sair", Quit),
-            ],
-        ),
-        menu(
-            "Editar",
-            vec![
-                MenuItem::action("Desfazer", input::Undo),
-                MenuItem::action("Refazer", input::Redo),
-                MenuItem::separator(),
-                MenuItem::action("Recortar", input::Cut),
-                MenuItem::action("Copiar", input::Copy),
-                MenuItem::action("Colar", input::Paste),
-                MenuItem::action("Selecionar tudo", input::SelectAll),
-                MenuItem::separator(),
-                MenuItem::action("Localizar", input::Search),
-                in_editor(MenuItem::action("Localizar em arquivos", FindInFiles)),
-                in_editor(MenuItem::action("Ir para arquivo...", GoToFile)),
-                MenuItem::separator(),
-                in_editor(MenuItem::action("Ir para definição", input::GoToDefinition)),
-                in_editor(MenuItem::action("Localizar referências", FindReferences)),
-                in_editor(MenuItem::action("Renomear símbolo...", RenameSymbol)),
-                in_editor(MenuItem::action("Ações rápidas", input::ToggleCodeActions)),
-                in_editor(MenuItem::action("Formatar documento", FormatDocument)),
-            ],
-        ),
-        menu(
-            "Exibir",
-            vec![
-                in_editor(MenuItem::action("Gerenciador de soluções", ToggleExplorer)),
-                in_editor(MenuItem::action("Saída", ToggleOutput)),
-                in_editor(MenuItem::action("Lista de erros", ShowProblems)),
-                MenuItem::separator(),
-                MenuItem::action("Tema do sistema", UseSystemTheme),
-                MenuItem::action("Tema claro", UseLightTheme),
-                MenuItem::action("Tema escuro", UseDarkTheme),
-            ],
-        ),
-        menu(
-            "Git",
-            vec![
-                in_editor(MenuItem::action("Alterações", ShowGit)),
-                in_editor(MenuItem::action("Histórico", ShowHistory)),
-            ],
-        ),
-        menu(
-            "Compilar",
-            vec![
-                in_editor(MenuItem::action("Compilar solução", Build)),
-                in_editor(MenuItem::action("Recompilar tudo", Rebuild)),
-                in_editor(MenuItem::action("Limpar", Clean)),
-            ],
-        ),
-        menu(
-            "Depurar",
-            vec![
-                in_editor(MenuItem::action("Iniciar ou continuar", Debug)),
-                in_editor(MenuItem::action("Iniciar sem depurar", Run)),
-                in_editor(MenuItem::action("Iniciar com Hot Reload", Watch)),
-                in_editor(MenuItem::action("Pausar", Pause)),
-                in_editor(MenuItem::action("Parar", Stop)),
-                MenuItem::separator(),
-                in_editor(MenuItem::action("Contornar", StepOver)),
-                in_editor(MenuItem::action("Intervir", StepInto)),
-                in_editor(MenuItem::action("Sair do método", StepOut)),
-                MenuItem::separator(),
-                in_editor(MenuItem::action("Alternar ponto de interrupção", ToggleBreakpoint)),
-                in_editor(MenuItem::action("Condição do ponto...", EditCondition)),
-            ],
-        ),
-        menu(
-            "Testar",
-            vec![
-                in_editor(MenuItem::action("Gerenciador de Testes", ShowTests)),
-                in_editor(MenuItem::action("Executar todos os testes", RunTests)),
-            ],
-        ),
-        menu(
-            "Ferramentas",
-            vec![
-                in_editor(MenuItem::action("Pacotes NuGet", ManagePackages)),
-                in_editor(MenuItem::action("Novo terminal", NewTerminal)),
-                in_editor(MenuItem::action("Enviar requisição HTTP", SendRequest)),
-            ],
-        ),
-    ];
-    GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(Menu::owned).collect());
 }

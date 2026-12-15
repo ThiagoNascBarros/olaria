@@ -64,7 +64,7 @@ fn is_current(source: &DiffSource, status: &Status) -> bool {
         DiffSource::Change(change, false) => {
             status.changes.contains(change) || status.conflicts.contains(change)
         }
-        DiffSource::Commit(_) => false,
+        DiffSource::Commit(_) | DiffSource::Disk(_) => false,
     }
 }
 
@@ -75,6 +75,8 @@ fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, Git
         }
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
+        // Quem compara é o salvamento automático; nada no painel do Git leva até aqui.
+        DiffSource::Disk(_) => Ok(String::new()),
     }
 }
 

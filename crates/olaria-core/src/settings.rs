@@ -19,10 +19,38 @@ pub enum ThemeChoice {
     Dark,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Quando gravar sozinho o que foi digitado.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AutoSave {
+    /// Pouco depois de o usuário parar de digitar.
+    #[default]
+    AfterDelay,
+    /// Ao trocar de aba ou de janela.
+    OnLeave,
+    Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub theme: ThemeChoice,
+    /// Tamanho de toda a interface, em porcentagem.
+    pub app_scale: u16,
+    /// Tamanho do código, em porcentagem, por cima da escala.
+    pub editor_zoom: u16,
+    pub auto_save: AutoSave,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::default(),
+            app_scale: 100,
+            editor_zoom: 100,
+            auto_save: AutoSave::default(),
+        }
+    }
 }
 
 impl Settings {
@@ -91,7 +119,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("olaria/settings.json");
         assert_eq!(Settings::load(&file).unwrap(), Settings::default());
-        let settings = Settings { theme: ThemeChoice::Dark };
+        let settings =
+            Settings { theme: ThemeChoice::Dark, editor_zoom: 150, ..Default::default() };
         settings.save(&file).unwrap();
         assert_eq!(Settings::load(&file).unwrap(), settings);
     }

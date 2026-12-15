@@ -290,6 +290,26 @@ impl Repository {
     }
 }
 
+/// Diferenças entre o que está no disco e o que está em edição, no formato de patch.
+pub fn compare(path: &Path, disk: &str, edited: &str) -> Result<String, GitError> {
+    let dir = tempfile::tempdir()?;
+    let name = path.file_name().unwrap_or(OsStr::new("arquivo"));
+    let mut files = [PathBuf::from("disco"), PathBuf::from("edicao")];
+    for (file, text) in files.iter_mut().zip([disk, edited]) {
+        std::fs::create_dir(dir.path().join(&*file))?;
+        file.push(name);
+        std::fs::write(dir.path().join(&*file), text)?;
+    }
+    let mut arguments = diff_arguments(&["diff", "--no-index"]);
+    arguments.push("--".into());
+    arguments.extend(files.map(OsString::from));
+    let output = command(dir.path()).args(arguments).output().map_err(spawn_error)?;
+    match output.status.code() {
+        Some(0 | 1) => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        _ => Err(GitError::Failed(message(&output))),
+    }
+}
+
 fn command(folder: &Path) -> Command {
     let mut command = Command::new("git");
     command
@@ -585,6 +605,12 @@ mod tests {
         assert_eq!(repository.status().unwrap().ahead, 0);
         // A do servidor com o mesmo nome não aparece duas vezes.
         assert_eq!(repository.branches().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn compares_the_disk_with_the_edited_text() {
+        let patch = compare(Path::new("/x/Olá mundo.cs"), "um\ndois\n", "um\ntrês\n").unwrap();
+        assert!(patch.contains("-dois") && patch.contains("+três"), "{patch}");
     }
 
     #[test]

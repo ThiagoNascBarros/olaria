@@ -25,7 +25,10 @@ use gpui_kit::{
 };
 use olaria_core::testing::{Outcome, TestId, TestMethod, TestResult, stack_location};
 
-use crate::{assets::AppIcon, theme::editor_background};
+use crate::{
+    assets::AppIcon,
+    theme::{editor_background, ui},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TestsEvent {
@@ -270,7 +273,7 @@ impl TestsPanel {
         let debug = TestsEvent::Debug(row.tests.clone());
         h_flex()
             .w_full()
-            .h(px(26.))
+            .h(ui(26.))
             .pr_1()
             .when(is_selected, |line| line.bg(cx.theme().list_active))
             .child(
@@ -278,7 +281,7 @@ impl TestsPanel {
                     .ghost()
                     .flex_1()
                     .min_w_0()
-                    .h(px(26.))
+                    .h(ui(26.))
                     .px_2()
                     .rounded(px(0.))
                     .accessibility_label(format!("{}: {state}", row.label))
@@ -289,11 +292,11 @@ impl TestsPanel {
                         h_flex()
                             .w_full()
                             .gap_1p5()
-                            .pl(px(depth * 14.))
+                            .pl(ui(depth * 14.))
                             .child(
                                 div()
                                     .flex_none()
-                                    .w(px(12.))
+                                    .w(ui(12.))
                                     .children(arrow.map(|arrow| Icon::new(arrow).xsmall())),
                             )
                             .child(match row.is_running {
@@ -476,7 +479,7 @@ impl TestResultPanel {
             .when(!result.message.is_empty(), |item| {
                 item.child(
                     div()
-                        .pl(px(24.))
+                        .pl(ui(24.))
                         .font_family(cx.theme().mono_font_family.clone())
                         .child(result.message.trim().to_owned()),
                 )
@@ -484,7 +487,7 @@ impl TestResultPanel {
             .children(place.map(|(path, line)| {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let label = format!("{name}, linha {}", line + 1);
-                h_flex().pl(px(18.)).child(
+                h_flex().pl(ui(18.)).child(
                     Button::new(("place", index)).link().xsmall().label(label).on_click(
                         cx.listener(move |this, _, _, cx| {
                             let open = TestsEvent::Open(path.clone(), line);

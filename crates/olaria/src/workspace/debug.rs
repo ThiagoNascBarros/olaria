@@ -1,6 +1,9 @@
 //! Depurar: iniciar com o depurador, passo a passo e pontos de interrupção.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use gpui_kit::{AppContext as _, AsyncWindowContext, Context, Entity, WeakEntity, Window};
 use olaria_core::{
@@ -59,7 +62,7 @@ impl Workspace {
                     notify_error(message, window, cx);
                 }
                 Ok((target, profile)) => {
-                    this.launch(&debugger, project, target, profile, window, cx);
+                    this.launch(&choice, &project, target, profile, window, cx);
                 }
                 Err(error) => notify_error(error.to_string(), window, cx),
             })
@@ -88,8 +91,8 @@ impl Workspace {
 
     fn launch(
         &mut self,
-        debugger: &Entity<Debugger>,
-        project: PathBuf,
+        choice: &RunChoice,
+        project: &Path,
         target: PathBuf,
         profile: LaunchProfile,
         window: &mut Window,
@@ -98,16 +101,30 @@ impl Workspace {
         // Outro programa pode ter sido iniciado enquanto este era preparado.
         self.stop_running(cx);
         let Some(editor) = self.editor().cloned() else { return };
-        let folder = project.parent().unwrap_or(&project).to_path_buf();
+        let folder = project.parent().unwrap_or(project).to_path_buf();
         let name = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         // Quem ocupa o terminal só espera: o programa é iniciado pelo depurador e usa este
         // terminal. Ctrl+C encerra quem espera, e com isso a depuração.
         let command = TerminalCommand {
             title: name.into(),
             folder: folder.clone(),
-            program: Some(("sleep".into(), vec!["infinity".into()])),
+            program: (!choice.outside).then(|| ("sleep".into(), vec!["infinity".into()])),
             environment: HashMap::new(),
         };
+        let mut arguments = vec![target.into_os_string()];
+        arguments.extend(profile.arguments.into_iter().map(Into::into));
+        let launch = Launch {
+            program: self.dotnet.program().into(),
+            arguments,
+            folder,
+            environment: profile.environment,
+            terminal: PathBuf::new(),
+        };
+        self.run.has_stopped = false;
+        if choice.outside {
+            self.open_outside(&command, Some(launch), window, cx);
+            return self.update_running(cx);
+        }
         let terminal = editor.update(cx, |editor, cx| {
             // O terminal vem por último para ficar à frente: o programa pode pedir algo nele.
             editor.set_debugging(true, window, cx);
@@ -117,24 +134,25 @@ impl Workspace {
             // O próprio terminal mostra por que não abriu.
             return editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
         };
-        let mut arguments = vec![target.into_os_string()];
-        arguments.extend(profile.arguments.into_iter().map(Into::into));
-        let launch = Launch {
-            program: self.dotnet.program().into(),
-            arguments,
-            folder,
-            environment: profile.environment,
-            terminal: device,
-        };
         self.run.program = Some(terminal);
-        self.run.has_stopped = false;
-        let started = debugger.update(cx, |debugger, cx| debugger.start(&launch, cx));
+        self.start_debugger(&Launch { terminal: device, ..launch }, window, cx);
+        self.update_running(cx);
+    }
+
+    pub(super) fn start_debugger(
+        &mut self,
+        launch: &Launch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.editor().cloned() else { return };
+        let debugger = editor.read(cx).debugger().clone();
+        let started = debugger.update(cx, |debugger, cx| debugger.start(launch, cx));
         if let Err(error) = started {
             self.stop_program(cx);
             editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
             notify_error(format!("Não foi possível iniciar o depurador: {error}"), window, cx);
         }
-        self.update_running(cx);
     }
 
     /// Projeto e opções escolhidos na barra. Avisa se não há o que iniciar.
@@ -176,6 +194,9 @@ impl Workspace {
             DebuggerEvent::Ended(message) => {
                 if let Some(program) = self.run.program.take() {
                     program.update(cx, |program, cx| program.finish(message.clone(), cx));
+                }
+                if let Some(outside) = self.run.outside.take() {
+                    outside.finish(message);
                 }
                 editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
                 self.update_running(cx);

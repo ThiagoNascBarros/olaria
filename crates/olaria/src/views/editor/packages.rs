@@ -19,7 +19,6 @@ use gpui_kit::{
     },
     div,
     prelude::FluentBuilder as _,
-    px,
 };
 use olaria_core::{
     dotnet::Dotnet,
@@ -27,7 +26,10 @@ use olaria_core::{
     solution::Project,
 };
 
-use crate::{assets::AppIcon, theme::editor_background};
+use crate::{
+    assets::AppIcon,
+    theme::{editor_background, ui},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -197,7 +199,7 @@ impl PackagesPanel {
             .px_4()
             .py_2()
             .gap_3()
-            .child(Icon::new(AppIcon::Cube).size(px(22.)).text_color(cx.theme().primary))
+            .child(Icon::new(AppIcon::Cube).size(ui(22.)).text_color(cx.theme().primary))
             .child(
                 v_flex()
                     .flex_1()
@@ -303,7 +305,7 @@ impl Panel for PackagesPanel {
                 Button::new("close")
                     .ghost()
                     .xsmall()
-                    .icon(Icon::new(AppIcon::Dismiss).size(px(10.)))
+                    .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                     .accessibility_label("Fechar Pacotes NuGet")
                     // Reabrir a aba permitiria uma segunda alteração no mesmo projeto.
                     .disabled(self.changing.is_some())

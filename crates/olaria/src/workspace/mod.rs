@@ -1,11 +1,13 @@
 //! A janela da Olaria: liga os eventos das telas ao backend.
 
+mod autosave;
 mod debug;
 mod git;
 mod run;
 mod testing;
 
 use std::{
+    collections::HashMap,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -24,13 +26,11 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         dock::DockPlacement,
         h_flex,
-        menu::AppMenuBar,
         notification::Notification,
         v_flex,
     },
     div,
     prelude::FluentBuilder as _,
-    px,
 };
 use jiff::Timestamp;
 use olaria_core::{
@@ -43,8 +43,9 @@ use olaria_core::{
     recent::RecentStore,
     search::{self, SearchQuery},
     session::{OpenDocument, Session, SessionStore, Unsaved as UnsavedText},
-    settings::{AppDirs, Settings, ThemeChoice},
+    settings::{AppDirs, AutoSave, Settings, ThemeChoice},
     solution::{Solution, SolutionError, list_dir},
+    terminal::SystemTerminal,
 };
 
 use git::GitState;
@@ -52,23 +53,26 @@ use run::{BuildKind, RunState};
 
 use crate::{
     actions::{
-        Build, Clean, CloseDocument, CloseSolution, Debug, EditCondition, FindInFiles,
-        FindReferences, FormatDocument, GoToFile, ManagePackages, NewProject, NewTerminal,
-        OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, Run, RunTests, Save, SaveAll,
-        SendRequest, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver,
-        Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme,
-        UseSystemTheme, Watch, set_menus,
+        Build, Clean, CloseDocument, CloseSolution, Debug, DecreaseScale, EditCondition,
+        FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages,
+        NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol,
+        ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
+        SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto,
+        StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme,
+        UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
     },
     assets::AppIcon,
     debugger::Debugger,
     dialogs::{Choice, Tone, ask, ask_text},
     language::{CSharp, FileEdits, LanguageEvent, LanguageStatus, OpenTexts},
-    theme,
+    menus::{self, MenuState},
+    theme::{self, APP_SCALES, EDITOR_ZOOM_RANGE, ui},
     views::{
         display_path,
         editor::{DocumentPanel, EditorEvent, EditorView},
         go_to_file::{FileEntry, GoToFile as GoToFileView, GoToFileEvent},
         logo,
+        menu_bar::MenuBar,
         new_project::{CreateStatus, NewProjectEvent, NewProjectView},
         start::{StartEvent, StartView},
     },
@@ -107,7 +111,10 @@ pub struct Workspace {
     recents_revision: u64,
     settings: Settings,
     screen: Screen,
-    menu_bar: Entity<AppMenuBar>,
+    menu_bar: Entity<MenuBar>,
+    /// Terminal do sistema, procurado uma vez.
+    system_terminal: Option<SystemTerminal>,
+    auto_saves: autosave::Scheduled,
     start: Entity<StartView>,
     new_project: Option<Open<NewProjectView>>,
     editor: Option<Open<EditorView>>,
@@ -123,6 +130,8 @@ pub struct Workspace {
     session_task: Option<Task<()>>,
     /// Uma gravação por vez: duas do mesmo arquivo veriam uma à outra como mudança externa.
     save_lock: Arc<async_lock::Mutex<()>>,
+    /// Preferências como estão no disco.
+    saved_settings: Arc<async_lock::Mutex<Settings>>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 4],
 }
@@ -135,9 +144,13 @@ impl Workspace {
             // Um painel com o foco pode sair da tela, e sem foco nenhum atalho ou botão funciona.
             cx.on_focus_lost(window, |this, window, cx| this.focus_handle.focus(window, cx)),
             cx.observe_window_appearance(window, |this, window, cx| {
-                theme::apply(this.settings.theme, window, cx);
+                theme::apply(&this.settings, window, cx);
             }),
             cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    let dirty = this.dirty(cx);
+                    this.auto_save_now(dirty, window, cx);
+                }
                 if window.is_window_active()
                     && let Some(editor) = &this.editor
                 {
@@ -152,8 +165,9 @@ impl Workspace {
             }),
         ];
         let this = cx.weak_entity();
+        let workspace = this.clone();
         window.on_window_should_close(cx, move |window, cx| {
-            this.update(cx, |this, cx| this.allow_close(window, cx)).unwrap_or(true)
+            workspace.update(cx, |this, cx| this.allow_close(window, cx)).unwrap_or(true)
         });
 
         // Lido antes do primeiro quadro para a janela não piscar com o tema errado.
@@ -161,11 +175,19 @@ impl Workspace {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error)),
         };
-        theme::apply(settings.theme, window, cx);
+        theme::apply(&settings, window, cx);
         if let Some(error) = error {
             notify_error(format!("Não foi possível ler as preferências: {error}"), window, cx);
         }
 
+        let menu_bar = cx.new(|_| {
+            let this = this.clone();
+            MenuBar::new(menus::NAMES.to_vec(), move |cx| {
+                let state = this.read_with(cx, |this, cx| this.menu_state(cx));
+                menus::definitions(&state.unwrap_or_default(), cx)
+            })
+        });
+        let saved_settings = Arc::new(async_lock::Mutex::new(settings.clone()));
         let mut this = Self {
             sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
@@ -174,7 +196,9 @@ impl Workspace {
             dotnet,
             settings,
             screen: Screen::Start,
-            menu_bar: AppMenuBar::new(cx),
+            menu_bar,
+            system_terminal: SystemTerminal::find(),
+            auto_saves: HashMap::new(),
             start,
             new_project: None,
             editor: None,
@@ -186,6 +210,7 @@ impl Workspace {
             last_session: Session::default(),
             session_task: None,
             save_lock: Arc::default(),
+            saved_settings,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
@@ -220,8 +245,6 @@ impl Workspace {
 
     fn show(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         self.screen = screen;
-        set_menus(screen == Screen::Editor, cx);
-        self.menu_bar.update(cx, |menu_bar, cx| menu_bar.reload(cx));
         let solution = self.editor().map(|editor| editor.read(cx).solution().name.clone());
         window.set_window_title(&match solution {
             Some(name) if screen == Screen::Editor => format!("{name} - Olaria"),
@@ -364,6 +387,8 @@ impl Workspace {
                 _subscription: subscription,
                 session_observer: None,
             });
+            let settings = this.settings.clone();
+            editor.update(cx, |editor, cx| editor.set_settings(settings, cx));
             this.run = RunState { _debugger: Some(debugging), ..RunState::default() };
             this.start_language(&editor, cx);
             this.discover_tests(cx);
@@ -559,6 +584,12 @@ impl Workspace {
             }
             EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
             EditorEvent::SendRequest(panel, line) => self.send_request(panel, *line, window, cx),
+            EditorEvent::Edited(panel) => self.on_document_edited(panel, window, cx),
+            EditorEvent::Left(panel) => self.auto_save_now(vec![panel.clone()], window, cx),
+            EditorEvent::ResolveSave(panel, choice) => {
+                self.resolve_save_problem(panel, *choice, window, cx);
+            }
+            EditorEvent::Zoom(larger) => self.step_zoom(*larger, window, cx),
             EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
@@ -1099,39 +1130,11 @@ impl Workspace {
         panel: &Entity<DocumentPanel>,
         cx: &mut AsyncWindowContext,
     ) -> bool {
-        let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) else { return false };
         let mut if_changed = IfChanged::Fail;
         loop {
-            let result = {
-                let _guard = lock.lock().await;
-                let path = panel.read_with(cx, |panel, _| panel.document().path().to_path_buf());
-                let style = cx.background_spawn(async move { EditorStyle::for_file(&path) }).await;
-                cx.update(|window, cx| {
-                    panel.update(cx, |panel, cx| panel.apply_style(&style, window, cx));
-                })
-                .ok();
-                let (mut document, text) =
-                    panel.read_with(cx, |panel, cx| (panel.document().clone(), panel.text(cx)));
-                let (result, document, text) = cx
-                    .background_spawn(async move {
-                        let result = document.save(&text, if_changed);
-                        (result, document, text)
-                    })
-                    .await;
-                if result.is_ok() {
-                    panel.update(cx, |panel, cx| panel.mark_saved(document, text, cx));
-                }
-                result
-            };
+            let result = Self::write_document(this, panel, if_changed, true, cx).await;
             match result {
-                Ok(()) => {
-                    this.update(cx, |this, cx| {
-                        this.discover_tests(cx);
-                        this.refresh_git(cx);
-                    })
-                    .ok();
-                    return true;
-                }
+                Ok(()) => return true,
                 Err(DocumentError::ChangedOnDisk(path)) => {
                     match Self::ask_conflict(&path, cx).await {
                         Some(Conflict::Overwrite) => if_changed = IfChanged::Overwrite,
@@ -1145,6 +1148,41 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    /// Grava o documento como está. `apply_style` aplica antes as regras do `.editorconfig`.
+    async fn write_document(
+        this: &WeakEntity<Self>,
+        panel: &Entity<DocumentPanel>,
+        if_changed: IfChanged,
+        apply_style: bool,
+        cx: &mut AsyncWindowContext,
+    ) -> Result<(), DocumentError> {
+        // Sem a janela, não há mais o que gravar.
+        let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) else { return Ok(()) };
+        {
+            let _guard = lock.lock().await;
+            if apply_style {
+                let path = panel.read_with(cx, |panel, _| panel.document().path().to_path_buf());
+                let style = cx.background_spawn(async move { EditorStyle::for_file(&path) }).await;
+                cx.update(|window, cx| {
+                    panel.update(cx, |panel, cx| panel.apply_style(&style, window, cx));
+                })
+                .ok();
+            }
+            let (mut document, text) =
+                panel.read_with(cx, |panel, cx| (panel.document().clone(), panel.text(cx)));
+            let (result, document, text) = cx
+                .background_spawn(async move {
+                    let result = document.save(&text, if_changed);
+                    (result, document, text)
+                })
+                .await;
+            result?;
+            panel.update(cx, |panel, cx| panel.mark_saved(document, text, cx));
+        }
+        this.update(cx, |this, cx| this.refresh(cx)).ok();
+        Ok(())
     }
 
     async fn ask_conflict(path: &Path, cx: &mut AsyncWindowContext) -> Option<Conflict> {
@@ -1224,6 +1262,9 @@ impl Workspace {
         dirty: Vec<Entity<DocumentPanel>>,
         cx: &mut AsyncWindowContext,
     ) -> bool {
+        Self::auto_save_before_closing(this, &dirty, cx).await;
+        let mut dirty = dirty;
+        dirty.retain(|panel| panel.read_with(cx, |panel, _| panel.is_dirty()));
         let message = match &dirty[..] {
             [] => return true,
             [panel] => {
@@ -1331,17 +1372,84 @@ impl Workspace {
     // Aparência
 
     fn set_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings.theme = choice;
-        theme::apply(choice, window, cx);
-        let (settings, file) = (self.settings.clone(), self.dirs.settings_file());
-        let saving = cx.background_spawn(async move { settings.save(&file) });
-        cx.spawn_in(window, async move |_, cx| {
+        self.change_settings(|settings| settings.theme = choice, window, cx);
+    }
+
+    /// Muda as preferências, mostra o efeito e grava.
+    fn change_settings(
+        &mut self,
+        change: impl FnOnce(&mut Settings),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        if self.settings == before {
+            return;
+        }
+        theme::apply(&self.settings, window, cx);
+        if let Some(editor) = self.editor().cloned() {
+            let settings = self.settings.clone();
+            let ratio = f32::from(settings.app_scale) / f32::from(before.app_scale.max(1));
+            editor.update(cx, |editor, cx| {
+                editor.set_settings(settings, cx);
+                editor.scale_docks(ratio, window, cx);
+            });
+        }
+        let (saved, file) = (self.saved_settings.clone(), self.dirs.settings_file());
+        cx.spawn_in(window, async move |this, cx| {
+            // Uma gravação por vez, sempre com o valor mais novo: as da roda do mouse se juntam.
+            let mut saved = saved.lock().await;
+            let Ok(settings) = this.read_with(cx, |this, _| this.settings.clone()) else { return };
+            if *saved == settings {
+                return;
+            }
+            saved.clone_from(&settings);
+            let saving = cx.background_spawn(async move { settings.save(&file) });
             if let Err(error) = saving.await {
-                let message = format!("Não foi possível guardar a preferência de tema: {error}");
+                let message = format!("Não foi possível guardar as preferências: {error}");
                 cx.update(|window, cx| notify_error(message, window, cx)).ok();
             }
         })
         .detach();
+    }
+
+    /// Próximo tamanho da lista, para cima ou para baixo.
+    fn step_scale(&mut self, larger: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.settings.app_scale;
+        let mut scales = APP_SCALES.into_iter();
+        let next = match larger {
+            true => scales.find(|scale| *scale > current),
+            false => scales.rfind(|scale| *scale < current),
+        };
+        if let Some(next) = next {
+            self.change_settings(|settings| settings.app_scale = next, window, cx);
+        }
+    }
+
+    fn step_zoom(&mut self, larger: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (smallest, largest) = EDITOR_ZOOM_RANGE;
+        let current = self.settings.editor_zoom;
+        let next = if larger { current + 10 } else { current.saturating_sub(10) };
+        let next = next.clamp(smallest, largest);
+        self.change_settings(|settings| settings.editor_zoom = next, window, cx);
+    }
+
+    fn menu_state(&self, cx: &App) -> MenuState {
+        MenuState {
+            has_editor: self.screen == Screen::Editor,
+            settings: self.settings.clone(),
+            runs_outside: self.editor().is_some_and(|editor| editor.read(cx).run_choice().outside),
+        }
+    }
+
+    /// Troca o terminal do sistema, para os testes.
+    pub fn set_system_terminal(&mut self, terminal: SystemTerminal) {
+        self.system_terminal = Some(terminal);
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
     }
 
     fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1362,7 +1470,7 @@ impl Workspace {
                     bar.child(
                         div()
                             .flex_none()
-                            .max_w(px(280.))
+                            .max_w(ui(280.))
                             .truncate()
                             .px_2()
                             .rounded(cx.theme().radius)
@@ -1425,7 +1533,7 @@ impl Render for Workspace {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .text_size(px(13.))
+            .text_size(ui(13.))
             .on_action(cx.listener(|this, _: &NewProject, window, cx| {
                 this.show_new_project(window, cx);
             }))
@@ -1445,10 +1553,41 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &UseDarkTheme, window, cx| {
                 this.set_theme(ThemeChoice::Dark, window, cx);
             }))
+            .on_action(cx.listener(|this, action: &SetAppScale, window, cx| {
+                this.change_settings(|settings| settings.app_scale = action.0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &IncreaseScale, window, cx| {
+                this.step_scale(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DecreaseScale, window, cx| {
+                this.step_scale(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ResetScale, window, cx| {
+                this.change_settings(|settings| settings.app_scale = 100, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetEditorZoom, window, cx| {
+                this.change_settings(|settings| settings.editor_zoom = action.0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ZoomEditorIn, window, cx| {
+                this.step_zoom(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ZoomEditorOut, window, cx| {
+                this.step_zoom(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetAutoSave, window, cx| {
+                this.set_auto_save(action.0, window, cx);
+            }))
             .when(self.screen == Screen::Editor, |root| {
-                root.on_action(cx.listener(|this, _: &Save, window, cx| {
+                root.on_action(cx.listener(|this, action: &RunOutside, _, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.set_outside(action.0, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &Save, window, cx| {
                     let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
-                    let dirty = active.filter(|active| active.read(cx).is_dirty());
+                    // Com o salvamento automático, o Ctrl+S ainda aplica o `.editorconfig`.
+                    let is_automatic = this.settings.auto_save != AutoSave::Off;
+                    let dirty = active.filter(|a| is_automatic || a.read(cx).is_dirty());
                     this.save_all(dirty.into_iter().collect(), window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &SaveAll, window, cx| {

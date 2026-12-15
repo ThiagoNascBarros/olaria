@@ -1,5 +1,18 @@
 # Novidades
 
+## 0.2.0
+
+### O que muda
+
+- **Salvamento automático**, já ligado: grava um segundo depois de você parar de digitar. Em Arquivo > Salvar automaticamente dá para gravar só ao trocar de aba ou de janela, ou desligar. Se outro programa mudar o arquivo, a Olaria para e pergunta qual versão fica
+- **Terminal do Linux:** a seta ao lado de Iniciar escolhe se o programa roda em uma aba da Olaria ou em uma janela do terminal do sistema, também ao depurar e com Hot Reload
+- **Escala e zoom:** `Ctrl` `+`, `Ctrl` `-` e `Ctrl` `0` mudam o tamanho do aplicativo inteiro, e `Ctrl` com a roda do mouse muda só o do código. Os dois estão no menu Exibir
+- **Menus com ícones**, e a barra de ferramentas sem Novo projeto e Abrir, que ficam no menu Arquivo e na tela inicial
+
+### Para instalar
+
+Baixe o `.deb` abaixo e instale com `sudo apt install ./olaria_0.2.0_amd64.deb`. Precisa de Wayland com Vulkan, em Ubuntu 24.04, Debian 13 ou mais novos, e do .NET SDK 10. O que mais a Olaria faz está nas notas da [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0).
+
 ## 0.1.2
 
 ### Correções

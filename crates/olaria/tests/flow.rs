@@ -8,6 +8,7 @@ use std::{fs, path::PathBuf};
 
 use common::Ui;
 use gpui_kit::{component::input, test::TestWindowExt as _};
+use olaria_core::settings::AutoSave;
 
 impl Ui {
     fn project(&self) -> PathBuf {
@@ -442,6 +443,20 @@ fn every_command_is_safe_everywhere() {
             Box::new(UseDarkTheme),
             Box::new(UseLightTheme),
             Box::new(UseSystemTheme),
+            Box::new(IncreaseScale),
+            Box::new(DecreaseScale),
+            Box::new(SetAppScale(80)),
+            Box::new(ResetScale),
+            Box::new(ZoomEditorIn),
+            Box::new(ZoomEditorOut),
+            Box::new(SetEditorZoom(200)),
+            Box::new(SetAutoSave(AutoSave::OnLeave)),
+            Box::new(SetAutoSave(AutoSave::AfterDelay)),
+            Box::new(SetAutoSave(AutoSave::Off)),
+            Box::new(RunOutside(true)),
+            Box::new(Run),
+            Box::new(Stop),
+            Box::new(RunOutside(false)),
             Box::new(input::Undo),
             Box::new(input::Redo),
             Box::new(input::Copy),
