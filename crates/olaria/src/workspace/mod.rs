@@ -124,7 +124,7 @@ pub struct Workspace {
     /// Uma gravação por vez: duas do mesmo arquivo veriam uma à outra como mudança externa.
     save_lock: Arc<async_lock::Mutex<()>>,
     focus_handle: FocusHandle,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl Workspace {
@@ -132,6 +132,8 @@ impl Workspace {
         let start = cx.new(|cx| StartView::new(dirs.home.clone(), window, cx));
         let subscriptions = [
             cx.subscribe_in(&start, window, Self::on_start_event),
+            // Um painel com o foco pode sair da tela, e sem foco nenhum atalho ou botão funciona.
+            cx.on_focus_lost(window, |this, window, cx| this.focus_handle.focus(window, cx)),
             cx.observe_window_appearance(window, |this, window, cx| {
                 theme::apply(this.settings.theme, window, cx);
             }),
