@@ -34,6 +34,19 @@ fn terminal_runs_the_shell_and_closes() {
 }
 
 #[test]
+fn shortcuts_survive_hiding_the_focused_terminal() {
+    let mut ui = Ui::new();
+    fs::write(ui.home.join("Loja.csproj"), "<Project/>").unwrap();
+    ui.open_solution(ui.home.join("Loja.csproj"));
+    ui.act(NewTerminal);
+    ui.wait_until("o shell abrir", |ui| !ui.terminal().trim().is_empty());
+    // Outra aba cobre o terminal, que estava com o foco.
+    ui.act(ShowProblems);
+    ui.press("ctrl-shift-g");
+    assert!(ui.shows("Criar repositório"));
+}
+
+#[test]
 #[ignore = "usa o SDK do .NET"]
 fn builds_shows_errors_and_runs_with_input() {
     let (mut ui, folder) = Ui::open_console(PROGRAM);
