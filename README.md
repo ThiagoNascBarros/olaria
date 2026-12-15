@@ -10,11 +10,11 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 <!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-### 🟩🟩🟩🟩🟩 ┃ 🟩🟩🟧⬜
+### 🟩🟩🟩🟩🟩 ┃ 🟩🟩🟩🟧
 
-**7 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+**8 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
 
-**Etapa atual: 7. Web.** A próxima entrega traz arquivos `.http`, Hot Reload e edição de páginas web.
+**Etapa atual: 8. IA e extensões.** O assistente de IA e as extensões ficam para depois da primeira versão.
 
 | Etapa | Entrega | Situação |
 |---|---|---|
@@ -25,8 +25,8 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 | 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | 🟩 Concluída |
 | 5. Testes | Encontrar, executar e depurar testes | 🟩 Concluída |
 | 6. Git | Alterações, histórico, branches, conflitos | 🟩 Concluída |
-| **7. Web** | Razor, arquivos `.http`, Hot Reload | 🟧 Em andamento |
-| 8. IA e extensões | Assistente, MCP, API de extensões | ⬜ Pendente |
+| 7. Web | Arquivos `.http`, Hot Reload, cores em páginas web | 🟩 Concluída |
+| **8. IA e extensões** | Assistente, MCP, API de extensões | 🟧 Em andamento |
 
 As etapas 0 a 4, antes da divisória, formam a primeira versão utilizável.
 
