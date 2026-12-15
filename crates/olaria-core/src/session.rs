@@ -7,7 +7,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::fsutil::{read_json, write_json};
+use crate::{
+    breakpoint::Breakpoint,
+    fsutil::{read_json, write_json},
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,6 +18,7 @@ pub struct Session {
     pub documents: Vec<OpenDocument>,
     pub active: Option<PathBuf>,
     pub run: RunChoice,
+    pub breakpoints: Vec<Breakpoint>,
 }
 
 /// O que o botão Iniciar executa.
@@ -85,6 +89,7 @@ mod tests {
             }],
             active: Some("/a/Program.cs".into()),
             run: RunChoice { release: true, ..Default::default() },
+            breakpoints: vec![Breakpoint { path: "/a/B.cs".into(), line: 4, condition: None }],
         };
         store.save(Path::new("/a/Loja.slnx"), &session).unwrap();
 

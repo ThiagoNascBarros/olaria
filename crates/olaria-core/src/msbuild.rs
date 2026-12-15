@@ -1,11 +1,17 @@
 //! O que a Olaria precisa saber de um projeto e da saída de uma compilação.
 
-use std::{fs, path::Path, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use regex::Regex;
 use serde_json::Value;
 
 use crate::{
+    dotnet::{Dotnet, DotnetError},
     problem::{Problem, Severity},
     solution::{Project, Solution},
 };
@@ -54,13 +60,64 @@ pub fn startup_projects(solution: &Solution) -> Vec<Project> {
     solution.projects().into_iter().filter(runnable).cloned().collect()
 }
 
+fn launch_settings(folder: &Path) -> Value {
+    let text = fs::read_to_string(folder.join("Properties/launchSettings.json"));
+    let text = text.unwrap_or_default();
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap_or_default()
+}
+
+/// O que um perfil do `launchSettings.json` acrescenta ao programa.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchProfile {
+    pub arguments: Vec<String>,
+    pub environment: HashMap<String, String>,
+}
+
+/// Lê um perfil para iniciar o programa sem o `dotnet run`, como faz o depurador.
+pub fn launch_profile(project: &Path, name: &str) -> LaunchProfile {
+    let settings = launch_settings(project.parent().unwrap_or(project));
+    let profile = &settings["profiles"][name];
+    let mut environment = HashMap::new();
+    if let Some(urls) = profile["applicationUrl"].as_str() {
+        environment.insert("ASPNETCORE_URLS".to_owned(), urls.to_owned());
+    }
+    for (name, value) in profile["environmentVariables"].as_object().into_iter().flatten() {
+        environment.insert(name.clone(), value.as_str().unwrap_or_default().to_owned());
+    }
+    let arguments = split_arguments(profile["commandLineArgs"].as_str().unwrap_or_default());
+    LaunchProfile { arguments, environment }
+}
+
+/// Separa por espaços, menos entre aspas.
+fn split_arguments(text: &str) -> Vec<String> {
+    let (mut arguments, mut current, mut quoted) = (Vec::new(), None::<String>, false);
+    for letter in text.chars() {
+        match letter {
+            '"' => {
+                quoted = !quoted;
+                current.get_or_insert_default();
+            }
+            ' ' if !quoted => arguments.extend(current.take()),
+            _ => current.get_or_insert_default().push(letter),
+        }
+    }
+    arguments.extend(current);
+    arguments
+}
+
+/// Caminho do programa que a compilação do projeto gera.
+pub fn target_path(dotnet: &Dotnet, project: &Path, release: bool) -> Result<PathBuf, DotnetError> {
+    let configuration = if release { "Release" } else { "Debug" };
+    let file = project.to_string_lossy();
+    let property = format!("-p:Configuration={configuration}");
+    let arguments = ["msbuild", &file, "-getProperty:TargetPath", &property];
+    let path = dotnet.capture(&arguments, project.parent().unwrap_or(project))?;
+    Ok(PathBuf::from(path.trim()))
+}
+
 /// Perfis do `launchSettings.json` que o `dotnet run` entende.
 pub fn launch_profiles(project: &Project) -> Vec<String> {
-    let file = project.dir().join("Properties/launchSettings.json");
-    let text = fs::read_to_string(file).unwrap_or_default();
-    let Ok(settings) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else {
-        return Vec::new();
-    };
+    let settings = launch_settings(project.dir());
     let profiles = settings["profiles"].as_object().into_iter().flatten();
     profiles
         .filter(|(_, profile)| profile["commandName"] == "Project")
@@ -97,6 +154,22 @@ pub fn parse_diagnostic(line: &str) -> Option<Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_brings_address_variables_and_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("Properties")).unwrap();
+        let settings = r#"{"profiles": {"https": {"commandName": "Project",
+            "applicationUrl": "https://localhost:7001", "commandLineArgs": "--nome \"Ana Lu\" -v",
+            "environmentVariables": {"ASPNETCORE_ENVIRONMENT": "Development"}}}}"#;
+        fs::write(dir.path().join("Properties/launchSettings.json"), settings).unwrap();
+        let project = dir.path().join("Loja.csproj");
+        let profile = launch_profile(&project, "https");
+        assert_eq!(profile.arguments, ["--nome", "Ana Lu", "-v"]);
+        assert_eq!(profile.environment["ASPNETCORE_URLS"], "https://localhost:7001");
+        assert_eq!(profile.environment["ASPNETCORE_ENVIRONMENT"], "Development");
+        assert_eq!(launch_profile(&project, "outro"), LaunchProfile::default());
+    }
 
     #[test]
     fn compiler_lines_become_problems() {
