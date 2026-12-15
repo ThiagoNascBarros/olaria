@@ -4,23 +4,29 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 > Olaria é a oficina onde se molda o barro, a cor de destaque da interface.
 
-**Situação:** início do projeto. Ainda não há código executável.
+## Progresso
 
-## Etapas
+<!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-| Etapa | Entrega |
-|---|---|
-| 0. Fundação | Janela, painéis encaixáveis, temas claro e escuro |
-| 1. Editor e solução | Abrir `.sln`/`.slnx`, editar e salvar arquivos |
-| 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar |
-| 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução |
-| 4. Depuração | Breakpoints, passo a passo, variáveis, pilha |
-| 5. Testes | Explorador de testes, cobertura |
-| 6. Git | Alterações, histórico, branches, conflitos |
-| 7. Web | Razor, arquivos `.http`, Hot Reload |
-| 8. IA e extensões | Assistente, MCP, API de extensões |
+### 🟧⬜⬜⬜⬜ ┃ ⬜⬜⬜⬜
 
-As etapas 0 a 4 formam a primeira versão utilizável.
+**0 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+
+**Etapa atual: 0. Fundação.** O design da interface está pronto; o código ainda não começou.
+
+| Etapa | Entrega | Situação |
+|---|---|---|
+| **0. Fundação** | Janela, painéis encaixáveis, temas claro e escuro | 🟧 Em andamento |
+| 1. Editor e solução | Criar projeto de console, abrir `.sln`/`.slnx`, editar e salvar arquivos | ⬜ Pendente |
+| 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar | ⬜ Pendente |
+| 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução | ⬜ Pendente |
+| 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | ⬜ Pendente |
+| 5. Testes | Explorador de testes, cobertura | ⬜ Pendente |
+| 6. Git | Alterações, histórico, branches, conflitos | ⬜ Pendente |
+| 7. Web | Razor, arquivos `.http`, Hot Reload | ⬜ Pendente |
+| 8. IA e extensões | Assistente, MCP, API de extensões | ⬜ Pendente |
+
+As etapas 0 a 4, antes da divisória, formam a primeira versão utilizável.
 
 ## Branches
 
