@@ -218,7 +218,10 @@ fn every_offered_quick_action_changes_the_code() {
             ui.restore(&file, code);
         }
     }
-    assert!(tried.iter().any(|title| title.starts_with("Corrigir Tudo")), "{tried:?}");
+    // Os títulos vêm no idioma do SDK.
+    let is_fix_all =
+        |title: &String| title.starts_with("Corrigir Tudo") || title.starts_with("Fix All");
+    assert!(tried.iter().any(is_fix_all), "{tried:?}");
     let moved = fs::read_to_string(folder.join("Vizinho.cs")).unwrap();
     assert!(moved.contains("public class Vizinho"), "{moved}");
 }
