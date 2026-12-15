@@ -11,16 +11,15 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         Ok(real) => real,
         // Renomear por cima de um link quebrado o trocaria por um arquivo comum.
         Err(error) if error.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
+            // Criado vazio antes para nascer com as permissões padrão do usuário, copiadas abaixo.
+            fs::File::create_new(path)?;
             path.to_path_buf()
         }
         Err(error) => return Err(error),
     };
     let dir = target.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
 
-    let mut file = tempfile::Builder::new()
-        .prefix(".olaria-")
-        .permissions(new_file_permissions())
-        .tempfile_in(dir)?;
+    let mut file = tempfile::Builder::new().prefix(".olaria-").tempfile_in(dir)?;
     file.write_all(bytes)?;
     if let Ok(metadata) = fs::metadata(&target) {
         // Renomear por cima ignoraria o "somente leitura" do arquivo original.
@@ -34,12 +33,6 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // Sem isto, uma queda de energia pode desfazer a renomeação. Nem todo sistema de arquivos aceita.
     fs::File::open(dir).and_then(|dir| dir.sync_all()).ok();
     Ok(())
-}
-
-/// O `tempfile` cria com 0600; aqui fica o padrão comum, ainda sujeito ao umask do usuário.
-fn new_file_permissions() -> fs::Permissions {
-    use std::os::unix::fs::PermissionsExt;
-    fs::Permissions::from_mode(0o644)
 }
 
 /// Grava um JSON do app, criando a pasta se preciso.
