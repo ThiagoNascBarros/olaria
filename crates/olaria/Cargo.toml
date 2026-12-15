@@ -1,0 +1,12 @@
+[package]
+name = "olaria"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui-kit = { version = "1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "tree-sitter-csharp"] }
+
+[lints]
+workspace = true
