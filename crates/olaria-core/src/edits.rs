@@ -111,9 +111,9 @@ mod tests {
     fn edits_apply_regardless_of_order() {
         let edits =
             [edit((0, 0)..(0, 1), "xx"), edit((1, 0)..(1, 1), ""), edit((1, 2)..(1, 2), "!")];
-        assert_eq!(apply("abc\ndef", &edits), "xxbc\nef!");
+        assert_eq!(apply("abc\ndef", &edits), "xxbc\ne!f");
         let reversed: Vec<_> = edits.into_iter().rev().collect();
-        assert_eq!(apply("abc\ndef", &reversed), "xxbc\nef!");
+        assert_eq!(apply("abc\ndef", &reversed), "xxbc\ne!f");
     }
 
     #[test]
