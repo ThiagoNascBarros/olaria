@@ -73,6 +73,29 @@ app_icons! {
     Sync => "arrow-sync",
     Subtract => "subtract",
     Wrench => "wrench",
+    Cut => "cut",
+    Copy => "copy",
+    Paste => "clipboard-paste",
+    SelectAll => "select-all-on",
+    Rename => "rename",
+    Format => "text-align-left",
+    DocumentSearch => "document-search",
+    ZoomIn => "zoom-in",
+    ZoomOut => "zoom-out",
+    Scale => "full-screen-maximize",
+    Broom => "broom",
+    Desktop => "desktop",
+    Lightbulb => "lightbulb",
+    Link => "link",
+    Enter => "arrow-enter",
+    Exit => "arrow-exit",
+    SaveSync => "save-sync",
+    Record => "record",
+    Filter => "filter",
+    Send => "send",
+    PlayCircle => "play-circle",
+    PanelBottom => "panel-bottom",
+    Layer => "layer",
     Warning => "warning",
 }
 
@@ -103,4 +126,18 @@ pub fn load_fonts(cx: &App) -> Result<()> {
         Cow::Borrowed(include_bytes!("../assets/fonts/CascadiaCode-Regular.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/CascadiaCode-Bold.ttf")),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ICONS;
+
+    #[test]
+    fn every_icon_has_something_to_paint() {
+        for (name, bytes) in ICONS {
+            // Na raiz, `fill="none"` deixa invisível todo traço sem cor própria.
+            let root = String::from_utf8_lossy(bytes).split('>').next().unwrap_or("").to_owned();
+            assert!(!root.contains(r#"fill="none""#), "{name}");
+        }
+    }
 }
