@@ -29,7 +29,10 @@ use olaria_core::{
 };
 
 use super::response::SendMarks;
-use crate::{assets::AppIcon, language::FileEdits};
+use crate::{
+    assets::AppIcon,
+    language::{FileEdits, OpenTexts},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocumentEvent {
@@ -40,7 +43,7 @@ pub enum DocumentEvent {
     /// Mostrar outro lugar do código, como a definição de um símbolo.
     Open(PathBuf, (u32, u32)),
     /// Trocas, talvez em vários arquivos, pedidas por uma refatoração.
-    ApplyEdits(FileEdits),
+    ApplyEdits(FileEdits, OpenTexts),
     /// Clique na margem, ao lado desta linha, a partir de 0.
     GutterClicked(usize),
 }

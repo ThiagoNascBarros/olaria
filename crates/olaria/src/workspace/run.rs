@@ -394,10 +394,14 @@ impl Workspace {
         };
         let title = format!("Enviando {} {}", request.method, request.url);
         response.update(cx, |response, cx| response.start(title, cx));
-        let sending = cx.background_spawn(async move { http::send(&request) });
+        let (sender, received) = async_channel::bounded(1);
+        // Uma linha de execução própria: um servidor lento prenderia uma das poucas de fundo.
+        std::thread::spawn(move || {
+            sender.try_send(http::send(&request).map_err(|error| error.to_string())).ok();
+        });
         // Trocar a tarefa descarta a resposta da requisição anterior.
         self.run.sending = Some(cx.spawn_in(window, async move |_, cx| {
-            let result = sending.await.map_err(|error| error.to_string());
+            let Ok(result) = received.recv().await else { return };
             response.update_in(cx, |response, window, cx| response.finish(result, window, cx)).ok();
         }));
     }

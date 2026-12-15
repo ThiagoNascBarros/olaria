@@ -62,7 +62,7 @@ use crate::{
     },
     assets::AppIcon,
     debugger::Debugger,
-    language::FileEdits,
+    language::{FileEdits, OpenTexts},
     theme::accents,
 };
 
@@ -73,7 +73,7 @@ pub enum EditorEvent {
     OpenAt(PathBuf, (u32, u32)),
     Search(SearchQuery),
     CloseRequested(Entity<DocumentPanel>),
-    ApplyEdits(FileEdits),
+    ApplyEdits(FileEdits, OpenTexts),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
     Log(String),
     Tests(TestsEvent),
@@ -603,8 +603,8 @@ impl EditorView {
                 DocumentEvent::Open(path, position) => {
                     cx.emit(EditorEvent::OpenAt(path.clone(), *position));
                 }
-                DocumentEvent::ApplyEdits(edits) => {
-                    cx.emit(EditorEvent::ApplyEdits(edits.clone()));
+                DocumentEvent::ApplyEdits(edits, before) => {
+                    cx.emit(EditorEvent::ApplyEdits(edits.clone(), before.clone()));
                 }
                 DocumentEvent::GutterClicked(line) if panel.read(cx).is_http() => {
                     cx.emit(EditorEvent::SendRequest(panel, *line));

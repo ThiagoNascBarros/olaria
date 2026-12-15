@@ -33,6 +33,8 @@ pub struct HttpFile {
 pub enum HttpError {
     #[error("A variável {{{{{0}}}}} não foi definida neste arquivo.")]
     UnknownVariable(String),
+    #[error("As variáveis deste arquivo citam umas às outras sem fim.")]
+    EndlessVariables,
     #[error("O endereço precisa começar com http:// ou https://.")]
     BadUrl,
     #[error("O curl não foi encontrado. Instale o pacote curl para enviar requisições.")]
@@ -154,7 +156,9 @@ impl HttpFile {
 
     /// Troca as variáveis de uma requisição pelos valores.
     pub fn resolve(&self, request: &Request) -> Result<Request, HttpError> {
-        let expand = |text: &str| self.expand(text, 0);
+        // Variáveis que citam outras muitas vezes cresceriam sem fim.
+        let mut budget = 1000;
+        let mut expand = |text: &str| self.expand(text, &mut budget);
         let mut resolved = request.clone();
         resolved.url = expand(&request.url)?;
         resolved.body = expand(&request.body)?;
@@ -168,7 +172,7 @@ impl HttpFile {
         Ok(resolved)
     }
 
-    fn expand(&self, text: &str, depth: usize) -> Result<String, HttpError> {
+    fn expand(&self, text: &str, budget: &mut usize) -> Result<String, HttpError> {
         let mut result = String::new();
         let mut rest = text;
         while let Some((before, after)) = rest.split_once("{{") {
@@ -177,9 +181,9 @@ impl HttpFile {
             let name = name.trim();
             match (generated(name), self.variables.get(name)) {
                 (Some(value), _) => result.push_str(&value),
-                // Uma variável pode usar outra; o limite corta as que se citam em círculo.
-                (None, Some(value)) if depth < 10 => {
-                    result.push_str(&self.expand(value, depth + 1)?);
+                (None, Some(value)) => {
+                    *budget = budget.checked_sub(1).ok_or(HttpError::EndlessVariables)?;
+                    result.push_str(&self.expand(value, budget)?);
                 }
                 _ => return Err(HttpError::UnknownVariable(name.to_owned())),
             }
@@ -252,7 +256,16 @@ pub fn send(request: &Request) -> Result<Response, HttpError> {
     let mut child = Command::new("curl")
         // `--disable` ignora o `.curlrc`, que poderia mudar o que é enviado.
         .args(["--disable", "--silent", "--show-error", "--compressed", "--globoff"])
-        .args(["--proto", "=http,https", "--max-time", "120", "--config", "-"])
+        .args([
+            "--proto",
+            "=http,https",
+            "--max-time",
+            "120",
+            "--max-filesize",
+            "50M",
+            "--config",
+            "-",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -412,8 +425,8 @@ https://example.com
         assert_eq!(search.url, "http://localhost:5210/api/pedidos?pagina=2&ordem=data");
         let error = file.resolve(&file.requests[0]).unwrap_err().to_string();
         assert!(error.contains("{{valor}}"), "{error}");
-        let file = parse("@a = {{b}}\n@b = {{a}}\nGET {{a}}");
-        assert!(matches!(file.resolve(&file.requests[0]), Err(HttpError::UnknownVariable(_))));
+        let file = parse("@a = {{b}}\n@b = {{a}}{{a}}\nGET {{a}}");
+        assert!(matches!(file.resolve(&file.requests[0]), Err(HttpError::EndlessVariables)));
         let file = parse("GET file:///etc/passwd");
         assert!(matches!(file.resolve(&file.requests[0]), Err(HttpError::BadUrl)));
         assert_eq!(generated("$guid").unwrap().len(), 36);

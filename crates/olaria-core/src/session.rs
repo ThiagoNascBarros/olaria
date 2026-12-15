@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     breakpoint::Breakpoint,
     document::hash,
-    fsutil::{read_json, write_json},
+    fsutil::{read_json, write_atomic, write_json},
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +74,18 @@ impl SessionStore {
         read_json(&self.file(solution))
     }
 
+    /// Guarda em outro lugar o texto não salvo de um documento que não abre mais.
+    pub fn recover(&self, document: &OpenDocument) -> Option<PathBuf> {
+        let text = &document.unsaved.as_ref()?.text;
+        let dir = self.dir.with_file_name("recovered");
+        std::fs::create_dir_all(&dir).ok()?;
+        let name = document.path.file_name()?.to_string_lossy();
+        // O conteúdo no nome: o mesmo texto não se repete, e textos diferentes não se sobrepõem.
+        let file = dir.join(format!("{:016x}-{name}", hash(text.as_bytes())));
+        write_atomic(&file, text.as_bytes()).ok()?;
+        Some(file)
+    }
+
     pub fn save(&self, solution: &Path, session: &Session) -> io::Result<()> {
         write_json(&self.file(solution), session)
     }
@@ -101,6 +113,8 @@ mod tests {
 
         assert_eq!(store.load(Path::new("/a/Loja.slnx")).unwrap(), session);
         assert_eq!(store.load(Path::new("/a%2FLoja.slnx")).unwrap(), Session::default());
+        let recovered = store.recover(&session.documents[0]).unwrap();
+        assert_eq!(std::fs::read_to_string(recovered).unwrap(), "olá\n");
         let deep = PathBuf::from(format!("/{}/É.slnx", "á".repeat(500)));
         store.save(&deep, &session).unwrap();
         assert_eq!(store.load(&deep).unwrap(), session);
