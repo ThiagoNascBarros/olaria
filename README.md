@@ -10,11 +10,11 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 <!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-### 🟩🟩🟩🟩🟧 ┃ ⬜⬜⬜⬜
+### 🟩🟩🟩🟩🟩 ┃ 🟧⬜⬜⬜
 
-**4 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+**5 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
 
-**Etapa atual: 4. Depuração.** A próxima entrega depura com pontos de interrupção, passo a passo, variáveis e pilha de chamadas.
+**Etapa atual: 5. Testes.** A próxima entrega encontra, executa e depura testes pelo Gerenciador de Testes.
 
 | Etapa | Entrega | Situação |
 |---|---|---|
@@ -22,8 +22,8 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 | 1. Editor e solução | Criar projeto de console, abrir `.sln`/`.slnx`, editar, salvar e buscar em arquivos | 🟩 Concluída |
 | 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar | 🟩 Concluída |
 | 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução | 🟩 Concluída |
-| **4. Depuração** | Breakpoints, passo a passo, variáveis, pilha | 🟧 Em andamento |
-| 5. Testes | Explorador de testes, cobertura | ⬜ Pendente |
+| 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | 🟩 Concluída |
+| **5. Testes** | Explorador de testes, cobertura | 🟧 Em andamento |
 | 6. Git | Alterações, histórico, branches, conflitos | ⬜ Pendente |
 | 7. Web | Razor, arquivos `.http`, Hot Reload | ⬜ Pendente |
 | 8. IA e extensões | Assistente, MCP, API de extensões | ⬜ Pendente |
