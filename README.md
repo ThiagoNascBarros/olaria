@@ -10,19 +10,19 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 <!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
 
-### 🟩🟩🟩🟧⬜ ┃ ⬜⬜⬜⬜
+### 🟩🟩🟩🟩🟧 ┃ ⬜⬜⬜⬜
 
-**3 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
+**4 de 9 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
 
-**Etapa atual: 3. Compilar e executar.** A próxima entrega compila, executa e gerencia pacotes sem sair da Olaria.
+**Etapa atual: 4. Depuração.** A próxima entrega depura com pontos de interrupção, passo a passo, variáveis e pilha de chamadas.
 
 | Etapa | Entrega | Situação |
 |---|---|---|
 | 0. Fundação | Janela, painéis encaixáveis, temas claro e escuro | 🟩 Concluída |
 | 1. Editor e solução | Criar projeto de console, abrir `.sln`/`.slnx`, editar, salvar e buscar em arquivos | 🟩 Concluída |
 | 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar | 🟩 Concluída |
-| **3. Compilar e executar** | Build, lista de erros, NuGet, perfis de execução | 🟧 Em andamento |
-| 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | ⬜ Pendente |
+| 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução | 🟩 Concluída |
+| **4. Depuração** | Breakpoints, passo a passo, variáveis, pilha | 🟧 Em andamento |
 | 5. Testes | Explorador de testes, cobertura | ⬜ Pendente |
 | 6. Git | Alterações, histórico, branches, conflitos | ⬜ Pendente |
 | 7. Web | Razor, arquivos `.http`, Hot Reload | ⬜ Pendente |

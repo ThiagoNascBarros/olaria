@@ -1,5 +1,7 @@
 //! A janela da Olaria: liga os eventos das telas ao backend.
 
+mod run;
+
 use std::{
     io,
     path::{Path, PathBuf},
@@ -42,11 +44,14 @@ use olaria_core::{
     solution::{Solution, SolutionError, list_dir},
 };
 
+use run::{BuildKind, RunState};
+
 use crate::{
     actions::{
-        CloseDocument, CloseSolution, FindInFiles, FindReferences, FormatDocument, GoToFile,
-        NewProject, OpenFolder, OpenProject, Quit, RenameSymbol, Save, SaveAll, ShowProblems,
-        ToggleExplorer, ToggleOutput, UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
+        Build, Clean, CloseDocument, CloseSolution, FindInFiles, FindReferences, FormatDocument,
+        GoToFile, ManagePackages, NewProject, NewTerminal, OpenFolder, OpenProject, Quit, Rebuild,
+        RenameSymbol, Run, Save, SaveAll, ShowProblems, Stop, ToggleExplorer, ToggleOutput,
+        UseDarkTheme, UseLightTheme, UseSystemTheme, set_menus,
     },
     assets::AppIcon,
     dialogs::{Choice, Tone, ask, ask_text},
@@ -100,6 +105,7 @@ pub struct Workspace {
     new_project: Option<Open<NewProjectView>>,
     editor: Option<Open<EditorView>>,
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
+    run: RunState,
     go_to_file: Option<Open<GoToFileView>>,
     /// Interrompe a busca anterior quando outra começa.
     search_cancel: Arc<AtomicBool>,
@@ -158,6 +164,7 @@ impl Workspace {
             new_project: None,
             editor: None,
             language: None,
+            run: RunState::default(),
             go_to_file: None,
             search_cancel: Arc::default(),
             last_session: Session::default(),
@@ -330,6 +337,7 @@ impl Workspace {
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
             this.editor =
                 Some(Open { view: editor.clone(), _subscription: subscription, _session: None });
+            this.run = RunState::default();
             this.start_language(&editor, cx);
             this.show(Screen::Editor, window, cx);
             editor
@@ -515,6 +523,8 @@ impl Workspace {
             EditorEvent::OpenAt(path, position) => {
                 self.open_file(editor, path.clone(), Some(*position), window, cx);
             }
+            EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
+            EditorEvent::Log(line) => self.log(line.clone(), cx),
             EditorEvent::ApplyEdits(edits) => self.apply_file_edits(edits.clone(), window, cx),
             EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
@@ -629,15 +639,8 @@ impl Workspace {
                     editor.update(cx, |editor, cx| editor.set_language_status(text, cx)).ok();
                 }
             }),
-            cx.subscribe(&language, move |this, language, event: &LanguageEvent, cx| match event {
-                LanguageEvent::Problems => {
-                    let problems: Vec<_> = language.read(cx).problems().cloned().collect();
-                    editor
-                        .update(cx, |editor, cx| {
-                            editor.problems().update(cx, |panel, cx| panel.set(problems, cx));
-                        })
-                        .ok();
-                }
+            cx.subscribe(&language, move |this, _, event: &LanguageEvent, cx| match event {
+                LanguageEvent::Problems => this.update_problems(cx),
                 LanguageEvent::Log(line) => this.log(line.clone(), cx),
                 LanguageEvent::NeedsRestore(projects) => this.restore(projects.clone(), cx),
             }),
@@ -880,7 +883,10 @@ impl Workspace {
             })
             .collect();
         let active = editor.active().map(|active| active.read(cx).document().path().to_path_buf());
-        Some((editor.solution().path.clone(), Session { documents, active }))
+        Some((
+            editor.solution().path.clone(),
+            Session { documents, active, run: editor.run_choice().clone() },
+        ))
     }
 
     /// Guarda as abas e o texto não salvo pouco depois de cada mudança, para sobreviver a uma
@@ -953,9 +959,10 @@ impl Workspace {
                     (open, document, text, style)
                 })
                 .collect();
-            (documents, session.active)
+            (documents, session.active, session.run)
         });
-        let (documents, active) = loading.await;
+        let (documents, active, run) = loading.await;
+        this.update(cx, |this, cx| this.load_run_options(editor, run, cx)).ok();
         editor
             .update_in(cx, |editor, window, cx| {
                 for (open, mut document, text, style) in documents {
@@ -1179,6 +1186,7 @@ impl Workspace {
                     this.finish_session(cx);
                     this.editor = None;
                     this.language = None;
+                    this.run = RunState::default();
                     this.refresh_recents(window, cx);
                     this.show(Screen::Start, window, cx);
                 })
@@ -1357,6 +1365,23 @@ impl Render for Workspace {
                     if let Some(editor) = this.editor().cloned() {
                         editor.update(cx, |editor, cx| editor.show_problems(window, cx));
                     }
+                }))
+                .on_action(cx.listener(|this, _: &Build, window, cx| {
+                    this.build_solution(BuildKind::Build, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Rebuild, window, cx| {
+                    this.build_solution(BuildKind::Rebuild, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Clean, window, cx| {
+                    this.build_solution(BuildKind::Clean, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Run, window, cx| this.start_program(window, cx)))
+                .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
+                .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
+                    this.open_shell(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ManagePackages, window, cx| {
+                    this.show_packages(window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &RenameSymbol, window, cx| {
                     this.rename_symbol(window, cx);

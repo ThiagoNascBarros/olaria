@@ -1,0 +1,304 @@
+//! Compilar, executar, pacotes e terminais.
+
+use std::{collections::HashMap, path::PathBuf};
+
+use gpui_kit::{App, AppContext as _, Context, Entity, Window};
+use olaria_core::{
+    dotnet::DotnetError,
+    msbuild::{self, parse_diagnostic},
+    problem::{Problem, Severity},
+    process::Cancel,
+    session::RunChoice,
+    solution::SolutionKind,
+};
+
+use super::{Workspace, notify_error};
+use crate::views::editor::{EditorView, RunOptions, TerminalCommand, TerminalEvent, TerminalPanel};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BuildKind {
+    Build,
+    Rebuild,
+    Clean,
+}
+
+/// Compilação em andamento, resultado da última e programa em execução.
+#[derive(Default)]
+pub(super) struct RunState {
+    pub cancel: Option<Cancel>,
+    pub problems: Vec<Problem>,
+    pub program: Option<Entity<TerminalPanel>>,
+}
+
+impl Workspace {
+    /// Descobre o que pode ser executado na solução e escolhe um padrão.
+    pub(super) fn load_run_options(
+        &mut self,
+        editor: &Entity<EditorView>,
+        choice: RunChoice,
+        cx: &mut Context<Self>,
+    ) {
+        let solution = editor.read(cx).solution().clone();
+        let editor = editor.downgrade();
+        let loading = cx.background_spawn(async move {
+            let projects = msbuild::startup_projects(&solution);
+            let profiles: HashMap<_, _> = projects
+                .iter()
+                .map(|project| (project.file.clone(), msbuild::launch_profiles(project)))
+                .collect();
+            RunOptions { projects, profiles }
+        });
+        cx.spawn(async move |_, cx| {
+            let options = loading.await;
+            editor.update(cx, |editor, cx| editor.set_run_options(options, choice, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// Salva tudo e compila. Devolve `false` se não deu certo.
+    fn build(
+        &mut self,
+        kind: BuildKind,
+        target: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Task<bool>> {
+        if self.run.cancel.is_some() {
+            return None;
+        }
+        let editor = self.editor()?.clone();
+        let cancel = Cancel::default();
+        self.run.cancel = Some(cancel.clone());
+        self.run.problems.clear();
+        let release = editor.read(cx).run_choice().release;
+        editor.update(cx, |editor, cx| {
+            editor.output().update(cx, |output, cx| output.clear(cx));
+            editor.show_output(window, cx);
+            editor.set_busy(Some("Compilando..."), cx);
+        });
+        self.update_problems(cx);
+
+        let folder = target.parent().unwrap_or(&target).to_path_buf();
+        let verb = if kind == BuildKind::Clean { "clean" } else { "build" };
+        let mut arguments = vec![verb.into(), target.into_os_string()];
+        let configuration = if release { "Release" } else { "Debug" };
+        arguments.extend(["-c".into(), configuration.into(), "-nologo".into()]);
+        // O formato clássico, uma linha por erro, é o que dá para interpretar.
+        arguments.extend(["-v".into(), "minimal".into(), "-tl:off".into()]);
+        if kind == BuildKind::Rebuild {
+            arguments.push("--no-incremental".into());
+        }
+        let dotnet = self.dotnet.clone();
+        let dirty = self.dirty(cx);
+        Some(cx.spawn_in(window, async move |this, cx| {
+            for panel in dirty {
+                if !Self::save_document(&this, &panel, cx).await {
+                    this.update(cx, |this, cx| this.finish_build(cx)).ok();
+                    return false;
+                }
+            }
+            let (sender, lines) = async_channel::unbounded();
+            let building = cx.background_spawn(async move {
+                dotnet.run_until(&arguments, &folder, &cancel, &|line| {
+                    sender.try_send(line).ok();
+                })
+            });
+            while let Ok(line) = lines.recv().await {
+                let mut batch = vec![line];
+                while let Ok(line) = lines.try_recv() {
+                    batch.push(line);
+                }
+                this.update(cx, |this, cx| this.on_build_lines(batch, cx)).ok();
+            }
+            let result = building.await;
+            let succeeded = result.is_ok();
+            this.update_in(cx, |this, window, cx| {
+                this.finish_build(cx);
+                match result {
+                    Ok(()) => {}
+                    Err(DotnetError::Cancelled) => this.log("Compilação interrompida.", cx),
+                    // Os erros de compilação já estão na lista; os outros só aparecem aqui.
+                    Err(DotnetError::Failed { .. }) if this.has_build_errors() => {
+                        if let Some(editor) = this.editor().cloned() {
+                            editor.update(cx, |editor, cx| editor.show_problems(window, cx));
+                        }
+                    }
+                    Err(error) => notify_error(error.to_string(), window, cx),
+                }
+            })
+            .ok();
+            succeeded
+        }))
+    }
+
+    fn has_build_errors(&self) -> bool {
+        self.run.problems.iter().any(|problem| problem.severity == Severity::Error)
+    }
+
+    fn on_build_lines(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
+        let before = self.run.problems.len();
+        for line in lines {
+            // O MSBuild repete todos os erros no resumo final.
+            if let Some(problem) = parse_diagnostic(&line)
+                && !self.run.problems.contains(&problem)
+            {
+                self.run.problems.push(problem);
+            }
+            self.log(line, cx);
+        }
+        if self.run.problems.len() != before {
+            self.update_problems(cx);
+        }
+    }
+
+    fn finish_build(&mut self, cx: &mut Context<Self>) {
+        self.run.cancel = None;
+        if let Some(editor) = self.editor().cloned() {
+            editor.update(cx, |editor, cx| editor.set_busy(None, cx));
+        }
+        self.update_problems(cx);
+    }
+
+    /// Junta os erros ao vivo com os da última compilação. Para um arquivo que o servidor de C#
+    /// está acompanhando, valem só os dele, que refletem o que foi digitado depois.
+    pub(super) fn update_problems(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor().cloned() else { return };
+        let mut problems = self.run.problems.clone();
+        if let Some((language, _)) = &self.language {
+            let language = language.read(cx);
+            problems.retain(|problem| !language.covers(&problem.path));
+            problems.extend(language.problems().cloned());
+        }
+        editor.read(cx).problems().clone().update(cx, |panel, cx| panel.set(problems, cx));
+    }
+
+    pub(super) fn build_solution(
+        &mut self,
+        kind: BuildKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.editor() else { return };
+        let editor = editor.read(cx);
+        let target = match editor.solution().kind {
+            SolutionKind::Folder => editor.run_choice().project.clone(),
+            _ => Some(editor.solution().path.clone()),
+        };
+        let Some(target) = target else {
+            return notify_error("Não há um projeto para compilar nesta pasta.", window, cx);
+        };
+        if let Some(building) = self.build(kind, target, window, cx) {
+            building.detach();
+        }
+    }
+
+    /// Compila o projeto escolhido e o executa em um terminal.
+    pub(super) fn start_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor().cloned() else { return };
+        let choice = editor.read(cx).run_choice().clone();
+        let Some(project) = choice.project.clone() else {
+            let message = "Esta solução não tem um projeto executável.";
+            return notify_error(message, window, cx);
+        };
+        self.stop_program(cx);
+        let Some(building) = self.build(BuildKind::Build, project.clone(), window, cx) else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            if !building.await {
+                return;
+            }
+            this.update_in(cx, |this, window, cx| {
+                let configuration = if choice.release { "Release" } else { "Debug" };
+                let mut arguments: Vec<String> =
+                    ["run", "--no-build", "-c", configuration, "--project"]
+                        .map(String::from)
+                        .to_vec();
+                arguments.push(project.to_string_lossy().into_owned());
+                match choice.profile {
+                    Some(profile) => arguments.extend(["--launch-profile".into(), profile]),
+                    None => arguments.push("--no-launch-profile".into()),
+                }
+                let name = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                let panel = this.open_terminal(
+                    TerminalCommand {
+                        title: name.into(),
+                        folder: project.parent().unwrap_or(&project).to_path_buf(),
+                        program: Some((this.dotnet.program().to_string_lossy().into(), arguments)),
+                        environment: HashMap::from([("DOTNET_NOLOGO".into(), "1".into())]),
+                    },
+                    window,
+                    cx,
+                );
+                this.run.program = panel;
+                this.update_running(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Interrompe a compilação ou o programa em execução.
+    pub(super) fn stop_program(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = &self.run.cancel {
+            cancel.cancel();
+        }
+        if let Some(program) = self.run.program.take() {
+            program.update(cx, |program, cx| program.stop(cx));
+        }
+        self.update_running(cx);
+    }
+
+    pub(super) fn update_running(&mut self, cx: &mut Context<Self>) {
+        let running = self.run.program.as_ref().is_some_and(|p| p.read(cx).is_running());
+        if let Some(editor) = self.editor().cloned() {
+            editor.update(cx, |editor, cx| editor.set_running(running, cx));
+        }
+    }
+
+    pub(super) fn open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor() else { return };
+        let folder = editor.read(cx).solution().root.clone();
+        let command = TerminalCommand { title: "Terminal".into(), folder, ..Default::default() };
+        self.open_terminal(command, window, cx);
+    }
+
+    fn open_terminal(
+        &mut self,
+        command: TerminalCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<TerminalPanel>> {
+        let editor = self.editor()?.clone();
+        Some(editor.update(cx, |editor, cx| editor.add_terminal(command, window, cx)))
+    }
+
+    pub(super) fn on_terminal_event(
+        &mut self,
+        panel: &Entity<TerminalPanel>,
+        event: &TerminalEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if *event == TerminalEvent::CloseRequested {
+            panel.update(cx, |panel, cx| panel.stop(cx));
+            if let Some(editor) = self.editor().cloned() {
+                editor.update(cx, |editor, cx| editor.remove_terminal(panel, window, cx));
+            }
+        }
+        self.update_running(cx);
+    }
+
+    pub(super) fn show_packages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor().cloned() else { return };
+        let dotnet = self.dotnet.clone();
+        editor.update(cx, |editor, cx| editor.show_packages(dotnet, window, cx));
+    }
+
+    /// Texto dos terminais abertos, para os testes.
+    pub fn terminal_text(&self, cx: &App) -> String {
+        let Some(editor) = self.editor() else { return String::new() };
+        let terminals = editor.read(cx).terminals();
+        terminals.map(|panel| panel.read(cx).contents()).collect::<Vec<_>>().join("\n")
+    }
+}

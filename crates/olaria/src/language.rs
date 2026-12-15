@@ -147,6 +147,11 @@ impl CSharp {
         self.documents.values().flat_map(|document| &document.problems)
     }
 
+    /// Se os erros deste arquivo já vêm do servidor, ao vivo.
+    pub fn covers(&self, path: &Path) -> bool {
+        self.status == LanguageStatus::Ready && self.documents.contains_key(path)
+    }
+
     fn fail(&mut self, message: String, cx: &mut Context<Self>) {
         cx.emit(LanguageEvent::Log(format!("C#: {message}")));
         self.client = None;

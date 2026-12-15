@@ -14,6 +14,16 @@ use crate::fsutil::{read_json, write_json};
 pub struct Session {
     pub documents: Vec<OpenDocument>,
     pub active: Option<PathBuf>,
+    pub run: RunChoice,
+}
+
+/// O que o botão Iniciar executa.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunChoice {
+    pub project: Option<PathBuf>,
+    pub profile: Option<String>,
+    pub release: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +84,7 @@ mod tests {
                 unsaved: Some(Unsaved { text: "olá\n".into(), disk_hash: u64::MAX }),
             }],
             active: Some("/a/Program.cs".into()),
+            run: RunChoice { release: true, ..Default::default() },
         };
         store.save(Path::new("/a/Loja.slnx"), &session).unwrap();
 

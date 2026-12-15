@@ -9,6 +9,8 @@ use std::{
     thread,
 };
 
+use crate::process::Cancel;
+
 #[derive(Debug, thiserror::Error)]
 pub enum DotnetError {
     #[error("O .NET SDK não foi encontrado. Instale o pacote dotnet-sdk-10.0 e tente de novo.")]
@@ -17,6 +19,8 @@ pub enum DotnetError {
     Io(#[from] io::Error),
     #[error("O dotnet terminou com erro (código {code}).{}", detail(.output))]
     Failed { code: i32, output: String },
+    #[error("Interrompido.")]
+    Cancelled,
     #[error("O dotnet informou uma versão que não reconheço: {0:?}")]
     UnknownVersion(String),
 }
@@ -99,6 +103,25 @@ impl Dotnet {
         command
     }
 
+    /// Executa e devolve a saída inteira, para comandos que respondem em JSON.
+    pub fn capture(&self, args: &[&str], cwd: &Path) -> Result<String, DotnetError> {
+        let output = self.command().args(args).current_dir(cwd).output().map_err(spawn_error)?;
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        if output.status.success() {
+            return Ok(text);
+        }
+        let errors = String::from_utf8_lossy(&output.stderr);
+        Err(DotnetError::Failed {
+            code: output.status.code().unwrap_or(-1),
+            output: if errors.trim().is_empty() { text } else { errors.into_owned() },
+        })
+    }
+
+    /// Caminho do programa, para abri-lo em um terminal.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
     /// Versão que valeria para um projeto em `cwd`, respeitando um `global.json` acima dela.
     pub fn sdk_version(&self, cwd: &Path) -> Result<SdkVersion, DotnetError> {
         let output =
@@ -117,17 +140,30 @@ impl Dotnet {
     ///
     /// `on_line` é chamada de duas threads, uma por fluxo, para que nenhum dos dois encha o
     /// buffer e trave o processo.
-    ///
-    /// shortcut: espera os fluxos fecharem e não pode ser cancelada; basta para `new` e `sln`, mas
-    /// o build vai precisar de cancelamento, porque deixa processos abertos em segundo plano.
     pub fn run(
         &self,
         args: &[OsString],
         cwd: &Path,
         on_line: &(dyn Fn(String) + Sync),
     ) -> Result<(), DotnetError> {
+        self.run_until(args, cwd, &Cancel::default(), on_line)
+    }
+
+    /// Como [`Dotnet::run`], mas pode ser interrompido.
+    pub fn run_until(
+        &self,
+        args: &[OsString],
+        cwd: &Path,
+        cancel: &Cancel,
+        on_line: &(dyn Fn(String) + Sync),
+    ) -> Result<(), DotnetError> {
         on_line(format!("> dotnet {}", display_args(args)));
-        let mut child = self.command().args(args).current_dir(cwd).spawn().map_err(spawn_error)?;
+        let mut command = self.command();
+        Cancel::isolate(command.args(args).current_dir(cwd));
+        // Os nós que o MSBuild deixa abertos herdariam a saída e a espera não terminaria.
+        command.env("MSBUILDDISABLENODEREUSE", "1").env("UseSharedCompilation", "false");
+        let mut child = command.spawn().map_err(spawn_error)?;
+        cancel.started(child.id());
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
 
         let (output, errors) = thread::scope(|scope| {
@@ -136,6 +172,10 @@ impl Dotnet {
         });
 
         let status = child.wait()?;
+        cancel.finished();
+        if cancel.is_cancelled() {
+            return Err(DotnetError::Cancelled);
+        }
         if status.success() {
             return Ok(());
         }

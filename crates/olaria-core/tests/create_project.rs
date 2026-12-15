@@ -7,6 +7,7 @@ use std::{
 
 use olaria_core::{
     dotnet::{Dotnet, DotnetError},
+    process::Cancel,
     project::{CreateError, NewProject},
     solution::Solution,
 };
@@ -121,4 +122,26 @@ fn created_project_opens_and_builds_with_the_real_sdk() {
         let output = status.unwrap();
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Hello, World!", "{output:?}");
     }
+}
+
+#[test]
+fn cancelling_stops_the_process_and_its_children() {
+    let tools = tempfile::tempdir().unwrap();
+    let dotnet = fake_dotnet(
+        tools.path(),
+        "[ \"$1\" = --version ] && exit; echo inicio; sleep 60 & sleep 60",
+    );
+    let cancel = Cancel::default();
+    let start = std::time::Instant::now();
+    let result = dotnet.run_until(&[], tools.path(), &cancel, &|line| {
+        if line == "inicio" {
+            cancel.cancel();
+        }
+    });
+    assert!(matches!(result, Err(DotnetError::Cancelled)));
+    assert!(start.elapsed().as_secs() < 30);
+    assert!(matches!(
+        dotnet.run_until(&[], tools.path(), &cancel, &|_| {}),
+        Err(DotnetError::Cancelled)
+    ));
 }

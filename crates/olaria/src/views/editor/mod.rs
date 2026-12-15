@@ -4,7 +4,9 @@ mod document;
 mod explorer;
 mod find;
 mod output;
+mod packages;
 mod problems;
+mod terminal;
 
 use std::{
     collections::HashMap,
@@ -12,14 +14,15 @@ use std::{
 };
 
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window,
+    Action, App, AppContext as _, Context, Entity, EventEmitter, Focusable as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
     component::{
         ActiveTheme as _, Disableable as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         dock::{DockArea, DockLayout, DockPlacement, DockSkin, PanelId, PanelStyle, panel_handle},
         h_flex,
         input::{Redo, Undo},
+        menu::{DropdownMenu as _, PopupMenuItem},
         v_flex,
     },
     div,
@@ -28,19 +31,23 @@ use gpui_kit::{
 };
 use olaria_core::{
     document::Document,
+    dotnet::Dotnet,
     editorconfig::EditorStyle,
     search::{SearchQuery, SearchResults},
-    solution::{DirEntry, Solution},
+    session::RunChoice,
+    solution::{DirEntry, Project, Solution},
 };
 
 pub use document::{DocumentEvent, DocumentPanel};
 pub use explorer::{ExplorerEvent, ExplorerPanel};
 pub use find::{FindEvent, FindPanel};
 pub use output::OutputPanel;
+pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
+pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 
 use crate::{
-    actions::{NewProject, OpenProject, Save, SaveAll},
+    actions::{NewProject, OpenProject, Run, Save, SaveAll, Stop},
     assets::AppIcon,
     language::FileEdits,
     theme::accents,
@@ -54,6 +61,16 @@ pub enum EditorEvent {
     Search(SearchQuery),
     CloseRequested(Entity<DocumentPanel>),
     ApplyEdits(FileEdits),
+    Terminal(Entity<TerminalPanel>, TerminalEvent),
+    Log(String),
+}
+
+/// O que pode ser iniciado na solução.
+#[derive(Debug, Clone, Default)]
+pub struct RunOptions {
+    pub projects: Vec<Project>,
+    /// Perfis de execução de cada projeto.
+    pub profiles: HashMap<PathBuf, Vec<String>>,
 }
 
 pub struct EditorView {
@@ -65,6 +82,12 @@ pub struct EditorView {
     problems: Entity<ProblemsPanel>,
     /// Situação do suporte a C#, para a barra de status.
     language: SharedString,
+    run_options: RunOptions,
+    run_choice: RunChoice,
+    busy: Option<&'static str>,
+    running: bool,
+    terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
+    packages: Option<(Entity<PackagesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
     _subscriptions: [Subscription; 3],
@@ -118,6 +141,12 @@ impl EditorView {
             find,
             problems,
             language: SharedString::default(),
+            run_options: RunOptions::default(),
+            run_choice: RunChoice::default(),
+            busy: None,
+            running: false,
+            terminals: Vec::new(),
+            packages: None,
             documents: Vec::new(),
             active: None,
             _subscriptions: subscriptions,
@@ -138,6 +167,120 @@ impl EditorView {
 
     pub fn problems(&self) -> &Entity<ProblemsPanel> {
         &self.problems
+    }
+
+    pub fn run_choice(&self) -> &RunChoice {
+        &self.run_choice
+    }
+
+    /// Recebe as opções e aproveita a escolha da sessão anterior no que ela ainda valer.
+    pub fn set_run_options(
+        &mut self,
+        options: RunOptions,
+        choice: RunChoice,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_options = options;
+        self.run_choice = choice;
+        self.fix_run_choice();
+        cx.notify();
+    }
+
+    fn fix_run_choice(&mut self) {
+        let projects = &self.run_options.projects;
+        let is_valid = |file: &PathBuf| projects.iter().any(|project| project.file == *file);
+        if !self.run_choice.project.as_ref().is_some_and(is_valid) {
+            self.run_choice.project = projects.first().map(|project| project.file.clone());
+        }
+        let profiles = self.profiles();
+        if !self.run_choice.profile.as_ref().is_some_and(|profile| profiles.contains(profile)) {
+            self.run_choice.profile = profiles.first().cloned();
+        }
+    }
+
+    fn profiles(&self) -> Vec<String> {
+        let project = self.run_choice.project.as_ref();
+        project.and_then(|file| self.run_options.profiles.get(file)).cloned().unwrap_or_default()
+    }
+
+    fn change_run(&mut self, change: impl FnOnce(&mut RunChoice), cx: &mut Context<Self>) {
+        change(&mut self.run_choice);
+        self.fix_run_choice();
+        cx.notify();
+    }
+
+    /// Texto da barra de status durante um trabalho demorado.
+    pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
+        self.busy = busy;
+        cx.notify();
+    }
+
+    pub fn set_running(&mut self, running: bool, cx: &mut Context<Self>) {
+        self.running = running;
+        cx.notify();
+    }
+
+    pub fn terminals(&self) -> impl Iterator<Item = &Entity<TerminalPanel>> {
+        self.terminals.iter().map(|(panel, _)| panel)
+    }
+
+    pub fn add_terminal(
+        &mut self,
+        command: TerminalCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TerminalPanel> {
+        let panel = cx.new(|cx| TerminalPanel::new(command, cx));
+        let subscription = cx.subscribe(&panel, |_, panel, event: &TerminalEvent, cx| {
+            cx.emit(EditorEvent::Terminal(panel, event.clone()));
+        });
+        self.terminals.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Bottom, window, cx);
+        let focus = panel.focus_handle(cx);
+        focus.focus(window, cx);
+        panel
+    }
+
+    pub fn remove_terminal(
+        &mut self,
+        panel: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminals.retain(|(terminal, _)| terminal != panel);
+        self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+        cx.notify();
+    }
+
+    pub fn show_packages(&mut self, dotnet: Dotnet, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = &self.packages {
+            return self.show_panel(&panel.clone(), DockPlacement::Center, window, cx);
+        }
+        let projects = self.solution.projects().into_iter().filter(|project| project.exists);
+        let projects = projects.cloned().collect();
+        let panel = cx.new(|cx| PackagesPanel::new(dotnet, projects, window, cx));
+        let subscription =
+            cx.subscribe_in(&panel, window, |this, panel, event, window, cx| match event {
+                PackagesEvent::Log(line) => cx.emit(EditorEvent::Log(line.clone())),
+                PackagesEvent::CloseRequested => {
+                    this.packages = None;
+                    this.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+                }
+            });
+        self.packages = Some((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    pub fn show_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.output.clone(), DockPlacement::Bottom, window, cx);
     }
 
     pub fn show_problems(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -191,7 +334,7 @@ impl EditorView {
     ) {
         let id = PanelId::from(panel.entity_id());
         self.dock.update(cx, |dock, cx| {
-            if !dock.is_dock_open(placement) {
+            if placement != DockPlacement::Center && !dock.is_dock_open(placement) {
                 dock.toggle_dock(placement, window, cx);
             }
             dock.select_panel(id, window, cx);
@@ -304,6 +447,7 @@ impl EditorView {
     }
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let run = self.render_run_controls(cx);
         let colors = accents(cx);
         let has_document = self.active.is_some();
         let is_dirty = self.active.as_ref().is_some_and(|active| active.read(cx).is_dirty());
@@ -374,6 +518,105 @@ impl EditorView {
             .child(separator())
             .child(edit("tool-undo", AppIcon::Undo, "Desfazer (Ctrl+Z)", &Undo))
             .child(edit("tool-redo", AppIcon::Redo, "Refazer (Ctrl+Y)", &Redo))
+            .child(separator())
+            .child(run)
+    }
+
+    /// Configuração, projeto, perfil e os botões Iniciar e Parar.
+    fn render_run_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity();
+        let menu =
+            |id: &'static str, label: SharedString, hint: &'static str, items: Vec<RunItem>| {
+                let this = this.clone();
+                Button::new(id)
+                    .small()
+                    .outline()
+                    .label(label)
+                    .accessibility_label(hint)
+                    .tooltip(hint)
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for RunItem { label, checked, change } in items.clone() {
+                            let this = this.clone();
+                            let item = PopupMenuItem::new(label).checked(checked).on_click(
+                                move |_, _, cx| {
+                                    let change = change.clone();
+                                    this.update(cx, |this, cx| {
+                                        this.change_run(|choice| *choice = change, cx);
+                                    });
+                                },
+                            );
+                            menu = menu.item(item);
+                        }
+                        menu
+                    })
+            };
+        let choice = &self.run_choice;
+        let item = |label: String, checked: bool, change: RunChoice| RunItem {
+            label: label.into(),
+            checked,
+            change,
+        };
+        let configurations = [("Debug", false), ("Release", true)].map(|(name, release)| {
+            item(name.into(), choice.release == release, RunChoice { release, ..choice.clone() })
+        });
+        let projects = self.run_options.projects.iter().map(|project| {
+            let change = RunChoice {
+                project: Some(project.file.clone()),
+                profile: None,
+                release: choice.release,
+            };
+            item(project.name.clone(), choice.project.as_ref() == Some(&project.file), change)
+        });
+        let projects: Vec<_> = projects.collect();
+        let profiles = self.profiles().into_iter().map(|profile| {
+            let checked = choice.profile.as_ref() == Some(&profile);
+            item(profile.clone(), checked, RunChoice { profile: Some(profile), ..choice.clone() })
+        });
+        let profiles: Vec<_> = profiles.collect();
+
+        let project = projects.iter().find(|project| project.checked);
+        let project = project.map(|project| project.label.clone());
+        let is_active = self.running || self.busy.is_some();
+        let configuration = if choice.release { "Release" } else { "Debug" };
+        h_flex()
+            .gap_1p5()
+            .child(menu(
+                "run-configuration",
+                configuration.into(),
+                "Configuração",
+                configurations.to_vec(),
+            ))
+            .when(projects.len() > 1, |bar| {
+                let label = project.clone().unwrap_or_default();
+                bar.child(menu("run-project", label, "Projeto de inicialização", projects))
+            })
+            .when(profiles.len() > 1, |bar| {
+                let label = choice.profile.clone().unwrap_or_default().into();
+                bar.child(menu("run-profile", label, "Perfil de execução", profiles))
+            })
+            .child(
+                Button::new("run")
+                    .small()
+                    .outline()
+                    .icon(Icon::new(AppIcon::Play).text_color(cx.theme().success))
+                    .label(project.clone().unwrap_or_else(|| "Iniciar".into()))
+                    .tooltip("Iniciar (F5)")
+                    .accessibility_label("Iniciar")
+                    .disabled(project.is_none() || self.busy.is_some())
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(Run), cx)),
+            )
+            .when(is_active, |bar| {
+                bar.child(
+                    Button::new("stop")
+                        .small()
+                        .ghost()
+                        .icon(Icon::new(AppIcon::Stop).text_color(cx.theme().danger))
+                        .tooltip("Parar (Shift+F5)")
+                        .accessibility_label("Parar")
+                        .on_click(|_, window, cx| window.dispatch_action(Box::new(Stop), cx)),
+                )
+            })
     }
 
     fn render_status(&self, cx: &App) -> impl IntoElement + use<> {
@@ -381,17 +624,29 @@ impl EditorView {
             h_flex().h(px(26.)).px_3().gap_4().text_xs().text_color(cx.theme().muted_foreground);
         let language = self.language.clone();
         let Some(active) = self.active.as_ref().map(|active| active.read(cx)) else {
-            return bar.child("Pronto").child(div().flex_1()).child(language);
+            return bar.child(self.busy.unwrap_or("Pronto")).child(div().flex_1()).child(language);
         };
         let (line, column) = active.cursor(cx);
         let document = active.document();
-        bar.child(if active.is_dirty() { "Alterações não salvas" } else { "Pronto" })
+        let idle = match (self.running, active.is_dirty()) {
+            (true, _) => "Em execução",
+            (false, true) => "Alterações não salvas",
+            (false, false) => "Pronto",
+        };
+        bar.child(self.busy.unwrap_or(idle))
             .child(div().flex_1())
             .child(language)
             .child(format!("Ln {line}, Col {column}"))
             .child(document.line_ending().label())
             .child(document.encoding().label())
     }
+}
+
+#[derive(Clone)]
+struct RunItem {
+    label: SharedString,
+    checked: bool,
+    change: RunChoice,
 }
 
 impl Render for EditorView {
