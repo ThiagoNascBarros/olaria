@@ -85,5 +85,5 @@ fn finds_runs_and_debugs_tests() {
     ui.shot("52-depurando-teste");
     ui.press("f5");
     ui.wait_until("o teste terminar", |ui| ui.tests(TestsPanel::counts) == (1, 1, 0));
-    assert!(!ui.debugger(Debugger::is_active));
+    ui.wait_until("o depurador sair", |ui| !ui.debugger(Debugger::is_active));
 }
