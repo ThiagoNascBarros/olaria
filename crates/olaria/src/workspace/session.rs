@@ -1,0 +1,183 @@
+//! Sessão: abas guardadas por solução.
+
+use std::{path::PathBuf, time::Duration};
+
+use gpui_kit::{App, AppContext as _, AsyncWindowContext, Context, Entity, Task, WeakEntity};
+use olaria_core::{
+    config::session::{OpenDocument, Session, Unsaved as UnsavedText},
+    editing::{document::Document, editorconfig::EditorStyle},
+};
+
+use super::{Workspace, git::GitState, notify_error, run::RunState};
+use crate::views::editor::EditorView;
+
+impl Workspace {
+    pub(super) fn session(&self, cx: &App) -> Option<(PathBuf, Session)> {
+        let editor = self.editor()?.read(cx);
+        let documents = editor
+            .documents()
+            .map(|panel| {
+                let panel = panel.read(cx);
+                let document = panel.document();
+                let (line, column) = panel.cursor(cx);
+                OpenDocument {
+                    path: document.path().to_path_buf(),
+                    cursor: (line - 1, column - 1),
+                    unsaved: panel.is_dirty().then(|| UnsavedText {
+                        text: panel.text(cx).into(),
+                        disk_hash: document.disk_hash(),
+                    }),
+                }
+            })
+            .collect();
+        let active = editor.active().map(|active| active.read(cx).document().path().to_path_buf());
+        Some((
+            editor.solution().path.clone(),
+            Session {
+                documents,
+                active,
+                run: editor.run_choice().clone(),
+                breakpoints: editor.debugger().read(cx).breakpoints().to_vec(),
+            },
+        ))
+    }
+
+    /// Guarda as abas e o texto não salvo pouco depois de cada mudança, para sobreviver a uma
+    /// queda do aplicativo ou da máquina.
+    pub(super) fn schedule_session_save(&mut self, cx: &mut Context<Self>) {
+        // Não reinicia a espera: o cursor piscando também notifica, e ela nunca terminaria.
+        if self.session_task.is_some() {
+            return;
+        }
+        let timer = cx.background_executor().timer(Duration::from_secs(1));
+        self.session_task = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            if let Ok(saving) = this.update(cx, Self::save_session) {
+                saving.await;
+            }
+            this.update(cx, |this, _| this.session_task = None).ok();
+        }));
+    }
+
+    pub(super) fn save_session(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let Some((solution, session)) = self.session(cx) else { return Task::ready(()) };
+        if session == self.last_session {
+            return Task::ready(());
+        }
+        self.last_session = session.clone();
+        let sessions = self.sessions.clone();
+        cx.background_spawn(async move {
+            // Falhar aqui não atrapalha o trabalho: só a restauração deixa de acontecer.
+            if let Err(error) = sessions.save(&solution, &session) {
+                eprintln!("Não foi possível guardar a sessão: {error}");
+            }
+        })
+    }
+
+    /// Encerra a sessão da solução aberta. O que o usuário não salvou aqui foi descartado por ele,
+    /// então não pode voltar depois.
+    ///
+    /// Grava na própria thread da interface: é pouco, e a janela pode estar prestes a fechar.
+    pub(super) fn finish_session(&mut self, cx: &mut Context<Self>) {
+        self.session_task = None;
+        // Com a janela fechando, nada disto seria encerrado sozinho.
+        self.stop_program(cx);
+        self.run = RunState::default();
+        self.git = GitState::default();
+        if self.editor.as_ref().is_none_or(|open| open.session_observer.is_none()) {
+            // As abas ainda estavam voltando: gravar agora apagaria as que faltam.
+            return;
+        }
+        let Some((solution, mut session)) = self.session(cx) else { return };
+        for document in &mut session.documents {
+            document.unsaved = None;
+        }
+        if let Err(error) = self.sessions.save(&solution, &session) {
+            eprintln!("Não foi possível guardar a sessão: {error}");
+        }
+    }
+
+    /// Reabre as abas da última vez em que a solução foi usada. Devolve `false` se a sessão existe
+    /// mas não pôde ser lida.
+    pub(super) async fn restore_session(
+        this: &WeakEntity<Self>,
+        editor: &Entity<EditorView>,
+        cx: &mut AsyncWindowContext,
+    ) -> bool {
+        let solution = editor.read_with(cx, |editor, _| editor.solution().path.clone());
+        let Ok(sessions) = this.read_with(cx, |this, _| this.sessions.clone()) else {
+            return false;
+        };
+        let loading = cx.background_spawn(async move {
+            let loaded = sessions.load(&solution);
+            let problem = loaded.as_ref().err().map(ToString::to_string);
+            let session = loaded.unwrap_or_default();
+            let mut recovered = Vec::new();
+            let documents: Vec<_> = session
+                .documents
+                .into_iter()
+                .filter_map(|open| {
+                    match Document::open(&open.path) {
+                        Ok((document, text)) => Some((open, document, text)),
+                        // Um arquivo apagado não volta, mas o texto não salvo não pode sumir.
+                        Err(_) => {
+                            recovered.extend(sessions.recover(&open));
+                            None
+                        }
+                    }
+                })
+                .map(|(open, document, text)| {
+                    let style = EditorStyle::for_file(&open.path);
+                    (open, document, text, style)
+                })
+                .collect();
+            (documents, session.active, session.run, session.breakpoints, recovered, problem)
+        });
+        let (documents, active, run, breakpoints, recovered, problem) = loading.await;
+        cx.update(|window, cx| {
+            for file in recovered {
+                let message = format!(
+                    "Um arquivo com alterações não salvas não existe mais. O texto está em {}",
+                    file.display()
+                );
+                notify_error(message, window, cx);
+            }
+            if let Some(problem) = &problem {
+                let message = format!("Não foi possível ler as abas da última vez: {problem}");
+                notify_error(message, window, cx);
+            }
+        })
+        .ok();
+        let debugger = editor.read_with(cx, |editor, _| editor.debugger().clone());
+        debugger.update(cx, |debugger, cx| debugger.set_breakpoints(breakpoints, cx));
+        this.update(cx, |this, cx| this.load_run_options(editor, run, cx)).ok();
+        editor
+            .update_in(cx, |editor, window, cx| {
+                for (open, mut document, text, style) in documents {
+                    if let Some(unsaved) = &open.unsaved {
+                        document.set_disk_hash(unsaved.disk_hash);
+                    }
+                    let panel = editor.add_document(document, text, style, window, cx);
+                    panel.update(cx, |panel, cx| {
+                        if let Some(unsaved) = open.unsaved {
+                            panel.restore_unsaved(unsaved.text, window, cx);
+                        }
+                        panel.go_to(open.cursor, window, cx);
+                    });
+                }
+                if let Some(panel) = active.and_then(|path| editor.find(&path, cx)) {
+                    editor.activate(&panel, window, cx);
+                }
+            })
+            .ok();
+        let panels: Vec<_> =
+            editor.read_with(cx, |editor, _| editor.documents().cloned().collect());
+        this.update(cx, |this, cx| {
+            for panel in panels {
+                this.attach_language(&panel, cx);
+            }
+        })
+        .ok();
+        problem.is_none()
+    }
+}
