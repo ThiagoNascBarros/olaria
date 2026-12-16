@@ -14,8 +14,8 @@ use ignore::{WalkBuilder, WalkState, overrides::OverrideBuilder};
 use regex::{Regex, RegexBuilder};
 
 use crate::{
-    document::{MAX_BYTES, decode_text},
-    solution::Solution,
+    dotnet::solution::Solution,
+    editing::document::{MAX_BYTES, decode_text},
 };
 
 const MAX_MATCHES: usize = 2_000;

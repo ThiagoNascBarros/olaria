@@ -11,9 +11,11 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::{
-    dotnet::{Dotnet, DotnetError},
-    problem::{Problem, Severity},
-    solution::{Project, Solution},
+    dotnet::{
+        Dotnet, DotnetError,
+        solution::{Project, Solution},
+    },
+    language::problem::{Problem, Severity},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

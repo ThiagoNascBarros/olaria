@@ -17,10 +17,12 @@ use gpui_kit::{
 };
 use lsp_types::{Hover, HoverContents, InlayHint, InlayHintLabel, MarkupContent, MarkupKind};
 use olaria_core::{
-    breakpoint::{Breakpoint, line_after_edit},
-    dap::{DapClient, DapEvent, Launch, Netcoredbg},
-    rpc::RpcError,
-    settings::AppDirs,
+    config::settings::AppDirs,
+    debug::{
+        breakpoint::{Breakpoint, line_after_edit},
+        dap::{DapClient, DapEvent, Launch, Netcoredbg},
+    },
+    protocol::rpc::RpcError,
 };
 use serde_json::{Value, json};
 

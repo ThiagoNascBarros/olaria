@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, fs, ops::Range, path::PathBuf};
 
-use crate::{
+use crate::editing::{
     document::decode_text,
     search::{FileMatches, LineMatch, SearchResults},
 };

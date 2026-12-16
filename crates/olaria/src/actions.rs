@@ -1,7 +1,7 @@
 //! Ações e atalhos do aplicativo.
 
 use gpui_kit::{Action, App, KeyBinding, NoAction, actions, component::input};
-use olaria_core::settings::AutoSave;
+use olaria_core::config::settings::AutoSave;
 
 actions!([
     NewProject,

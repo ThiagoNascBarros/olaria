@@ -210,7 +210,7 @@ impl DebugPanel {
 
     fn render_breakpoints(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let points = self.debugger.read(cx).breakpoints().to_vec();
-        let render = |(index, point): (usize, olaria_core::breakpoint::Breakpoint)| {
+        let render = |(index, point): (usize, olaria_core::debug::breakpoint::Breakpoint)| {
             let name = point.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let label = format!("{name}, linha {}", point.line + 1);
             let open = OpenBreakpoint(point.path.clone(), point.line);

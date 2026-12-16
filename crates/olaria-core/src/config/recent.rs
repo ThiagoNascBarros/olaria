@@ -9,7 +9,7 @@ use std::{
 use jiff::{Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
-use crate::fsutil::{read_json, write_json};
+use crate::support::fs::{read_json, write_json};
 
 const MAX_UNPINNED: usize = 30;
 

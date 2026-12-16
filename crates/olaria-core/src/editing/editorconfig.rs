@@ -6,7 +6,7 @@ use ec4rs::property::{
     EndOfLine, FinalNewline, IndentSize, IndentStyle, MaxLineLen, TabWidth, TrimTrailingWs,
 };
 
-use crate::document::LineEnding;
+use crate::editing::document::LineEnding;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EditorStyle {

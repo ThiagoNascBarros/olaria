@@ -22,7 +22,7 @@ use gpui_kit::{
     px, uniform_list,
 };
 use jiff::tz::TimeZone;
-use olaria_core::git::{Branch, Change, ChangeKind, Commit, Status};
+use olaria_core::vcs::git::{Branch, Change, ChangeKind, Commit, Status};
 
 use crate::{
     assets::AppIcon,

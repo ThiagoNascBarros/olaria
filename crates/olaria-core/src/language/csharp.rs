@@ -8,8 +8,8 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::{
-    dotnet::{Dotnet, DotnetError},
+use crate::dotnet::{
+    Dotnet, DotnetError,
     solution::{Solution, SolutionKind},
 };
 
@@ -102,11 +102,12 @@ pub fn open_notification(solution: &Solution) -> Option<(&'static str, Value)> {
         }
         // O servidor só entende projetos; os de uma pasta precisam ser procurados antes.
         SolutionKind::Folder => {
-            let projects: Vec<_> = crate::search::list_files(std::slice::from_ref(&solution.root))
-                .into_iter()
-                .filter(|path| path.extension().is_some_and(|extension| extension == "csproj"))
-                .map(|path| path_to_uri(&path))
-                .collect();
+            let projects: Vec<_> =
+                crate::editing::search::list_files(std::slice::from_ref(&solution.root))
+                    .into_iter()
+                    .filter(|path| path.extension().is_some_and(|extension| extension == "csproj"))
+                    .map(|path| path_to_uri(&path))
+                    .collect();
             (!projects.is_empty()).then(|| ("project/open", json!({"projects": projects})))
         }
     }

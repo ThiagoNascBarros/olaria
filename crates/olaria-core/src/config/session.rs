@@ -8,9 +8,9 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    breakpoint::Breakpoint,
-    document::hash,
-    fsutil::{read_json, write_atomic, write_json},
+    debug::breakpoint::Breakpoint,
+    editing::document::hash,
+    support::fs::{read_json, write_atomic, write_json},
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

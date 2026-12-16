@@ -8,7 +8,7 @@ use std::{fs, path::PathBuf};
 
 use common::Ui;
 use gpui_kit::{component::input, test::TestWindowExt as _};
-use olaria_core::settings::AutoSave;
+use olaria_core::config::settings::AutoSave;
 
 impl Ui {
     fn project(&self) -> PathBuf {

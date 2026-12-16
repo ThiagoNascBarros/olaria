@@ -7,8 +7,8 @@ use std::{
 };
 
 use gpui_kit::{AppContext as _, Context, Entity, Window};
-use olaria_core::{
-    dotnet::DotnetError,
+use olaria_core::dotnet::{
+    DotnetError,
     testing::{self, TestId, TestResult},
 };
 

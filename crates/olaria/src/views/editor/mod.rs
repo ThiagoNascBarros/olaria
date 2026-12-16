@@ -34,14 +34,20 @@ use gpui_kit::{
     px,
 };
 use olaria_core::{
-    document::Document,
-    dotnet::Dotnet,
-    editorconfig::EditorStyle,
-    git::{Branch, Commit, Status},
-    search::{SearchQuery, SearchResults},
-    session::RunChoice,
-    settings::{AutoSave, Settings},
-    solution::{DirEntry, Project, Solution},
+    config::{
+        session::RunChoice,
+        settings::{AutoSave, Settings},
+    },
+    dotnet::{
+        Dotnet,
+        solution::{DirEntry, Project, Solution},
+    },
+    editing::{
+        document::Document,
+        editorconfig::EditorStyle,
+        search::{SearchQuery, SearchResults},
+    },
+    vcs::git::{Branch, Commit, Status},
 };
 
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};

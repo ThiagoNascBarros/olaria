@@ -7,9 +7,9 @@ use gpui_kit::{
     component::WindowExt as _,
 };
 use olaria_core::{
-    document::Document,
     dotnet::Dotnet,
-    git::{Branch, Change, ChangeKind, Commit, GitError, Repository, Status},
+    editing::document::Document,
+    vcs::git::{Branch, Change, ChangeKind, Commit, GitError, Repository, Status},
 };
 
 use super::{Workspace, notify_error};

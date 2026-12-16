@@ -19,7 +19,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, uniform_list,
 };
-use olaria_core::search::{LineMatch, SearchQuery, SearchResults};
+use olaria_core::editing::search::{LineMatch, SearchQuery, SearchResults};
 
 use crate::{
     assets::AppIcon,

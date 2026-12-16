@@ -18,8 +18,8 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     relative,
 };
-use olaria_core::{
-    dotnet::SdkVersion,
+use olaria_core::dotnet::{
+    SdkVersion,
     project::{LocationError, NameError, NewProject, parse_location, validate_name},
 };
 

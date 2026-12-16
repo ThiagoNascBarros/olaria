@@ -24,9 +24,11 @@ use gpui_kit::{
 use jiff::Zoned;
 use lsp_types::{Position, Range as LspRange, TextEdit};
 use olaria_core::{
-    document::Document,
-    editorconfig::EditorStyle,
-    edits::{self, PositionEdit},
+    editing::{
+        document::Document,
+        editorconfig::EditorStyle,
+        edits::{self, PositionEdit},
+    },
     http,
 };
 

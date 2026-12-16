@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
-use olaria_core::settings::{AutoSave, Settings, ThemeChoice};
+use olaria_core::config::settings::{AutoSave, Settings, ThemeChoice};
 
 use crate::{
     actions::*,

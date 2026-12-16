@@ -34,17 +34,23 @@ use gpui_kit::{
 };
 use jiff::Timestamp;
 use olaria_core::{
-    csharp::uri_to_path,
-    document::{Document, DocumentError, IfChanged},
-    dotnet::Dotnet,
-    editorconfig::EditorStyle,
-    edits,
-    project::{Layout, NewProject as ProjectRequest},
-    recent::RecentStore,
-    search::{self, SearchQuery},
-    session::{OpenDocument, Session, SessionStore, Unsaved as UnsavedText},
-    settings::{AppDirs, AutoSave, Settings, ThemeChoice},
-    solution::{Solution, SolutionError, list_dir},
+    config::{
+        recent::RecentStore,
+        session::{OpenDocument, Session, SessionStore, Unsaved as UnsavedText},
+        settings::{AppDirs, AutoSave, Settings, ThemeChoice},
+    },
+    dotnet::{
+        Dotnet,
+        project::{Layout, NewProject as ProjectRequest},
+        solution::{Solution, SolutionError, list_dir},
+    },
+    editing::{
+        document::{Document, DocumentError, IfChanged},
+        editorconfig::EditorStyle,
+        edits,
+        search::{self, SearchQuery},
+    },
+    language::csharp::uri_to_path,
     terminal::SystemTerminal,
 };
 

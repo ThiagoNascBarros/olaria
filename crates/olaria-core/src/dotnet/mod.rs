@@ -5,5 +5,5 @@ pub mod solution;
 pub mod testing;
 pub mod toolchain;
 
-// Mantém `olaria_core::dotnet::Dotnet` e afins no mesmo lugar de antes.
+// O `Dotnet` e seus tipos são a porta de entrada do domínio: `olaria_core::dotnet::Dotnet`.
 pub use toolchain::*;

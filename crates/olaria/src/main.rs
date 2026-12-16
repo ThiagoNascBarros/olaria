@@ -5,7 +5,7 @@ use gpui_kit::{
     component::TitleBar, px, size,
 };
 use olaria::{assets::Assets, workspace::Workspace};
-use olaria_core::{dotnet::Dotnet, settings::AppDirs};
+use olaria_core::{config::settings::AppDirs, dotnet::Dotnet};
 
 fn main() {
     let argument = std::env::args_os().nth(1);

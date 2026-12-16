@@ -9,16 +9,18 @@ use std::{
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
 use olaria_core::{
-    dap::Launch,
-    dotnet::DotnetError,
+    config::session::RunChoice,
+    debug::dap::Launch,
+    dotnet::{
+        DotnetError,
+        msbuild::{self, parse_diagnostic},
+        solution::SolutionKind,
+        testing,
+    },
     http,
-    msbuild::{self, parse_diagnostic},
-    problem::{Problem, Severity},
-    process::Cancel,
-    session::RunChoice,
-    solution::SolutionKind,
+    language::problem::{Problem, Severity},
+    support::process::Cancel,
     terminal::{ExternalProgram, ExternalState},
-    testing,
 };
 
 use super::{Workspace, notify_error};

@@ -20,8 +20,8 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::{
-    dotnet::Dotnet,
+use olaria_core::dotnet::{
+    Dotnet,
     nuget::{self, InstalledPackage, PackageSummary},
     solution::Project,
 };

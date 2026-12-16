@@ -17,7 +17,7 @@ use std::{
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
-use crate::rpc::{RpcError, read_message, write_message};
+use crate::protocol::rpc::{RpcError, read_message, write_message};
 
 const VERSION: &str = "3.2.0-1092";
 

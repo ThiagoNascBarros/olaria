@@ -23,14 +23,15 @@ use lsp_types::{
     Location, LocationLink, TextEdit, Uri, WorkspaceEdit,
 };
 use olaria_core::{
-    csharp::{self, RoslynServer, path_to_uri, uri_to_path},
-    dotnet::Dotnet,
-    edits::PositionEdit,
-    fuzzy,
-    problem::{Problem, Severity},
-    rpc::{Incoming, LspClient, RpcError},
-    settings::AppDirs,
-    solution::Solution,
+    config::settings::AppDirs,
+    dotnet::{Dotnet, solution::Solution},
+    editing::edits::PositionEdit,
+    language::{
+        csharp::{self, RoslynServer, path_to_uri, uri_to_path},
+        problem::{Problem, Severity},
+    },
+    protocol::rpc::{Incoming, LspClient, RpcError},
+    support::fuzzy,
 };
 use serde_json::{Value, json};
 
