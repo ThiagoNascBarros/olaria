@@ -1,0 +1,127 @@
+//! Abas de documentos.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, Window,
+    component::dock::{DockPlacement, PanelId, panel_handle},
+};
+use olaria_core::editing::{document::Document, editorconfig::EditorStyle};
+
+use super::{DocumentEvent, DocumentPanel, EditorEvent, EditorView};
+
+impl EditorView {
+    /// Texto em edição dos arquivos com alterações não salvas.
+    pub fn unsaved_texts(&self, cx: &App) -> HashMap<PathBuf, String> {
+        let text = |panel: Entity<DocumentPanel>| {
+            let panel = panel.read(cx);
+            (panel.document().path().to_path_buf(), panel.text(cx).into())
+        };
+        self.dirty(cx).into_iter().map(text).collect()
+    }
+
+    pub fn active(&self) -> Option<&Entity<DocumentPanel>> {
+        self.active.as_ref()
+    }
+
+    pub fn documents(&self) -> impl Iterator<Item = &Entity<DocumentPanel>> {
+        self.documents.iter().map(|(document, _)| document)
+    }
+
+    /// Abas com alterações não salvas.
+    pub fn dirty(&self, cx: &App) -> Vec<Entity<DocumentPanel>> {
+        self.documents().filter(|document| document.read(cx).is_dirty()).cloned().collect()
+    }
+
+    pub fn find(&self, path: &Path, cx: &App) -> Option<Entity<DocumentPanel>> {
+        self.documents().find(|panel| panel.read(cx).document().path() == path).cloned()
+    }
+
+    /// Mostra o documento em uma aba nova e passa o foco para ela.
+    pub fn add_document(
+        &mut self,
+        document: Document,
+        text: String,
+        style: EditorStyle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DocumentPanel> {
+        let panel = cx.new(|cx| DocumentPanel::new(document, text, style, window, cx));
+        let subscriptions = [
+            cx.subscribe(&panel, |this, panel, event: &DocumentEvent, cx| match event {
+                DocumentEvent::Activated => this.set_active(panel, cx),
+                DocumentEvent::CloseRequested => cx.emit(EditorEvent::CloseRequested(panel)),
+                DocumentEvent::Open(path, position) => {
+                    cx.emit(EditorEvent::OpenAt(path.clone(), *position));
+                }
+                DocumentEvent::ApplyEdits(edits, before) => {
+                    cx.emit(EditorEvent::ApplyEdits(edits.clone(), before.clone()));
+                }
+                DocumentEvent::GutterClicked(line) if panel.read(cx).is_http() => {
+                    cx.emit(EditorEvent::SendRequest(panel, *line));
+                }
+                DocumentEvent::GutterClicked(line) => {
+                    let path = panel.read(cx).document().path().to_path_buf();
+                    this.toggle_breakpoint(&path, *line, cx);
+                }
+                DocumentEvent::Edited => cx.emit(EditorEvent::Edited(panel)),
+                DocumentEvent::Resolve(choice) => {
+                    cx.emit(EditorEvent::ResolveSave(panel, *choice));
+                }
+                DocumentEvent::Zoom(larger) => cx.emit(EditorEvent::Zoom(*larger)),
+            }),
+            cx.observe(&panel, |_, _, cx| cx.notify()),
+        ];
+        self.documents.push((panel.clone(), subscriptions));
+        self.dock.update(cx, |dock, cx| {
+            dock.add_panel_view(
+                panel_handle(panel.clone()),
+                DockPlacement::Center,
+                None,
+                window,
+                cx,
+            );
+        });
+        self.activate(&panel, window, cx);
+        panel
+    }
+
+    pub fn activate(
+        &mut self,
+        panel: &Entity<DocumentPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = PanelId::from(panel.entity_id());
+        self.dock.update(cx, |dock, cx| dock.select_panel(id, window, cx));
+        panel.update(cx, |panel, cx| panel.focus(window, cx));
+        self.set_active(panel.clone(), cx);
+    }
+
+    pub(super) fn set_active(&mut self, panel: Entity<DocumentPanel>, cx: &mut Context<Self>) {
+        let previous = self.active.replace(panel.clone());
+        if let Some(previous) = previous.filter(|previous| *previous != panel) {
+            cx.emit(EditorEvent::Left(previous));
+        }
+        cx.notify();
+    }
+
+    /// Fecha a aba sem perguntar. Alterações não salvas são perdidas.
+    pub fn remove_document(
+        &mut self,
+        panel: &Entity<DocumentPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.documents.retain(|(document, _)| document != panel);
+        if self.active.as_ref() == Some(panel) {
+            // Se sobrar aba, o dock ativa outra e ela avisa.
+            self.active = None;
+        }
+        self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+        cx.notify();
+    }
+}
