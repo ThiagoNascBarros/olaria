@@ -3,27 +3,24 @@
 //! Não depende da interface. Tudo aqui é síncrono e pode bloquear em disco ou no `dotnet`;
 //! quem chama decide em que thread rodar.
 
-pub mod breakpoint;
-pub mod csharp;
-pub mod dap;
-pub mod document;
+pub mod config;
+pub mod debug;
 pub mod dotnet;
-pub mod editorconfig;
-pub mod edits;
-mod fsutil;
-pub mod fuzzy;
-pub mod git;
+pub mod editing;
 pub mod http;
-pub mod msbuild;
-pub mod nuget;
-pub mod problem;
-pub mod process;
-pub mod project;
-pub mod recent;
-pub mod rpc;
-pub mod search;
-pub mod session;
-pub mod settings;
-pub mod solution;
+pub mod language;
+pub mod protocol;
+pub mod support;
 pub mod terminal;
-pub mod testing;
+pub mod vcs;
+
+// Caminhos antigos (`olaria_core::git`, `olaria_core::settings`...), mantidos durante a migração.
+pub use config::{recent, session, settings};
+pub use debug::{breakpoint, dap};
+pub use dotnet::{msbuild, nuget, project, solution, testing};
+pub use editing::{document, editorconfig, edits, search};
+pub use language::{csharp, problem};
+pub use protocol::rpc;
+pub(crate) use support::fs as fsutil;
+pub use support::{fuzzy, process};
+pub use vcs::git;
