@@ -35,7 +35,7 @@ use olaria_core::{
 use super::response::SendMarks;
 use crate::{
     assets::AppIcon,
-    language::{FileEdits, OpenTexts},
+    integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
 };
 

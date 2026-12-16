@@ -41,8 +41,8 @@ pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 
 use crate::{
-    debugger::Debugger,
-    language::{FileEdits, OpenTexts},
+    integrations::debugger::Debugger,
+    integrations::language::{FileEdits, OpenTexts},
     theme::ui_px,
 };
 

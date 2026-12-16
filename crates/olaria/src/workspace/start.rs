@@ -13,8 +13,8 @@ use olaria_core::{
 
 use super::{Open, Screen, Workspace, notify_error, run::RunState};
 use crate::{
-    debugger::Debugger,
     dialogs::{Choice, Tone, ask},
+    integrations::debugger::Debugger,
     views::{
         editor::EditorView,
         start::{StartEvent, StartView},

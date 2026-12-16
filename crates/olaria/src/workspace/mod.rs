@@ -36,11 +36,8 @@ use olaria_core::{
     terminal::SystemTerminal,
 };
 
-use git::GitState;
-use run::RunState;
-
 use crate::{
-    language::{CSharp, LanguageStatus},
+    integrations::language::{CSharp, LanguageStatus},
     menus, theme,
     views::{
         editor::{EditorEvent, EditorView},
@@ -50,6 +47,8 @@ use crate::{
         start::StartView,
     },
 };
+use git::GitState;
+use run::RunState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {

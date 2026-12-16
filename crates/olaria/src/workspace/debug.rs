@@ -14,8 +14,8 @@ use olaria_core::{
 
 use super::{Workspace, notify_error, run::BuildKind};
 use crate::{
-    debugger::{Debugger, DebuggerEvent},
     dialogs::ask_text,
+    integrations::debugger::{Debugger, DebuggerEvent},
     views::editor::{DebugPanelKind, TerminalCommand},
 };
 

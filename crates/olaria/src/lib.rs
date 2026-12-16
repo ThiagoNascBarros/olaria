@@ -2,9 +2,8 @@
 
 pub mod actions;
 pub mod assets;
-pub mod debugger;
 pub mod dialogs;
-pub mod language;
+pub mod integrations;
 pub mod menus;
 pub mod theme;
 pub mod views;

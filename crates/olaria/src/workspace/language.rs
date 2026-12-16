@@ -16,7 +16,7 @@ use olaria_core::{
 use super::{Workspace, notify_error};
 use crate::{
     dialogs::ask_text,
-    language::{CSharp, FileEdits, LanguageEvent, LanguageStatus, OpenTexts},
+    integrations::language::{CSharp, FileEdits, LanguageEvent, LanguageStatus, OpenTexts},
     views::editor::{DocumentPanel, EditorView},
 };
 

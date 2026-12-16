@@ -7,7 +7,7 @@ mod common;
 use common::Ui;
 use gpui_kit::test::TestWindowExt as _;
 use olaria::{
-    debugger::Debugger,
+    integrations::debugger::Debugger,
     views::editor::{DebugPanelKind, EditorView},
 };
 
