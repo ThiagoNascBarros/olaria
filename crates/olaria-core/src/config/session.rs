@@ -36,6 +36,13 @@ impl Session {
         self.run.project.iter_mut().for_each(moved);
         self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
     }
+
+    /// Forgets everything at `path`, or inside it, after it was deleted.
+    pub fn forget_under(&mut self, path: &Path) {
+        self.documents.retain(|document| !document.path.starts_with(path));
+        self.active = self.active.take().filter(|active| !active.starts_with(path));
+        self.breakpoints.retain(|point| !point.path.starts_with(path));
+    }
 }
 
 /// What the Start button runs.
@@ -131,6 +138,23 @@ mod tests {
         assert_eq!(session.active, Some("/a/Dominio/P.cs".into()));
         assert_eq!(session.run.project, Some("/a/Dominio/M.csproj".into()));
         assert_eq!(session.breakpoints, [point("/a/Dominio/P.cs"), point("/a/Outro.cs")]);
+    }
+
+    #[test]
+    fn forget_under_drops_documents_and_breakpoints_inside() {
+        let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
+        let document =
+            |path: &str| OpenDocument { path: path.into(), cursor: (0, 0), unsaved: None };
+        let mut session = Session {
+            documents: vec![document("/a/Mod/P.cs"), document("/a/Modelos/P.cs")],
+            active: Some("/a/Mod/P.cs".into()),
+            run: RunChoice::default(),
+            breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
+        };
+        session.forget_under(Path::new("/a/Mod"));
+        assert_eq!(session.documents, [document("/a/Modelos/P.cs")]);
+        assert_eq!(session.active, None);
+        assert_eq!(session.breakpoints, [point("/a/Outro.cs")]);
     }
 
     #[test]
