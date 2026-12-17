@@ -1,19 +1,30 @@
 <p align="center">
-  <img src="docs/imagens/icone.png" alt="Olaria icon: a smiling clay pot with glowing code braces" width="160">
+  <img src="docs/imagens/icone.png" alt="Olaria icon: a clay pot with two cream stripes" width="128">
 </p>
 
-# Olaria: a C# and .NET IDE for Linux
+<h1 align="center">Olaria</h1>
 
-Olaria is a native C# and .NET IDE for Linux, written in Rust with Wayland and Vulkan. It opens
-`.sln` and `.slnx` solutions, gives C# completion and refactoring through Roslyn, builds and runs
-projects, debugs with breakpoints, runs tests and handles Git, in an interface inspired by
-Visual Studio 2026.
+<p align="center">
+  <strong>A native C# and .NET IDE for Linux</strong><br>
+  Written in Rust, with Wayland and Vulkan, in an interface inspired by Visual Studio 2026.
+</p>
 
-> An *olaria* is a pottery workshop, where clay is shaped. Clay is also the interface's accent color.
+<p align="center">
+  <a href="https://github.com/ThiagoNascBarros/olaria/releases/latest">Download</a> ·
+  <a href="#what-works-today">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="README.pt-BR.md">Leia em português</a>
+</p>
+
+---
+
+Olaria opens `.sln` and `.slnx` solutions, gives C# completion and refactoring through Roslyn,
+builds and runs projects, debugs with breakpoints, runs tests and handles Git.
+
+> An *olaria* is a pottery workshop, where clay is shaped. That is why the icon is a clay pot,
+> and why clay is the interface's accent color.
 
 ![Olaria editor in the dark theme, with a console project open](docs/imagens/editor-escuro.png)
-
-Leia em português: [README.pt-BR.md](README.pt-BR.md)
 
 ## What works today
 
