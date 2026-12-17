@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+pub mod context_menu;
 mod debug;
 mod document;
 mod explorer;
@@ -28,6 +29,7 @@ use olaria_core::{
     editing::search::SearchQuery,
 };
 
+pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
 pub use explorer::{ExplorerEvent, ExplorerPanel};
@@ -63,6 +65,8 @@ pub enum EditorEvent {
     Left(Entity<DocumentPanel>),
     ResolveSave(Entity<DocumentPanel>, ConflictChoice),
     Zoom(bool),
+    /// A command of the "Soluções" tree, from its menu or its shortcut.
+    ExplorerCommand(ExplorerCommand, Target),
     /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
 }
@@ -143,6 +147,9 @@ impl EditorView {
                 cx.emit(match event {
                     ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
                     ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
+                    ExplorerEvent::Command(command, target) => {
+                        EditorEvent::ExplorerCommand(*command, target.clone())
+                    }
                 });
             }),
             cx.subscribe(&find, |_, _, event: &FindEvent, cx| {

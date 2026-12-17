@@ -1,6 +1,9 @@
 //! Application actions and shortcuts.
 
-use gpui_kit::{Action, App, KeyBinding, NoAction, actions, component::input};
+use gpui_kit::{
+    Action, App, KeyBinding, NoAction, actions,
+    component::{input, menu},
+};
 use olaria_core::config::settings::AutoSave;
 
 actions!([
@@ -48,6 +51,18 @@ actions!([
     ResetScale,
     ZoomEditorIn,
     ZoomEditorOut,
+]);
+
+// Shortcuts of the "Soluções" tree. They only act with the focus on it, so they do not take
+// Ctrl+C from the editor.
+actions!([
+    ExplorerOpen,
+    ExplorerNewItem,
+    ExplorerRename,
+    ExplorerDelete,
+    ExplorerCopy,
+    ExplorerCut,
+    ExplorerPaste,
 ]);
 
 /// Interface size, as a percentage.
@@ -110,6 +125,17 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f12", input::GoToDefinition, Some("Input")),
         KeyBinding::new("ctrl-space", input::ShowCompletions, Some("Input")),
         KeyBinding::new("alt-enter", input::ToggleCodeActions, Some("Input")),
+    ]);
+    cx.bind_keys([
+        KeyBinding::new("enter", ExplorerOpen, Some("Explorer")),
+        KeyBinding::new("ctrl-shift-a", ExplorerNewItem, Some("Explorer")),
+        KeyBinding::new("f2", ExplorerRename, Some("Explorer")),
+        KeyBinding::new("delete", ExplorerDelete, Some("Explorer")),
+        KeyBinding::new("ctrl-c", ExplorerCopy, Some("Explorer")),
+        KeyBinding::new("ctrl-x", ExplorerCut, Some("Explorer")),
+        KeyBinding::new("ctrl-v", ExplorerPaste, Some("Explorer")),
+        // The Menu key, next to the right Ctrl, does what Shift+F10 does.
+        KeyBinding::new("menu", menu::ShowContextMenu, Some("Explorer")),
     ]);
     // In the terminal, these combinations belong to the running program.
     let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];

@@ -1,0 +1,125 @@
+//! Right-click menu of the "Soluções" tree (OLARIA-011).
+#![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
+
+mod common;
+
+use common::Ui;
+use olaria::{actions::CloseDocument, views::editor::Ready};
+
+impl Ui {
+    /// Creates `Loja.Cli` through the UI and closes `Program.cs`, so its name is only in the tree.
+    fn project_without_tabs(&mut self) {
+        self.click("Criar um projeto");
+        self.fill("name", "Loja.Cli");
+        self.fill("solution", "Loja");
+        self.click("Criar projeto");
+        self.act(CloseDocument);
+        assert_eq!(self.open_tabs(), 0);
+    }
+
+    fn open_tabs(&mut self) -> usize {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| match workspace.read(cx).editor() {
+            Some(editor) => editor.read(cx).documents().count(),
+            None => 0,
+        })
+    }
+
+    fn selected_in_tree(&mut self) -> Option<String> {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor()?.read(cx);
+            editor.explorer().read(cx).selected_label(cx)
+        })
+    }
+}
+
+#[test]
+fn right_click_on_a_file_selects_it_and_offers_open() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Program.cs");
+    ui.shot("80-menu-de-contexto-arquivo");
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
+    assert!(ui.shows("Abrir"));
+    // Only "Abrir" is ready in this delivery: the other commands stay hidden.
+    assert!(!ui.shows("Excluir"));
+    assert!(!ui.shows("Renomear"));
+
+    ui.click("Abrir");
+    assert_eq!(ui.open_tabs(), 1);
+    assert!(!ui.shows("Abrir"));
+}
+
+#[test]
+fn nodes_without_ready_commands_open_no_menu() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Loja.Cli"));
+    assert!(!ui.shows("Abrir"));
+    assert!(!ui.shows("Remover da solução"));
+    assert!(!ui.shows("Recompilar"));
+}
+
+#[test]
+fn keyboard_opens_the_menu_of_the_selected_node() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    ui.click("Program.cs");
+
+    ui.press("shift-f10");
+    assert!(ui.shows("Abrir"));
+    ui.press("escape");
+    assert!(!ui.shows("Abrir"));
+
+    ui.press("menu");
+    assert!(ui.shows("Abrir"));
+    ui.shot("81-menu-pelo-teclado");
+    ui.press("escape");
+
+    ui.press("enter");
+    assert_eq!(ui.open_tabs(), 1);
+}
+
+#[test]
+fn shortcuts_of_unready_commands_do_nothing() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    ui.click("Program.cs");
+
+    for keys in ["f2", "delete", "ctrl-c", "ctrl-x", "ctrl-v", "ctrl-shift-a"] {
+        ui.press(keys);
+        assert_eq!(ui.open_tabs(), 0, "{keys}");
+        assert!(ui.home.join("projetos/Loja/Loja.Cli/Program.cs").exists(), "{keys}");
+        assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"), "{keys}");
+    }
+}
+
+/// The final layout of each menu, with every command on, as the next features will leave it.
+#[test]
+fn full_menus_follow_the_visual_studio_order() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let explorer = workspace.read(cx).editor().unwrap().read(cx).explorer().clone();
+        explorer.update(cx, |explorer, cx| explorer.set_ready(Ready::all(), cx));
+    });
+
+    ui.right_click("Solução Loja");
+    assert!(ui.shows("Configurar projetos de inicialização..."));
+    ui.shot("82-menu-completo-solucao");
+    ui.press("escape");
+
+    ui.right_click("Loja.Cli");
+    assert!(ui.shows("Definir como projeto de inicialização"));
+    ui.shot("83-menu-completo-projeto");
+    ui.press("escape");
+
+    ui.right_click("Program.cs");
+    assert!(ui.shows("Excluir"));
+    ui.shot("84-menu-completo-arquivo");
+}
