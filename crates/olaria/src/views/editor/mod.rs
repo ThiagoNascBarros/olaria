@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+pub mod context_menu;
 mod debug;
 mod document;
 mod explorer;
