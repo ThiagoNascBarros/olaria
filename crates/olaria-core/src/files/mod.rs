@@ -4,4 +4,4 @@ pub mod names;
 pub mod ops;
 
 pub use names::{FileNameError, validate_file_name, windows_warning};
-pub use ops::{FileOpError, create_folder, suggest_folder_name};
+pub use ops::{FileOpError, create_folder, remap, rename, suggest_folder_name};
