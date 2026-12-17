@@ -3,6 +3,7 @@
 pub mod editor;
 pub mod go_to_file;
 pub mod menu_bar;
+pub mod new_item;
 pub mod new_project;
 pub mod start;
 
