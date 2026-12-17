@@ -10,14 +10,13 @@ use std::{
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, WeakEntity, Window,
+    Subscription, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         list::ListItem,
-        menu::{PopupMenu, PopupMenuItem},
         tree::{TreeEvent, TreeItem, TreeState, tree},
         v_flex,
     },
@@ -25,6 +24,10 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 use olaria_core::dotnet::solution::{DirEntry, Solution, SolutionItem, SolutionKind};
+
+mod menu;
+
+use menu::{fill_menu, offers};
 
 use super::context_menu::{
     ExplorerCommand, MenuContext, MenuItem, Ready, Target, TargetKind, menu_for,
@@ -78,6 +81,8 @@ pub struct ExplorerPanel {
     tree: Entity<TreeState>,
     /// Commands that already work, the only ones the menu and the shortcuts offer.
     ready: Ready,
+    /// Item to select as soon as its folder is read.
+    revealing: Option<PathBuf>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
 }
@@ -104,6 +109,7 @@ impl ExplorerPanel {
             nodes: Rc::default(),
             tree,
             ready: Ready::default(),
+            revealing: None,
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
         };
@@ -159,11 +165,60 @@ impl ExplorerPanel {
         entries: Result<Vec<DirEntry>, SharedString>,
         cx: &mut Context<Self>,
     ) {
-        if self.dirs.get(&path) == Some(&entries) {
+        if self.dirs.get(&path) != Some(&entries) {
+            self.dirs.insert(path, entries);
+            self.rebuild(cx);
+        }
+        self.reveal_step(cx);
+    }
+
+    /// Opens the folders down to `path` and selects it as soon as it shows up in the tree.
+    pub fn reveal(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.revealing = Some(path);
+        self.reveal_step(cx);
+    }
+
+    fn reveal_step(&mut self, cx: &mut Context<Self>) {
+        let Some(target) = self.revealing.clone() else { return };
+        let found =
+            self.nodes.iter().find(|(_, node)| node.path == target && node.kind != NodeKind::Error);
+        if let Some((id, _)) = found {
+            let id = id.clone();
+            let selected = self.tree.update(cx, |tree, cx| {
+                let index = tree.index_of(&id);
+                tree.set_selected_index(index, cx);
+                index.is_some()
+            });
+            if selected {
+                self.revealing = None;
+                cx.notify();
+            }
             return;
         }
-        self.dirs.insert(path, entries);
+        let closed: Vec<SharedString> = self
+            .nodes
+            .keys()
+            .filter(|id| !self.expanded.contains(*id))
+            .filter(|id| {
+                self.dir_of(id).is_some_and(|dir| target.starts_with(&dir) && dir != target)
+            })
+            .cloned()
+            .collect();
+        if closed.is_empty() {
+            return;
+        }
+        self.expanded.extend(closed.iter().cloned());
         self.rebuild(cx);
+        for id in &closed {
+            self.load(id, cx);
+        }
+    }
+
+    /// Reads one folder again, if the tree shows it.
+    pub fn reload_dir(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.dirs.contains_key(path) {
+            cx.emit(ExplorerEvent::LoadDir(path.to_path_buf()));
+        }
     }
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
@@ -357,69 +412,6 @@ impl Builder<'_> {
             })
             .collect()
     }
-}
-
-/// Whether the menu (or one of its submenus) offers the command, enabled.
-fn offers(items: &[MenuItem], wanted: ExplorerCommand) -> bool {
-    items.iter().any(|item| match item {
-        MenuItem::Command { command, enabled, .. } => *command == wanted && *enabled,
-        MenuItem::Submenu { items, .. } => offers(items, wanted),
-        MenuItem::Separator => false,
-    })
-}
-
-/// The shortcut shown next to a command; the binding lives in `actions.rs`.
-fn shortcut_of(command: ExplorerCommand) -> Option<Box<dyn gpui_kit::Action>> {
-    Some(match command {
-        ExplorerCommand::Open => Box::new(ExplorerOpen),
-        ExplorerCommand::NewItem => Box::new(ExplorerNewItem),
-        ExplorerCommand::Rename => Box::new(ExplorerRename),
-        ExplorerCommand::Delete => Box::new(ExplorerDelete),
-        ExplorerCommand::Copy => Box::new(ExplorerCopy),
-        ExplorerCommand::Cut => Box::new(ExplorerCut),
-        ExplorerCommand::Paste => Box::new(ExplorerPaste),
-        ExplorerCommand::Build => Box::new(crate::actions::Build),
-        _ => return None,
-    })
-}
-
-/// Fills the popup with the menu model. Choosing a command emits it for `target`.
-fn fill_menu(
-    mut menu: PopupMenu,
-    items: &[MenuItem],
-    explorer: &WeakEntity<ExplorerPanel>,
-    target: &Target,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    for item in items {
-        menu = match item {
-            MenuItem::Separator => menu.separator(),
-            MenuItem::Command { command, label, icon, enabled } => {
-                let (command, explorer, target) = (*command, explorer.clone(), target.clone());
-                let entry = PopupMenuItem::new(*label)
-                    .icon(Icon::new(*icon))
-                    .disabled(!enabled)
-                    .when_some(shortcut_of(command), PopupMenuItem::action)
-                    .on_click(move |_, _, cx| {
-                        let target = target.clone();
-                        explorer.update(cx, |this, cx| this.run(command, target, cx)).ok();
-                    });
-                menu.item(entry)
-            }
-            MenuItem::Submenu { label, icon, items } => {
-                let (items, explorer, target) = (items.clone(), explorer.clone(), target.clone());
-                menu.submenu_with_icon(
-                    Some(Icon::new(*icon)),
-                    *label,
-                    window,
-                    cx,
-                    move |menu, window, cx| fill_menu(menu, &items, &explorer, &target, window, cx),
-                )
-            }
-        };
-    }
-    menu
 }
 
 fn icon_for(node: &Node, cx: &App) -> (AppIcon, Hsla) {

@@ -388,6 +388,25 @@ impl CSharp {
         Some(request(client, method, params))
     }
 
+    /// Tells the server about files the tree created, so it compiles them right away.
+    pub fn did_create_files(&self, paths: &[PathBuf]) {
+        self.notify("workspace/didCreateFiles", csharp::files_params(paths));
+    }
+
+    pub fn did_delete_files(&self, paths: &[PathBuf]) {
+        self.notify("workspace/didDeleteFiles", csharp::files_params(paths));
+    }
+
+    pub fn did_rename_files(&self, renames: &[(PathBuf, PathBuf)]) {
+        self.notify("workspace/didRenameFiles", csharp::rename_files_params(renames));
+    }
+
+    fn notify(&self, method: &'static str, params: Value) {
+        if let Some(client) = &self.client {
+            client.notify(method, params);
+        }
+    }
+
     /// Renames the symbol under the cursor across the whole solution. Returns the edits per file.
     pub fn rename(
         &self,
