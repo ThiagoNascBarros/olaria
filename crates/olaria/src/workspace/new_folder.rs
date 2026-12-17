@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, rc::Rc};
 
-use gpui_kit::{AppContext as _, Context, Entity, Window, component::WindowExt as _};
+use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity, Window};
 use olaria_core::{
     dotnet::{
         solution::{Solution, SolutionItem},
@@ -13,8 +13,8 @@ use olaria_core::{
 
 use super::{Workspace, new_item::folder_of, notify_error};
 use crate::{
-    dialogs::{Validate, ask_name},
-    views::editor::{EditorView, Target, TargetKind},
+    dialogs::Validate,
+    views::editor::{EditorView, NamePlace, NameRequest, OnName, Target, TargetKind},
 };
 
 impl Workspace {
@@ -27,9 +27,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(parent) = folder_of(&target) else { return };
-        if window.has_active_dialog(cx) {
-            return;
-        }
         let suggested = suggest_folder_name(&parent);
         let validate: Validate = Rc::new({
             let parent = parent.clone();
@@ -39,32 +36,29 @@ impl Workspace {
                 Ok(()) => None,
             }
         });
-        let editor = editor.downgrade();
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(name) = ask_name("Nova pasta", "Criar", suggested, None, validate, cx).await
-            else {
-                return;
-            };
+        let weak = editor.downgrade();
+        let on_name: OnName = Box::new(move |name, window, cx| {
             let creating = cx.background_spawn(async move { create_folder(&parent, &name) });
-            let result = creating.await;
-            this.update_in(cx, |_, window, cx| match result {
-                Ok(path) => {
-                    editor
-                        .update(cx, |editor, cx| {
-                            editor.explorer().update(cx, |explorer, cx| {
-                                if let Some(parent) = path.parent() {
-                                    explorer.reload_dir(parent, cx);
-                                }
-                                explorer.reveal(path, cx);
-                            });
-                        })
-                        .ok();
-                }
-                Err(error) => notify_error(error.to_string(), window, cx),
-            })
-            .ok();
-        })
-        .detach();
+            window
+                .spawn(cx, async move |cx| {
+                    let result = creating.await;
+                    cx.update(|window, cx| match result {
+                        Ok(path) => reveal_created(&weak, path, cx),
+                        Err(error) => notify_error(error.to_string(), window, cx),
+                    })
+                    .ok();
+                })
+                .detach();
+        });
+        let request = NameRequest {
+            place: NamePlace::NewChild,
+            initial: suggested,
+            select: None,
+            validate,
+            on_name,
+        };
+        let explorer = editor.read(cx).explorer().clone();
+        explorer.update(cx, |explorer, cx| explorer.name_in_tree(&target, request, window, cx));
     }
 
     /// Adds a folder to the solution file, at its top or inside the solution folder clicked.
@@ -75,9 +69,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if window.has_active_dialog(cx) {
-            return;
-        }
         let parent: Vec<String> = match target.kind {
             TargetKind::Solution => Vec::new(),
             TargetKind::SolutionFolder => target
@@ -101,35 +92,56 @@ impl Workspace {
             Ok(()) => None,
         });
         let file = solution.path.clone();
-        let editor = editor.downgrade();
-        cx.spawn_in(window, async move |this, cx| {
-            let title = "Nova pasta de solução";
-            let Some(name) = ask_name(title, "Criar", suggested, None, validate, cx).await else {
-                return;
-            };
+        let weak = editor.downgrade();
+        let on_name: OnName = Box::new(move |name, window, cx| {
             let revealed: PathBuf = parent.iter().chain([&name]).collect();
             let saving = cx.background_spawn(async move {
                 add_solution_folder(&file, &parent, &name).map_err(|error| error.to_string())?;
                 Solution::open(&file).map_err(|error| error.to_string())
             });
-            let result = saving.await;
-            this.update_in(cx, |_, window, cx| match result {
-                Ok(solution) => {
-                    editor
-                        .update(cx, |editor, cx| {
-                            editor.set_solution(solution, cx);
-                            editor.explorer().update(cx, |explorer, cx| {
-                                explorer.reveal(revealed, cx);
-                            });
-                        })
-                        .ok();
-                }
-                Err(error) => notify_error(error, window, cx),
-            })
-            .ok();
-        })
-        .detach();
+            window
+                .spawn(cx, async move |cx| {
+                    let result = saving.await;
+                    cx.update(|window, cx| match result {
+                        Ok(solution) => {
+                            weak.update(cx, |editor, cx| {
+                                editor.set_solution(solution, cx);
+                                editor.explorer().update(cx, |explorer, cx| {
+                                    explorer.reveal(revealed, cx);
+                                });
+                            })
+                            .ok();
+                        }
+                        Err(error) => notify_error(error, window, cx),
+                    })
+                    .ok();
+                })
+                .detach();
+        });
+        let request = NameRequest {
+            place: NamePlace::NewChild,
+            initial: suggested,
+            select: None,
+            validate,
+            on_name,
+        };
+        let explorer = editor.read(cx).explorer().clone();
+        explorer.update(cx, |explorer, cx| explorer.name_in_tree(&target, request, window, cx));
     }
+}
+
+/// Reads the folder again and selects the new item in it.
+pub(super) fn reveal_created(editor: &WeakEntity<EditorView>, path: PathBuf, cx: &mut App) {
+    editor
+        .update(cx, |editor, cx| {
+            editor.explorer().update(cx, |explorer, cx| {
+                if let Some(parent) = path.parent() {
+                    explorer.reload_dir(parent, cx);
+                }
+                explorer.reveal(path, cx);
+            });
+        })
+        .ok();
 }
 
 /// Names of the solution folders directly inside the folder `parent` (the top, when empty).
