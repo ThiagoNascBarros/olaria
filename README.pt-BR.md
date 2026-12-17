@@ -1,14 +1,25 @@
 <p align="center">
-  <img src="docs/imagens/icone.png" alt="Ícone da Olaria: um pote de barro sorridente com chaves de código brilhando" width="160">
+  <img src="docs/imagens/icone.png" alt="Ícone da Olaria: um pote de barro com duas faixas creme" width="128">
 </p>
 
-# Olaria
+<h1 align="center">Olaria</h1>
 
-IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 2026.
+<p align="center">
+  <strong>IDE nativa para C# e .NET feita para Linux</strong><br>
+  Escrita em Rust, com Wayland e Vulkan, inspirada na experiência do Visual Studio 2026.
+</p>
 
-> Olaria é a oficina onde se molda o barro, a cor de destaque da interface.
+<p align="center">
+  <a href="https://github.com/ThiagoNascBarros/olaria/releases/latest">Baixar</a> ·
+  <a href="#progresso">Progresso</a> ·
+  <a href="#como-instalar">Como instalar</a> ·
+  <a href="README.md">Read in English</a>
+</p>
 
-Read in English: [README.md](README.md)
+---
+
+> Olaria é a oficina onde se molda o barro. Por isso o ícone é um pote de barro, e o barro é a
+> cor de destaque da interface.
 
 ![Editor da Olaria no tema escuro, com um projeto de console aberto](docs/imagens/editor-escuro.png)
 
