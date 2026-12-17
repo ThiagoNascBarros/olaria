@@ -43,9 +43,9 @@ fn right_click_on_a_file_selects_it_and_offers_open() {
     ui.shot("80-menu-de-contexto-arquivo");
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
     assert!(ui.shows("Abrir"));
-    // Only "Abrir" is ready in this delivery: the other commands stay hidden.
+    // Commands not ready yet stay hidden.
     assert!(!ui.shows("Excluir"));
-    assert!(!ui.shows("Renomear"));
+    assert!(ui.shows("Renomear"));
 
     ui.click("Abrir");
     assert_eq!(ui.open_tabs(), 1);
@@ -90,7 +90,7 @@ fn shortcuts_of_unready_commands_do_nothing() {
     ui.project_without_tabs();
     ui.click("Program.cs");
 
-    for keys in ["f2", "delete", "ctrl-c", "ctrl-x", "ctrl-v", "ctrl-shift-a"] {
+    for keys in ["delete", "ctrl-c", "ctrl-x", "ctrl-v", "ctrl-shift-a"] {
         ui.press(keys);
         assert_eq!(ui.open_tabs(), 0, "{keys}");
         assert!(ui.home.join("projetos/Loja/Loja.Cli/Program.cs").exists(), "{keys}");
@@ -233,4 +233,75 @@ fn new_solution_folder_is_written_to_the_slnx() {
     );
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Testes"));
     ui.shot("92-pasta-de-solucao-criada");
+}
+
+#[test]
+fn rename_folder_moves_open_tab_and_breakpoint() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let project = ui.home.join("projetos/Loja/Loja.Cli");
+    std::fs::create_dir(project.join("Modelos")).unwrap();
+    std::fs::write(project.join("Modelos/Pedido.cs"), "class Pedido\n{\n}\n").unwrap();
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+    });
+    ui.settle();
+    ui.click("Modelos");
+    ui.press("right");
+    ui.double_click("Pedido.cs");
+    ui.type_text("// editado ");
+    let old = project.join("Modelos/Pedido.cs");
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.toggle_breakpoint(&old, 1, cx));
+    });
+
+    ui.right_click("Modelos");
+    ui.click("Renomear");
+    assert!(ui.shows("Nome"));
+    ui.shot("93-renomear");
+    ui.type_text("Dominio");
+    ui.press("enter");
+
+    let new = project.join("Dominio/Pedido.cs");
+    assert!(new.is_file());
+    assert!(!project.join("Modelos").exists());
+    let (path, text, points) = ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().read(cx);
+        let panel = editor.documents().next().unwrap().read(cx);
+        let points: Vec<_> =
+            editor.debugger().read(cx).breakpoints().iter().map(|p| p.path.clone()).collect();
+        (panel.document().path().to_path_buf(), panel.text(cx).to_string(), points)
+    });
+    assert_eq!(path, new);
+    assert!(text.starts_with("// editado "), "{text}");
+    assert_eq!(points, std::slice::from_ref(&new));
+    assert_eq!(ui.open_tabs(), 1);
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Dominio"));
+    ui.shot("94-pasta-renomeada");
+}
+
+#[test]
+fn rename_file_selects_the_stem_and_refuses_an_existing_name() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let project = ui.home.join("projetos/Loja/Loja.Cli");
+    std::fs::write(project.join("Cliente.cs"), "").unwrap();
+
+    ui.click("Program.cs");
+    ui.press("f2");
+    assert!(ui.shows("Nome"), "F2 abre o campo na árvore");
+    ui.type_text("Cliente");
+    ui.press("enter");
+    assert!(ui.shows("Nome"), "o nome repetido não fecha o campo");
+    assert!(project.join("Program.cs").exists());
+    ui.shot("95-renomear-nome-existente");
+
+    ui.fill("tree-name", "Inicio.cs");
+    ui.press("enter");
+    assert!(project.join("Inicio.cs").exists());
+    assert!(!project.join("Program.cs").exists());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Inicio.cs"));
 }

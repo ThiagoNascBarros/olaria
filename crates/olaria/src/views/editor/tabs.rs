@@ -23,6 +23,22 @@ impl EditorView {
         self.dirty(cx).into_iter().map(text).collect()
     }
 
+    /// After a rename on disk: tabs of `from`, or of files inside it, and the project to run
+    /// now point to the same place in `to`.
+    pub fn remap_paths(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        let remap = |path: &Path| olaria_core::files::remap(path, from, to);
+        for panel in self.documents().cloned().collect::<Vec<_>>() {
+            if let Some(new) = remap(panel.read(cx).document().path()) {
+                panel.update(cx, |panel, cx| panel.set_path(new, cx));
+            }
+        }
+        if let Some(new) = self.run_choice.project.as_deref().and_then(remap) {
+            self.run_choice.project = Some(new);
+        }
+        self.debugger.update(cx, |debugger, cx| debugger.remap_paths(from, to, cx));
+        cx.notify();
+    }
+
     pub fn active(&self) -> Option<&Entity<DocumentPanel>> {
         self.active.as_ref()
     }

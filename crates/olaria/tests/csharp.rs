@@ -225,3 +225,35 @@ fn every_offered_quick_action_changes_the_code() {
     let moved = fs::read_to_string(folder.join("Vizinho.cs")).unwrap();
     assert!(moved.contains("public class Vizinho"), "{moved}");
 }
+
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn renaming_the_file_renames_the_type_and_its_references() {
+    let (mut ui, folder) = open_shop();
+    ui.click("Pedido.cs");
+    ui.press("f2");
+    ui.type_text("Encomenda");
+    ui.press("enter");
+    ui.wait_until("perguntar sobre o tipo", |ui| ui.shows("Sim"));
+    ui.shot("96-renomear-tipo");
+    ui.click("Sim");
+    let workspace = ui.workspace.clone();
+    let text_of = move |ui: &mut Ui, path: PathBuf| {
+        let workspace = workspace.clone();
+        ui.with(move |_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().read(cx);
+            match editor.find(&path, cx) {
+                Some(panel) => panel.read(cx).text(cx).to_string(),
+                None => fs::read_to_string(&path).unwrap_or_default(),
+            }
+        })
+    };
+    let (program, renamed) = (folder.join("Program.cs"), folder.join("Encomenda.cs"));
+    ui.wait_until("trocar a referência", |ui| {
+        text_of(ui, program.clone()).contains("new Encomenda()")
+    });
+    assert!(renamed.is_file());
+    assert!(!folder.join("Pedido.cs").exists());
+    assert!(text_of(&mut ui, renamed).contains("class Encomenda"));
+    ui.shot("97-tipo-renomeado");
+}

@@ -161,6 +161,7 @@ impl Ready {
             .with(ExplorerCommand::NewItem)
             .with(ExplorerCommand::NewFolder)
             .with(ExplorerCommand::NewSolutionFolder)
+            .with(ExplorerCommand::Rename)
     }
 
     pub fn all() -> Self {

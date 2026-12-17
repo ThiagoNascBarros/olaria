@@ -15,6 +15,20 @@ const TYPE_KINDS: &[&str] = &[
 
 /// Names of the types declared at the top of the file, or right inside its namespaces.
 pub fn top_level_types(source: &str) -> Vec<String> {
+    type_names(source).into_iter().map(|(name, _)| name).collect()
+}
+
+/// Where the name of the top-level type `name` is: line and column in UTF-16 units, both from
+/// 0, as the language server counts them.
+pub fn type_name_position(source: &str, name: &str) -> Option<(u32, u32)> {
+    let (_, node) = type_names(source).into_iter().find(|(found, _)| found == name)?;
+    let line_start = source[..node.0].rfind('\n').map_or(0, |index| index + 1);
+    let column = source[line_start..node.0].encode_utf16().count();
+    Some((u32::try_from(node.1).ok()?, u32::try_from(column).ok()?))
+}
+
+/// Each top-level type with the byte offset and line of its name.
+fn type_names(source: &str) -> Vec<(String, (usize, usize))> {
     let mut parser = Parser::new();
     if parser.set_language(&tree_sitter_c_sharp::LANGUAGE.into()).is_err() {
         return Vec::new();
@@ -25,7 +39,7 @@ pub fn top_level_types(source: &str) -> Vec<String> {
     names
 }
 
-fn collect(node: Node, source: &str, names: &mut Vec<String>) {
+fn collect(node: Node, source: &str, names: &mut Vec<(String, (usize, usize))>) {
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
         match child.kind() {
@@ -34,7 +48,8 @@ fn collect(node: Node, source: &str, names: &mut Vec<String>) {
             }
             kind if TYPE_KINDS.contains(&kind) => {
                 if let Some(name) = child.child_by_field_name("name") {
-                    names.push(source[name.byte_range()].to_owned());
+                    let place = (name.start_byte(), name.start_position().row);
+                    names.push((source[name.byte_range()].to_owned(), place));
                 }
             }
             _ => {}
@@ -71,6 +86,14 @@ mod tests {
         assert!(!matches("/a/Pedido.cs", "class Cliente { class Pedido { } }"));
         assert!(!matches("/a/Program.cs", "Console.WriteLine(\"Olá\");\n"));
         assert!(!matches("/a/Vazio.cs", ""));
+    }
+
+    #[test]
+    fn type_name_position_counts_utf16_columns() {
+        let source = "namespace Loja;\n\n/// <summary>Ação</summary>\npublic class Pedido\n{\n}\n";
+        assert_eq!(type_name_position(source, "Pedido"), Some((3, 13)));
+        assert_eq!(type_name_position("/*é*/class Ação { }", "Ação"), Some((0, 11)));
+        assert_eq!(type_name_position(source, "Cliente"), None);
     }
 
     #[test]

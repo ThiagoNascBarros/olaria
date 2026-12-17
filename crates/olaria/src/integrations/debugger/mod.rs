@@ -135,6 +135,28 @@ impl Debugger {
         cx.notify();
     }
 
+    /// Moves the breakpoints of `from`, or of files inside it, to the same place in `to`.
+    pub fn remap_paths(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        let mut moved = Vec::new();
+        for point in &mut self.breakpoints {
+            if let Some(new) = olaria_core::files::remap(&point.path, from, to) {
+                moved.push(std::mem::replace(&mut point.path, new.clone()));
+                moved.push(new);
+            }
+        }
+        if moved.is_empty() {
+            return;
+        }
+        self.breakpoints.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+        moved.sort();
+        moved.dedup();
+        // The old paths are sent empty, so the program being debugged forgets them.
+        for path in &moved {
+            self.send_breakpoints(path, cx);
+        }
+        cx.notify();
+    }
+
     pub fn toggle_breakpoint(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
         let before = self.breakpoints.len();
         self.breakpoints.retain(|point| !(point.line == line && point.path == path));

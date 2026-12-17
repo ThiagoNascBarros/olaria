@@ -41,9 +41,9 @@ impl Workspace {
             ExplorerCommand::NewSolutionFolder => {
                 self.new_solution_folder(editor, target, window, cx)
             }
-            ExplorerCommand::NewProject => {}         // OLARIA-019
-            ExplorerCommand::ExistingProject => {}    // OLARIA-019
-            ExplorerCommand::Rename => {}             // OLARIA-014
+            ExplorerCommand::NewProject => {}      // OLARIA-019
+            ExplorerCommand::ExistingProject => {} // OLARIA-019
+            ExplorerCommand::Rename => self.rename_item(editor, target, window, cx),
             ExplorerCommand::Delete => {}             // OLARIA-015
             ExplorerCommand::Copy => {}               // OLARIA-016
             ExplorerCommand::Cut => {}                // OLARIA-017
