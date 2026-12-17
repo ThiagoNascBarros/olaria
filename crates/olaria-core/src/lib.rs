@@ -7,6 +7,7 @@ pub mod config;
 pub mod debug;
 pub mod dotnet;
 pub mod editing;
+pub mod files;
 pub mod http;
 pub mod language;
 pub mod protocol;
