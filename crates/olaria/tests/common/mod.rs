@@ -276,6 +276,20 @@ impl Ui {
         self.settle();
     }
 
+    /// Right-clicks the element with this accessible name.
+    pub fn right_click(&mut self, label: &str) {
+        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        self.with(|window, cx| {
+            let button = MouseButton::Right;
+            window.pointer_move(position, None, cx);
+            let down = MouseDownEvent { button, position, click_count: 1, ..Default::default() };
+            let up = MouseUpEvent { button, position, click_count: 1, ..Default::default() };
+            window.dispatch_event(PlatformInput::MouseDown(down), cx);
+            window.dispatch_event(PlatformInput::MouseUp(up), cx);
+        });
+        self.settle();
+    }
+
     pub fn press(&mut self, keys: &str) {
         self.with(|window, cx| window.press(keys, cx));
         self.settle();

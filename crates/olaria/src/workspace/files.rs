@@ -20,9 +20,48 @@ use olaria_core::{
 };
 
 use super::{Workspace, notify_error};
-use crate::views::editor::EditorView;
+use crate::views::editor::{EditorView, ExplorerCommand, Target};
 
 impl Workspace {
+    /// One branch per command of the tree's menu. The empty ones belong to the feature that
+    /// implements them, which also turns the command on in `Ready`.
+    pub(super) fn on_explorer_command(
+        &mut self,
+        editor: &Entity<EditorView>,
+        command: ExplorerCommand,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match command {
+            // The same as a double click on the file.
+            ExplorerCommand::Open => self.open_file(editor, target.path, None, window, cx),
+            ExplorerCommand::NewItem => {}            // OLARIA-012
+            ExplorerCommand::NewFolder => {}          // OLARIA-013
+            ExplorerCommand::NewSolutionFolder => {}  // OLARIA-013
+            ExplorerCommand::NewProject => {}         // OLARIA-019
+            ExplorerCommand::ExistingProject => {}    // OLARIA-019
+            ExplorerCommand::Rename => {}             // OLARIA-014
+            ExplorerCommand::Delete => {}             // OLARIA-015
+            ExplorerCommand::Copy => {}               // OLARIA-016
+            ExplorerCommand::Cut => {}                // OLARIA-017
+            ExplorerCommand::Paste => {}              // OLARIA-016 and OLARIA-017
+            ExplorerCommand::CopyFullPath => {}       // OLARIA-018
+            ExplorerCommand::OpenInFileManager => {}  // OLARIA-018
+            ExplorerCommand::OpenInTerminal => {}     // OLARIA-018
+            ExplorerCommand::Build => {}              // OLARIA-018
+            ExplorerCommand::Rebuild => {}            // OLARIA-018
+            ExplorerCommand::Clean => {}              // OLARIA-018
+            ExplorerCommand::RestorePackages => {}    // OLARIA-018
+            ExplorerCommand::ManagePackages => {}     // OLARIA-018
+            ExplorerCommand::EditProjectFile => {}    // OLARIA-018
+            ExplorerCommand::SetAsStartup => {}       // OLARIA-020
+            ExplorerCommand::ConfigureStartup => {}   // OLARIA-020
+            ExplorerCommand::RemoveFromSolution => {} // OLARIA-019
+            ExplorerCommand::RenameSolution => {}     // OLARIA-018
+        }
+    }
+
     pub(super) fn load_dir(
         &mut self,
         editor: &Entity<EditorView>,

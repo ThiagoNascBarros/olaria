@@ -242,6 +242,9 @@ impl Workspace {
         match event {
             EditorEvent::LoadDir(path) => self.load_dir(editor, path.clone(), cx),
             EditorEvent::OpenFile(path) => self.open_file(editor, path.clone(), None, window, cx),
+            EditorEvent::ExplorerCommand(command, target) => {
+                self.on_explorer_command(editor, *command, target.clone(), window, cx);
+            }
             EditorEvent::OpenAt(path, position) => {
                 self.open_file(editor, path.clone(), Some(*position), window, cx);
             }
