@@ -32,3 +32,23 @@ fn renaming_the_type_has_three_answers() {
         assert!(!ui.shows("Sim"));
     }
 }
+
+#[test]
+fn delete_asks_with_a_danger_button() {
+    let mut ui = Ui::new();
+    for (button, expected) in [("Excluir", true), ("Cancelar", false)] {
+        let answer = Rc::new(RefCell::new(None));
+        let slot = answer.clone();
+        ui.with(move |window, cx| {
+            window
+                .spawn(cx, async move |cx| {
+                    let confirmed = olaria::dialogs::confirm_delete("Pedido.cs", None, cx).await;
+                    *slot.borrow_mut() = Some(confirmed);
+                })
+                .detach();
+        });
+        ui.settle();
+        ui.click(button);
+        assert_eq!(*answer.borrow(), Some(expected), "{button}");
+    }
+}
