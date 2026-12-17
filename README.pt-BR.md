@@ -4,6 +4,8 @@ IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 
 
 > Olaria é a oficina onde se molda o barro, a cor de destaque da interface.
 
+Read in English: [README.md](README.md)
+
 ![Editor da Olaria no tema escuro, com um projeto de console aberto](docs/imagens/editor-escuro.png)
 
 ## Progresso
@@ -112,3 +114,7 @@ não tem vínculo com a Microsoft ou a Anthropic. Visual Studio é marca da Micr
 A interface usa o [GPUI Kit](https://github.com/longbridge/gpui-kit) (Apache-2.0), os ícones
 [Fluent](https://github.com/microsoft/fluentui-system-icons) (MIT) e as fontes Inter e Cascadia Code
 (OFL). As licenças estão ao lado dos arquivos em `crates/olaria/assets`.
+
+## Licença
+
+A Olaria é licenciada sob a [MIT](LICENSE-MIT) ou a [Apache-2.0](LICENSE-APACHE), à sua escolha. Como contribuir e como avisar sobre falhas de segurança está em [CONTRIBUTING.md](CONTRIBUTING.md) e [SECURITY.md](SECURITY.md).
