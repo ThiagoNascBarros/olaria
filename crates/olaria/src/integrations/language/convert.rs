@@ -1,4 +1,4 @@
-//! Conversão entre o protocolo de linguagem e os tipos da Olaria.
+//! Conversion between the language protocol and Olaria's types.
 
 use std::path::Path;
 
@@ -37,7 +37,7 @@ pub(super) fn position_params(path: &Path, text: &Rope, offset: usize) -> Value 
     })
 }
 
-/// O editor conta colunas em caracteres, e o servidor em unidades UTF-16.
+/// The editor counts columns in characters, and the server in UTF-16 units.
 pub(super) fn utf16_position(text: &Rope, offset: usize) -> lsp_types::Position {
     let position = text.offset_to_position(offset);
     let line = text.slice_line(position.line as usize).to_string();
@@ -72,9 +72,9 @@ pub(super) fn to_position_edit(edit: TextEdit) -> PositionEdit {
     }
 }
 
-/// Trocas por arquivo. Um arquivo que ainda não existe deve ser criado com elas.
+/// Edits per file. A file that does not exist yet must be created with them.
 ///
-/// Recusa o que não sabe fazer por inteiro: aplicar só uma parte poderia apagar código.
+/// Rejects what it cannot do in full: applying only part of it could delete code.
 pub(super) fn file_edits(edit: WorkspaceEdit) -> Result<FileEdits> {
     use lsp_types::{DocumentChangeOperation, DocumentChanges, OneOf, ResourceOp};
     let mut files: FileEdits = Vec::new();
@@ -115,7 +115,7 @@ pub(super) fn file_edits(edit: WorkspaceEdit) -> Result<FileEdits> {
     Ok(files)
 }
 
-/// Começo da palavra que termina em `offset`.
+/// Start of the word that ends at `offset`.
 pub(super) fn word_start(text: &str, offset: usize) -> usize {
     let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '@';
     offset
@@ -127,7 +127,7 @@ pub(super) fn word_start(text: &str, offset: usize) -> usize {
             .sum::<usize>()
 }
 
-/// Filtra pelo que foi digitado e deixa cada item pronto para o editor inserir.
+/// Filters by what was typed and gets each item ready for the editor to insert.
 pub(super) fn prepare_completions(
     items: Vec<CompletionItem>,
     typed: &str,
@@ -153,7 +153,7 @@ pub(super) fn prepare_completions(
     };
     items.truncate(MAX_COMPLETIONS);
     for item in &mut items {
-        // Sem um trecho explícito, o editor trocaria também o ponto que abriu a lista.
+        // Without an explicit range, the editor would also replace the character that opened the list.
         if item.text_edit.is_none() {
             let new_text = item.insert_text.clone().unwrap_or_else(|| item.label.clone());
             item.text_edit = Some(TextEdit { range, new_text }.into());

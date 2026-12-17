@@ -1,4 +1,4 @@
-//! Arquivos do explorador e busca em arquivos.
+//! Explorer files and find in files.
 
 use std::{
     path::PathBuf,
@@ -55,7 +55,7 @@ impl Workspace {
             async move { (Document::open(&path), EditorStyle::for_file(&path)) }
         });
         cx.spawn_in(window, async move |this, cx| {
-            // Um arquivo já aberto só é trazido para a frente, com o texto que está em edição.
+            // An already open file is just brought to the front, with the text being edited.
             let activate = |editor: &mut EditorView, window: &mut Window, cx: &mut Context<_>| {
                 let Some(panel) = editor.find(&path, cx) else { return false };
                 editor.activate(&panel, window, cx);
@@ -69,7 +69,7 @@ impl Workspace {
             }
             let (opened, style) = opening.await;
             let added = editor.update_in(cx, |editor, window, cx| match opened {
-                // Outro duplo clique pode ter aberto o mesmo arquivo durante a leitura.
+                // Another double click may have opened the same file during the read.
                 Ok(_) if activate(editor, window, cx) => None,
                 Ok((document, text)) => {
                     let panel = editor.add_document(document, text, style, window, cx);
@@ -107,7 +107,7 @@ impl Workspace {
         let is_cancelled = cancel.clone();
         let timer = cx.background_executor().timer(Duration::from_millis(150));
         cx.spawn(async move |_, cx| {
-            // Espera a digitação assentar antes de varrer o disco.
+            // Waits for typing to settle before scanning the disk.
             timer.await;
             if is_cancelled.load(Ordering::Relaxed) {
                 return;

@@ -1,4 +1,4 @@
-//! Painel "Soluções": a árvore de projetos, pastas e arquivos.
+//! "Soluções" panel: the tree of projects, folders and files.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -32,7 +32,7 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExplorerEvent {
-    /// O conteúdo da pasta precisa ser lido e entregue a [`ExplorerPanel::set_dir`].
+    /// The folder's contents must be read and passed to [`ExplorerPanel::set_dir`].
     LoadDir(PathBuf),
     OpenFile(PathBuf),
 }
@@ -45,14 +45,14 @@ enum NodeKind {
     MissingProject,
     Folder,
     File,
-    /// A pasta não pôde ser lida.
+    /// The folder could not be read.
     Error,
 }
 
 #[derive(Debug, Clone)]
 struct Node {
     kind: NodeKind,
-    /// Arquivo que o duplo clique abre, ou pasta que a expansão lê.
+    /// File that a double click opens, or folder that expanding reads.
     path: PathBuf,
 }
 
@@ -97,7 +97,7 @@ impl ExplorerPanel {
         this
     }
 
-    /// Começa com a solução e as pastas dela abertas, e também o projeto, se houver só um.
+    /// Starts with the solution and its folders open, and the project too, if there is only one.
     fn expand_initial(&mut self, cx: &mut Context<Self>) {
         let single_project = self.solution.projects().len() == 1;
         let opens = |kind| match kind {
@@ -111,7 +111,7 @@ impl ExplorerPanel {
         self.reload(cx);
     }
 
-    /// Relê as pastas abertas, para refletir mudanças feitas fora da Olaria.
+    /// Rereads the open folders, to reflect changes made outside Olaria.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         for id in &self.expanded {
             if let Some(path) = self.dir_of(id) {
@@ -160,7 +160,7 @@ impl ExplorerPanel {
             SolutionKind::Project | SolutionKind::Folder => solution.name.clone(),
         };
         let root = match &solution.items[..] {
-            // Um projeto avulso já é a raiz; não há solução para mostrar acima dele.
+            // A standalone project is already the root; there is no solution to show above it.
             [item] if solution.kind == SolutionKind::Project => builder.solution_item("", item),
             items => {
                 let id: SharedString = "solution".into();
@@ -197,9 +197,9 @@ impl ExplorerPanel {
     }
 }
 
-/// Monta os itens da árvore e o índice de identificadores.
+/// Builds the tree items and the identifier index.
 ///
-/// O identificador inclui o do pai: a mesma pasta pode aparecer dentro de dois projetos.
+/// The identifier includes the parent's: the same folder can appear inside two projects.
 struct Builder<'a> {
     dirs: &'a HashMap<PathBuf, Result<Vec<DirEntry>, SharedString>>,
     expanded: &'a HashSet<SharedString>,
@@ -243,7 +243,7 @@ impl Builder<'_> {
         }
     }
 
-    /// Conteúdo já lido de uma pasta. Só desce em pastas abertas, então links em ciclo param aqui.
+    /// Contents already read from a folder. Only descends into open folders, so link cycles stop.
     fn dir(&mut self, parent: &SharedString, path: &Path) -> Vec<TreeItem> {
         if !self.expanded.contains(parent) {
             return Vec::new();

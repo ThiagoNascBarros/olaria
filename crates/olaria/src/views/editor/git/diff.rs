@@ -1,4 +1,4 @@
-//! Aba com as diferenças de um arquivo ou de um commit.
+//! Tab with the differences of a file or a commit.
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -22,13 +22,13 @@ use crate::{
     theme::{editor_background, ui},
 };
 
-/// Aba com as diferenças de um arquivo ou de um commit.
+/// Tab with the differences of a file or a commit.
 pub struct DiffPanel {
     source: DiffSource,
-    /// Texto que gerou o que está na tela, para não refazer à toa.
+    /// Text that produced what is on screen, to avoid redoing it needlessly.
     patch: String,
     state: Entity<DiffState>,
-    /// O que mostrar no lugar, como em um arquivo binário.
+    /// What to show instead, as for a binary file.
     notice: Option<SharedString>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -61,7 +61,7 @@ impl DiffPanel {
         &self.source
     }
 
-    /// Quantidade de arquivos na tela, para os testes.
+    /// Number of files on screen, for tests.
     pub fn file_count(&self, cx: &App) -> usize {
         self.state.read(cx).files().len()
     }
@@ -70,7 +70,7 @@ impl DiffPanel {
         matches!(&self.source, DiffSource::Change(change, _) if change.kind == ChangeKind::Conflicted)
     }
 
-    /// Mostra outra coisa. `text` é um patch, ou o arquivo inteiro quando há conflitos.
+    /// Shows something else. `text` is a patch, or the whole file when there are conflicts.
     pub fn show(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
         if source == self.source && text == self.patch {
             return;

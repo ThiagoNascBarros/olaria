@@ -1,4 +1,4 @@
-//! Tela inicial: recentes e abertura de soluções.
+//! Start screen: recent solutions and opening a solution.
 
 use std::{io, path::PathBuf};
 
@@ -49,7 +49,7 @@ impl Workspace {
         self.update_recents(|_| Ok(()), window, cx);
     }
 
-    /// Aplica a mudança e relê a lista, tudo fora da thread da interface.
+    /// Applies the change and reloads the list, all off the UI thread.
     pub(super) fn update_recents(
         &mut self,
         change: impl FnOnce(&RecentStore) -> io::Result<()> + Send + 'static,
@@ -106,7 +106,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Abre uma solução, um projeto ou uma pasta no lugar do que estiver aberto.
+    /// Opens a solution, a project or a folder in place of whatever is open.
     pub fn open_solution(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             Self::load_solution(this, path, cx).await;
@@ -150,7 +150,7 @@ impl Workspace {
             let debugging = cx.subscribe_in(&debugger, window, Self::on_debugger_event);
             let editor = cx.new(|cx| EditorView::new(solution, debugger, window, cx));
             let subscription = cx.subscribe_in(&editor, window, Self::on_editor_event);
-            // A árvore pede as primeiras pastas ao ser criada, antes desta inscrição existir.
+            // The tree requests the first folders when created, before this subscription exists.
             let explorer = editor.read(cx).explorer().clone();
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
             this.editor = Some(Open {
@@ -169,13 +169,13 @@ impl Workspace {
         });
         let editor = editor.ok()?;
         if !Self::restore_session(&this, &editor, cx).await {
-            // Sem o observador, a sessão que não pôde ser lida também não é sobrescrita.
+            // Without the watcher, the session that could not be read is not overwritten either.
             return Some(editor);
         }
         this.update(cx, |this, cx| {
-            // Só agora: antes disso, a sessão guardada seria trocada por uma vazia.
+            // Only now: before this, the saved session would be replaced with an empty one.
             let observer = cx.observe(&editor, |this, _, cx| this.schedule_session_save(cx));
-            // Outra solução pode ter sido aberta enquanto esta era restaurada.
+            // Another solution may have been opened while this one was being restored.
             if let Some(open) = this.editor.as_mut().filter(|open| open.view == editor) {
                 open.session_observer = Some(observer);
             }

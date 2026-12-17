@@ -1,4 +1,4 @@
-//! Desenho da janela: barra de título, docks e tela atual.
+//! Window drawing: title bar, docks and the current screen.
 
 use gpui_kit::{
     Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
@@ -63,7 +63,7 @@ impl Workspace {
             .child(
                 h_flex()
                     .px_2()
-                    // Sem isto, o clique nos botões começa a arrastar a janela.
+                    // Without this, clicking the buttons starts dragging the window.
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         Button::new("toggle-theme")
@@ -159,7 +159,7 @@ impl Render for Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &Save, window, cx| {
                     let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
-                    // Com o salvamento automático, o Ctrl+S ainda aplica o `.editorconfig`.
+                    // With autosave on, Ctrl+S still applies `.editorconfig`.
                     let is_automatic = this.settings.auto_save != AutoSave::Off;
                     let dirty = active.filter(|a| is_automatic || a.read(cx).is_dirty());
                     this.save_all(dirty.into_iter().collect(), window, cx);

@@ -1,4 +1,4 @@
-//! Ações e atalhos do aplicativo.
+//! Application actions and shortcuts.
 
 use gpui_kit::{Action, App, KeyBinding, NoAction, actions, component::input};
 use olaria_core::config::settings::AutoSave;
@@ -50,12 +50,12 @@ actions!([
     ZoomEditorOut,
 ]);
 
-/// Tamanho da interface, em porcentagem.
+/// Interface size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
 pub struct SetAppScale(pub u16);
 
-/// Tamanho do código, em porcentagem.
+/// Code size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
 pub struct SetEditorZoom(pub u16);
@@ -64,7 +64,7 @@ pub struct SetEditorZoom(pub u16);
 #[action(namespace = olaria, no_json)]
 pub struct SetAutoSave(pub AutoSave);
 
-/// Se os programas rodam no terminal do Linux, e não no da Olaria.
+/// Whether programs run in the Linux terminal rather than Olaria's.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
 pub struct RunOutside(pub bool);
@@ -98,7 +98,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f11", StepInto, None),
         KeyBinding::new("shift-f11", StepOut, None),
         KeyBinding::new("ctrl-`", NewTerminal, None),
-        // Em muitos teclados o `+` fica com o `=`, com ou sem Shift.
+        // On many keyboards `+` shares the key with `=`, with or without Shift.
         KeyBinding::new("ctrl-=", IncreaseScale, None),
         KeyBinding::new("ctrl-+", IncreaseScale, None),
         KeyBinding::new("ctrl-shift-=", IncreaseScale, None),
@@ -111,7 +111,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-space", input::ShowCompletions, Some("Input")),
         KeyBinding::new("alt-enter", input::ToggleCodeActions, Some("Input")),
     ]);
-    // No terminal, estas combinações são do programa que está rodando.
+    // In the terminal, these combinations belong to the running program.
     let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];
     cx.bind_keys(keys.map(|key| KeyBinding::new(key, NoAction, Some("Terminal"))));
 }

@@ -1,4 +1,4 @@
-//! Provedores do editor: completar, hover, definição e ações de código.
+//! Editor providers: completion, hover, definition and code actions.
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -33,8 +33,8 @@ pub(super) struct Provider {
 }
 
 impl Provider {
-    /// O servidor, já com o texto atual do arquivo. O editor faz pedidos antes de avisar que o
-    /// texto mudou, e a resposta seria sobre o texto anterior.
+    /// The server, already holding the file's current text. The editor makes requests before announcing
+    /// that the text changed, and the response would be about the previous text.
     fn client(&self, text: &Rope, cx: &mut App) -> Option<Arc<LspClient>> {
         let text = text.to_string();
         self.service
@@ -75,8 +75,8 @@ impl CompletionProvider for Provider {
         let Some(client) = self.client(text, cx) else { return Task::ready(empty()) };
         let params = position_params(&self.path, text, end);
         cx.spawn(async move |cx| {
-            // Logo depois de carregar, o servidor responde vazio até terminar a primeira análise.
-            // Digitar outra letra descarta esta tarefa, então insistir não acumula pedidos.
+            // Right after loading, the server responds empty until it finishes the first analysis.
+            // Typing another letter discards this task, so retrying does not pile up requests.
             let mut response = None;
             for _ in 0..12 {
                 let pending = request(&client, "textDocument/completion", params.clone());
@@ -92,7 +92,7 @@ impl CompletionProvider for Provider {
                 None => return empty(),
             };
             let mut items = prepare_completions(items, &typed, range);
-            // A documentação vem só sob demanda; a do primeiro item é a que aparece ao abrir.
+            // Documentation comes only on demand; the first item's is the one shown on opening.
             if let Some(first) = items.first_mut()
                 && first.data.is_some()
                 && let Ok(params) = serde_json::to_value(&*first)
@@ -109,7 +109,7 @@ impl CompletionProvider for Provider {
     }
 
     fn is_completion_trigger(&self, _: usize, new_text: &str, _: &mut App) -> bool {
-        // Colar um trecho não abre sugestões; digitar, sim.
+        // Pasting a snippet does not open completions; typing does.
         let mut chars = new_text.chars();
         matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic() || c == '_' || c == '.')
     }
@@ -180,7 +180,7 @@ impl CodeActionProvider for Provider {
             let actions = request(&client, "textDocument/codeAction", params).await?;
             let mut actions: Vec<CodeAction> =
                 serde_json::from_value::<Option<_>>(actions)?.unwrap_or_default();
-            // Ações com submenu só funcionam escolhendo um dos itens internos.
+            // Actions with a submenu only work by choosing one of the inner items.
             actions.retain(|action| !has_nested(action));
             Ok(actions)
         })
@@ -196,8 +196,8 @@ impl CodeActionProvider for Provider {
     ) -> Task<Result<()>> {
         let window = window.window_handle();
         let provider = Self { service: self.service.clone(), path: self.path.clone() };
-        // O kit chama isto de dentro de uma alteração do editor, e lê-lo aqui derrubaria o
-        // aplicativo. Dentro da tarefa, a alteração já terminou.
+        // The kit calls this from inside an editor update, and reading it here would crash the
+        // app. Inside the task, the update has already finished.
         cx.spawn(async move |cx| {
             let Self { service, path } = &provider;
             let (client, before) = cx.update(|cx| {
@@ -231,7 +231,7 @@ impl CodeActionProvider for Provider {
     }
 }
 
-/// Pede ao servidor as trocas de uma ação escolhida.
+/// Asks the server for the edits of a chosen action.
 pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<FileEdits> {
     let edit = match action.edit {
         Some(edit) => Some(edit),
@@ -241,8 +241,8 @@ pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<Fi
             let mut params = serde_json::to_value(&action)?;
             let method = match is_fix_all {
                 true => {
-                    // shortcut: "Corrigir Tudo" vale para o arquivo; projeto e solução pediriam
-                    // uma tela para escolher.
+                    // shortcut: "Fix All" applies to the file; project and solution scopes would need
+                    // a screen to choose from.
                     params["scope"] = "Document".into();
                     "codeAction/resolveFixAll"
                 }

@@ -1,4 +1,4 @@
-//! Fechamento de abas, da solução e da janela.
+//! Closing tabs, the solution and the window.
 
 use gpui_kit::{
     AsyncWindowContext, Context, Entity, WeakEntity, Window, component::WindowExt as _,
@@ -11,7 +11,7 @@ use crate::{
 };
 
 impl Workspace {
-    /// Pergunta sobre as alterações não salvas. `true` se for seguro fechar tudo.
+    /// Asks about unsaved changes. `true` if it is safe to close everything.
     pub(super) async fn confirm_unsaved(
         this: &WeakEntity<Self>,
         cx: &mut AsyncWindowContext,
@@ -23,7 +23,7 @@ impl Workspace {
         }
     }
 
-    /// Espera a gravação em andamento. Antes dela terminar, não dá para saber o que falta salvar.
+    /// Waits for the save in progress. Until it ends, what is left to save is unknown.
     pub(super) async fn wait_for_saves(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) {
         if let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) {
             lock.lock().await;
@@ -117,7 +117,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Decide se a janela pode fechar agora. Se houver o que salvar, pergunta e fecha depois.
+    /// Decides whether the window can close now. If anything needs saving, asks and closes later.
     pub(super) fn allow_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let is_saving = self.save_lock.try_lock().is_none();
         if !is_saving && self.dirty(cx).is_empty() {

@@ -1,4 +1,4 @@
-//! Temas claro e escuro da Olaria.
+//! Olaria's light and dark themes.
 
 use gpui_kit::{
     App, Global, Hsla, Pixels, Rems, Result, Window,
@@ -9,7 +9,7 @@ use olaria_core::config::settings::{Settings, ThemeChoice};
 
 const THEMES: &str = include_str!("../assets/themes/olaria.json");
 
-/// Registra os temas e faz deles o claro e o escuro do aplicativo.
+/// Registers the themes and makes them the app's light and dark themes.
 pub fn install(cx: &mut App) -> Result<()> {
     ThemeRegistry::global_mut(cx).load_themes_from_str(THEMES)?;
     let find = |name: &str, cx: &App| {
@@ -32,21 +32,21 @@ pub fn apply(settings: &Settings, window: &mut Window, cx: &mut App) {
     }
     let (smallest, largest) = EDITOR_ZOOM_RANGE;
     cx.set_global(EditorZoom(f32::from(settings.editor_zoom.clamp(smallest, largest)) / 100.));
-    // O arquivo de preferências pode ter sido editado à mão.
+    // The preferences file may have been edited by hand.
     let scale = f32::from(settings.app_scale.clamp(APP_SCALES[0], APP_SCALES[5])) / 100.;
     Theme::update(cx, |theme| {
-        // O kit mede a interface inteira em relação a `font_size`.
+        // The kit sizes the whole interface relative to `font_size`.
         theme.font_size = px(BASE_SIZE * scale);
         theme.mono_font_size = px(CODE_SIZE * scale);
     });
     cx.refresh_windows();
 }
 
-/// Tamanhos da interface, em porcentagem.
+/// Interface sizes, in percent.
 pub const APP_SCALES: [u16; 6] = [80, 90, 100, 110, 130, 150];
-/// Tamanhos do código oferecidos no menu, em porcentagem.
+/// Code sizes offered in the menu, in percent.
 pub const EDITOR_ZOOMS: [u16; 6] = [50, 75, 100, 125, 150, 200];
-/// Menor e maior tamanho do código com a roda do mouse.
+/// Smallest and largest code size with the mouse wheel.
 pub const EDITOR_ZOOM_RANGE: (u16, u16) = (50, 300);
 
 const BASE_SIZE: f32 = 16.;
@@ -56,35 +56,35 @@ struct EditorZoom(f32);
 
 impl Global for EditorZoom {}
 
-/// Tamanho da fonte do código, já com a escala e o zoom.
+/// Code font size, with scale and zoom already applied.
 pub fn code_size(cx: &App) -> Pixels {
     cx.theme().mono_font_size * cx.try_global::<EditorZoom>().map_or(1., |zoom| zoom.0)
 }
 
-/// Uma medida da interface, em pixels na escala de 100%. Cresce com ela.
+/// An interface measure, in pixels at 100% scale. Grows with it.
 pub fn ui(size: f32) -> Rems {
     rems(size / BASE_SIZE)
 }
 
-/// Como [`ui`], para o que só aceita pixels.
+/// Like [`ui`], for things that only accept pixels.
 pub fn ui_px(size: f32, cx: &App) -> Pixels {
     cx.theme().font_size * (size / BASE_SIZE)
 }
 
-/// Cores com significado fixo na interface. Veja `specs/02-identidade-visual.md`.
+/// Colors with a fixed meaning in the interface. See `specs/02-identidade-visual.md`.
 pub struct Accents {
-    /// Solução, projeto em destaque, Olaria.
+    /// Solution, highlighted project, Olaria.
     pub clay: Hsla,
-    /// Pastas e avisos.
+    /// Folders and warnings.
     pub amber: Hsla,
-    /// Salvar e informação.
+    /// Save and information.
     pub blue: Hsla,
-    /// C# e projetos.
+    /// C# and projects.
     pub teal: Hsla,
-    /// Dados, como JSON.
+    /// Data, such as JSON.
     pub olive: Hsla,
     pub breakpoint: Hsla,
-    /// Linha em que o programa parou.
+    /// Line where the program stopped.
     pub current_line: Hsla,
 }
 
@@ -101,7 +101,7 @@ pub fn accents(cx: &App) -> Accents {
     }
 }
 
-/// Fundo do editor, usado também em campos e quadros "afundados".
+/// Editor background, also used in "sunken" fields and frames.
 pub fn editor_background(cx: &App) -> Hsla {
     cx.theme().highlight_theme.style.editor_background.unwrap_or(cx.theme().background)
 }
@@ -111,7 +111,7 @@ mod tests {
     use gpui_kit::component::ThemeSet;
     use serde_json::Value;
 
-    /// Caminhos de todos os valores do JSON, como `colors/border`.
+    /// Paths of all values in the JSON, like `colors/border`.
     fn keys(value: &Value, prefix: &str, found: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
@@ -129,7 +129,7 @@ mod tests {
         }
     }
 
-    /// O kit ignora chaves que não conhece, então um erro de digitação passaria despercebido.
+    /// The kit ignores keys it does not know, so a typo would go unnoticed.
     #[test]
     fn every_theme_key_is_known_to_the_kit() {
         let source: Value = serde_json::from_str(super::THEMES).unwrap();

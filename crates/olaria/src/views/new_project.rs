@@ -1,4 +1,4 @@
-//! Tela "Criar um projeto".
+//! "Criar um projeto" screen.
 
 use std::path::PathBuf;
 
@@ -34,7 +34,7 @@ const DEFAULT_NAME: &str = "ConsoleApp1";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewProjectEvent {
     Cancel,
-    /// Escolher a pasta no seletor do sistema.
+    /// Choose the folder in the system picker.
     Browse,
     Create(NewProject),
 }
@@ -43,7 +43,7 @@ pub enum NewProjectEvent {
 pub enum CreateStatus {
     #[default]
     Idle,
-    /// Em andamento, com a última linha de saída do `dotnet`.
+    /// In progress, with the last line of `dotnet` output.
     Running(SharedString),
     Failed(SharedString),
 }
@@ -60,7 +60,7 @@ pub struct NewProjectView {
     name: Entity<InputState>,
     location: Entity<InputState>,
     solution: Entity<InputState>,
-    /// Enquanto `false`, o nome da solução acompanha o do projeto.
+    /// While `false`, the solution name follows the project name.
     solution_edited: bool,
     same_folder: bool,
     use_program_main: bool,
@@ -134,7 +134,7 @@ impl NewProjectView {
         cx.notify();
     }
 
-    /// Pasta para abrir o seletor: o que está digitado, se for válido.
+    /// Folder to open the picker at: what is typed, if it is valid.
     pub fn location(&self, cx: &App) -> Option<PathBuf> {
         parse_location(&self.location.read(cx).value(), &self.home).ok()
     }
@@ -157,7 +157,7 @@ impl NewProjectView {
 
     fn validate(&mut self, cx: &mut Context<Self>) {
         let solution = self.solution.read(cx).value();
-        // Com o nome espelhado, o erro já aparece no campo do projeto.
+        // With the name mirrored, the error already shows in the project field.
         let checks_solution = self.solution_edited && !self.same_folder;
         self.errors = Errors {
             name: validate_name(&self.name.read(cx).value()).err(),

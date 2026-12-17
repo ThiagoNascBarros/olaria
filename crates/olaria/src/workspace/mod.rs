@@ -1,4 +1,4 @@
-//! A janela da Olaria: liga os eventos das telas ao backend.
+//! The Olaria window: wires the screens' events to the backend.
 
 mod autosave;
 mod closing;
@@ -79,12 +79,12 @@ pub struct Workspace {
     dirs: AppDirs,
     dotnet: Dotnet,
     recents: RecentStore,
-    /// Conta as leituras da lista, para uma que termine atrasada não trocar a mais nova.
+    /// Counts list reads, so a late one does not replace the newest.
     recents_revision: u64,
     settings: Settings,
     screen: Screen,
     menu_bar: Entity<MenuBar>,
-    /// Terminal do sistema, procurado uma vez.
+    /// System terminal, looked up once.
     system_terminal: Option<SystemTerminal>,
     auto_saves: autosave::Scheduled,
     start: Entity<StartView>,
@@ -94,15 +94,15 @@ pub struct Workspace {
     run: RunState,
     git: GitState,
     go_to_file: Option<Open<GoToFileView>>,
-    /// Interrompe a busca anterior quando outra começa.
+    /// Cancels the previous search when another one starts.
     search_cancel: Arc<AtomicBool>,
     sessions: SessionStore,
     last_session: Session,
-    /// Gravação de sessão agendada.
+    /// Scheduled session save.
     session_task: Option<Task<()>>,
-    /// Uma gravação por vez: duas do mesmo arquivo veriam uma à outra como mudança externa.
+    /// One save at a time: two saves of the same file would see each other as an external change.
     save_lock: Arc<async_lock::Mutex<()>>,
-    /// Preferências como estão no disco.
+    /// Preferences as they are on disk.
     saved_settings: Arc<async_lock::Mutex<Settings>>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 4],
@@ -113,7 +113,7 @@ impl Workspace {
         let start = cx.new(|cx| StartView::new(dirs.home.clone(), window, cx));
         let subscriptions = [
             cx.subscribe_in(&start, window, Self::on_start_event),
-            // Um painel com o foco pode sair da tela, e sem foco nenhum atalho ou botão funciona.
+            // A focused panel can leave the screen, and with no focus no shortcut or button works.
             cx.on_focus_lost(window, |this, window, cx| this.focus_handle.focus(window, cx)),
             cx.observe_window_appearance(window, |this, window, cx| {
                 theme::apply(&this.settings, window, cx);
@@ -142,7 +142,7 @@ impl Workspace {
             workspace.update(cx, |this, cx| this.allow_close(window, cx)).unwrap_or(true)
         });
 
-        // Lido antes do primeiro quadro para a janela não piscar com o tema errado.
+        // Read before the first frame so the window does not flash with the wrong theme.
         let (settings, error) = match Settings::load(&dirs.settings_file()) {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error)),
@@ -191,7 +191,7 @@ impl Workspace {
         this
     }
 
-    /// Procura o que mudou no disco fora da Olaria.
+    /// Looks for what changed on disk outside Olaria.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.discover_tests(cx);
         self.refresh_git(cx);
@@ -205,7 +205,7 @@ impl Workspace {
         Some(self.language.as_ref()?.0.read(cx).status().clone())
     }
 
-    /// Códigos da lista de erros, para os testes.
+    /// Error list codes, for the tests.
     pub fn problem_codes(&self, cx: &App) -> Vec<String> {
         let Some(editor) = self.editor() else { return Vec::new() };
         editor.read(cx).problems().read(cx).codes()
@@ -226,9 +226,9 @@ impl Workspace {
         cx.notify();
     }
 
-    // Início
+    // Start
 
-    // Criar projeto
+    // Create project
 
     // Editor
 
@@ -264,16 +264,16 @@ impl Workspace {
         }
     }
 
-    // Linguagem
+    // Language
 
-    /// Escreve uma linha no painel "Saída".
+    /// Writes a line to the "Saída" (Output) panel.
     fn log(&mut self, line: impl Into<SharedString>, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor() {
             editor.read(cx).output().clone().update(cx, |output, cx| output.push(line, cx));
         }
     }
 
-    // Aparência
+    // Appearance
 }
 
 fn notify_error(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {

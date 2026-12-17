@@ -1,4 +1,4 @@
-//! Pacotes NuGet, pela linha de comando do `dotnet`.
+//! NuGet packages, through the `dotnet` command line.
 
 use std::path::Path;
 
@@ -18,7 +18,7 @@ pub struct PackageSummary {
 pub struct InstalledPackage {
     pub id: String,
     pub version: String,
-    /// Versão mais nova, quando há.
+    /// Newest version, when there is one.
     pub latest: Option<String>,
 }
 
@@ -36,7 +36,7 @@ pub fn search(dotnet: &Dotnet, text: &str, cwd: &Path) -> Result<Vec<PackageSumm
     Ok(parse_search(&dotnet.capture(&arguments, cwd)?)?)
 }
 
-/// Pacotes que o projeto pede diretamente, com as atualizações disponíveis.
+/// Packages the project references directly, with the available updates.
 pub fn installed(dotnet: &Dotnet, project: &Path) -> Result<Vec<InstalledPackage>, NuGetError> {
     let folder = project.parent().unwrap_or(project);
     let project = project.to_string_lossy();
@@ -46,7 +46,7 @@ pub fn installed(dotnet: &Dotnet, project: &Path) -> Result<Vec<InstalledPackage
         dotnet.capture(&arguments, folder)
     };
     let mut packages = parse_list(&list(&[])?)?;
-    // Sem rede, a lista do que está instalado continua valendo.
+    // Without network, the list of what is installed is still valid.
     let outdated = list(&["--outdated"]).ok().and_then(|text| parse_list(&text).ok());
     for newer in outdated.unwrap_or_default() {
         if let Some(package) = packages.iter_mut().find(|package| package.id == newer.id) {
@@ -57,7 +57,7 @@ pub fn installed(dotnet: &Dotnet, project: &Path) -> Result<Vec<InstalledPackage
 }
 
 fn json_body(text: &str) -> &str {
-    // O dotnet às vezes escreve um aviso antes do JSON.
+    // dotnet sometimes writes a warning before the JSON.
     text.find('{').map_or(text, |start| &text[start..])
 }
 
@@ -68,7 +68,7 @@ fn parse_search(text: &str) -> serde_json::Result<Vec<PackageSummary>> {
     for package in sources.flat_map(|source| source["packages"].as_array().into_iter().flatten()) {
         let field = |name: &str| package[name].as_str().unwrap_or_default().to_owned();
         let id = field("id");
-        // O mesmo pacote pode vir de mais de uma origem.
+        // The same package may come from more than one source.
         if !id.is_empty() && !packages.iter().any(|known| known.id == id) {
             packages.push(PackageSummary {
                 id,

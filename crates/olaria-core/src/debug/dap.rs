@@ -1,4 +1,4 @@
-//! Depurador: o `netcoredbg` em outro processo, conversando pelo Debug Adapter Protocol.
+//! Debugger: `netcoredbg` in another process, talking over the Debug Adapter Protocol.
 
 use std::{
     collections::HashMap,
@@ -21,7 +21,7 @@ use crate::protocol::rpc::{RpcError, read_message, write_message};
 
 const VERSION: &str = "3.2.0-1092";
 
-/// Arquivo da versão fixa para esta arquitetura e o SHA-256 publicado com ela.
+/// File of the pinned version for this architecture and the SHA-256 published with it.
 #[cfg(target_arch = "aarch64")]
 const ARCHIVE: (&str, &str) = (
     "netcoredbg-linux-arm64.tar.gz",
@@ -33,7 +33,7 @@ const ARCHIVE: (&str, &str) = (
     "080eb3b2d2152465f599d3b33d1ee6e747794e11cc0a3773ec689f5e5f2c5afa",
 );
 
-/// O `netcoredbg`, baixado uma vez para a pasta de ferramentas.
+/// `netcoredbg`, downloaded once into the tools folder.
 #[derive(Debug, Clone)]
 pub struct Netcoredbg {
     dir: PathBuf,
@@ -52,7 +52,7 @@ impl Netcoredbg {
         self.program().is_file()
     }
 
-    /// Baixa, confere o SHA-256 e extrai. A pasta só aparece no lugar certo quando está completa.
+    /// Downloads, checks the SHA-256 and extracts. The folder only shows up in place when complete.
     pub fn install(&self) -> io::Result<()> {
         let parent = self.dir.parent().unwrap_or(&self.dir);
         std::fs::create_dir_all(parent)?;
@@ -62,9 +62,9 @@ impl Netcoredbg {
         let url =
             format!("https://github.com/Samsung/netcoredbg/releases/download/{VERSION}/{name}");
         let mut curl = Command::new("curl");
-        // `=https` impede que um redirecionamento leve a um endereço sem criptografia.
+        // `=https` prevents a redirect from leading to an unencrypted address.
         curl.args(["--fail", "--silent", "--show-error", "--location", "--proto", "=https"]);
-        // Desiste de uma conexão parada, em vez de esperar para sempre.
+        // Gives up on a stalled connection instead of waiting forever.
         curl.args(["--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "30"]);
         run(curl.arg("--output").arg(&archive).arg(url))?;
 
@@ -81,13 +81,13 @@ impl Netcoredbg {
         }
         run(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(temporary.path()))?;
         match std::fs::rename(temporary.path().join("netcoredbg"), &self.dir) {
-            // Outra instalação terminou antes.
+            // Another installation finished first.
             Err(_) if self.is_installed() => Ok(()),
             result => result,
         }
     }
 
-    /// Inicia o depurador. `on_event` roda na thread de leitura, então deve só repassar.
+    /// Starts the debugger. `on_event` runs on the reader thread, so it should only forward.
     pub fn start(&self, on_event: impl Fn(DapEvent) + Send + 'static) -> io::Result<DapClient> {
         DapClient::start(Command::new(self.program()).arg("--interpreter=vscode"), on_event)
     }
@@ -102,23 +102,23 @@ fn run(command: &mut Command) -> io::Result<()> {
     Err(io::Error::other(format!("{}: {message}", command.get_program().to_string_lossy())))
 }
 
-/// O programa a depurar.
+/// The program to debug.
 #[derive(Debug, Clone, Default)]
 pub struct Launch {
     pub program: OsString,
     pub arguments: Vec<OsString>,
     pub folder: PathBuf,
     pub environment: HashMap<String, String>,
-    /// Terminal que o programa usa como entrada e saída, como `/dev/pts/3`.
+    /// Terminal the program uses for input and output, such as `/dev/pts/3`.
     pub terminal: PathBuf,
 }
 
 impl Launch {
-    /// Argumentos do pedido `launch`.
+    /// Arguments of the `launch` request.
     ///
-    /// O `netcoredbg` não oferece um terminal ao programa, então quem é iniciado é um `sh` que
-    /// troca a entrada e a saída e vira o programa. O `exec` mantém o processo, e com ele o
-    /// depurador.
+    /// `netcoredbg` does not give the program a terminal, so what gets started is an `sh` that
+    /// swaps input and output and becomes the program. `exec` keeps the process, and with it the
+    /// debugger.
     pub fn to_json(&self) -> Value {
         let text = |value: &OsString| value.to_string_lossy().into_owned();
         let mut arguments = vec![
@@ -152,13 +152,13 @@ type Reply = Box<dyn FnOnce(Result<Value, RpcError>) + Send>;
 
 #[derive(Default)]
 struct Shared {
-    /// `None` depois que o depurador fechou: ninguém mais vai responder.
+    /// `None` after the debugger closed: nobody will reply anymore.
     replies: Option<HashMap<i64, Reply>>,
-    /// Processo depurado, enquanto existe.
+    /// Debugged process, while it exists.
     debuggee: Option<Pid>,
 }
 
-/// Uma sessão de depuração. Descartar encerra o programa depurado e o depurador.
+/// A debug session. Dropping it terminates the debugged program and the debugger.
 pub struct DapClient {
     outgoing: mpsc::Sender<Value>,
     shared: Arc<Mutex<Shared>>,
@@ -200,7 +200,7 @@ impl DapClient {
         Ok(Self { outgoing, shared, next_id: AtomicI64::new(1), child })
     }
 
-    /// Envia um pedido. `reply` roda na thread de leitura, ou já aqui se o depurador caiu.
+    /// Sends a request. `reply` runs on the reader thread, or right here if the debugger crashed.
     pub fn request(
         &self,
         command: &str,
@@ -217,14 +217,14 @@ impl DapClient {
         drop(shared);
         let message =
             json!({"seq": id, "type": "request", "command": command, "arguments": arguments});
-        // Se a escrita falhar, o depurador caiu, e a thread de leitura recusa o que ficou pendente.
+        // If the write fails, the debugger crashed, and the reader thread rejects what is pending.
         self.outgoing.send(message).ok();
     }
 }
 
 impl Drop for DapClient {
     fn drop(&mut self) {
-        // Encerrar só o depurador deixaria o programa rodando sozinho.
+        // Terminating only the debugger would leave the program running on its own.
         if let Some(debuggee) = lock(&self.shared).debuggee.take() {
             kill_process(debuggee, Signal::KILL).ok();
         }
@@ -253,7 +253,7 @@ fn receive(mut message: Value, shared: &Mutex<Shared>, on_event: &impl Fn(DapEve
             let id = body["systemProcessId"].as_i64().and_then(|id| i32::try_from(id).ok());
             lock(shared).debuggee = id.and_then(Pid::from_raw);
         }
-        // Depois disto o número pode ser de outro programa.
+        // After this, the ID may belong to another program.
         "exited" | "terminated" => lock(shared).debuggee = None,
         _ => {}
     }

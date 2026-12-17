@@ -1,4 +1,4 @@
-//! Testes do usuário: onde estão, como escolher quais rodar e o que aconteceu com cada um.
+//! User tests: where they are, how to choose which to run and what happened to each one.
 
 use std::{
     collections::HashMap,
@@ -14,7 +14,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::dotnet::{msbuild::project_traits, solution::Solution};
 
-/// Atributos que marcam um teste no xUnit, no NUnit e no MSTest.
+/// Attributes that mark a test in xUnit, NUnit and MSTest.
 const ATTRIBUTES: [&str; 8] = [
     "Fact",
     "Theory",
@@ -26,18 +26,18 @@ const ATTRIBUTES: [&str; 8] = [
     "SkippableFact",
 ];
 
-/// Identifica um método de teste como o relatório do `dotnet test` faz.
+/// Identifies a test method the way the `dotnet test` report does.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TestId {
-    /// Dois projetos podem ter classes com o mesmo nome.
+    /// Two projects may have classes with the same name.
     pub project: PathBuf,
-    /// Nome completo, com `+` antes de uma classe aninhada.
+    /// Full name, with `+` before a nested class.
     pub class: String,
     pub method: String,
 }
 
 impl TestId {
-    /// Classe sem o namespace.
+    /// Class without the namespace.
     pub fn class_name(&self) -> &str {
         self.class.rsplit('.').next().unwrap_or(&self.class)
     }
@@ -47,14 +47,14 @@ impl TestId {
 pub struct TestMethod {
     pub id: TestId,
     pub file: PathBuf,
-    /// Linha do nome do método, a partir de 0.
+    /// Line of the method name, 0-based.
     pub line: usize,
 }
 
-/// Procura os testes no código-fonte. Não compila, então funciona até com o projeto quebrado.
+/// Finds tests in the source code. It does not compile, so it works even with a broken project.
 ///
-/// shortcut: vê só atributos conhecidos; os criados pelo usuário a partir deles exigiriam
-/// carregar o programa compilado.
+/// shortcut: sees only known attributes; user-defined ones derived from them would require
+/// loading the compiled program.
 pub fn discover(solution: &Solution) -> Vec<TestMethod> {
     let projects = solution.projects().into_iter();
     let projects =
@@ -69,7 +69,7 @@ pub fn discover(solution: &Solution) -> Vec<TestMethod> {
             .map(ignore::DirEntry::into_path)
             .filter(|path| path.extension().is_some_and(|extension| extension == "cs"));
         for file in files {
-            // O compilador aceita outras codificações, e os nomes dos testes raramente têm acento.
+            // The compiler accepts other encodings, and test names rarely have accents.
             let Ok(source) = fs::read(&file) else { continue };
             let source = String::from_utf8_lossy(&source);
             tests.extend(
@@ -87,7 +87,7 @@ pub fn discover(solution: &Solution) -> Vec<TestMethod> {
     tests
 }
 
-/// Testes de um arquivo, com a linha de cada um.
+/// Tests of a file, with the line of each one.
 pub fn find_tests(source: &str, project: &Path) -> Vec<(TestId, usize)> {
     let mut parser = Parser::new();
     if parser.set_language(&tree_sitter_c_sharp::LANGUAGE.into()).is_err() {
@@ -112,7 +112,7 @@ fn visit(node: Node, source: &str, scope: &str, tests: &mut Vec<(String, String,
                 visit(child, source, &inner, tests);
             }
             "file_scoped_namespace_declaration" => {
-                // Vale para o resto do arquivo, que pode vir dentro ou ao lado dela na árvore.
+                // Applies to the rest of the file, which may come inside or next to it in the tree.
                 scope = name().unwrap_or_default().to_owned();
                 visit(child, source, &scope, tests);
             }
@@ -152,11 +152,11 @@ fn is_test(method: Node, source: &str) -> bool {
     })
 }
 
-/// Expressão para o `--filter` do `dotnet test` rodar só estes testes, com todos os casos deles.
+/// Expression for `dotnet test --filter` to run only these tests, with all their cases.
 pub fn filter<'a>(tests: impl IntoIterator<Item = &'a TestId>) -> String {
     let one = |id: &TestId| {
         let name = format!("{}.{}", id.class, id.method);
-        // O NUnit inclui os argumentos no nome de cada caso.
+        // NUnit includes the arguments in the name of each case.
         format!("FullyQualifiedName={name}|FullyQualifiedName~{name}\\(")
     };
     tests.into_iter().map(one).collect::<Vec<_>>().join("|")
@@ -169,11 +169,11 @@ pub enum Outcome {
     Passed,
 }
 
-/// Resultado de um caso. Um método com vários dados tem um caso para cada.
+/// Result of a case. A method with several data rows has one case for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestResult {
     pub id: TestId,
-    /// Nome do caso, com os argumentos.
+    /// Case name, with the arguments.
     pub name: String,
     pub outcome: Outcome,
     pub duration: Duration,
@@ -181,7 +181,7 @@ pub struct TestResult {
     pub stack: String,
 }
 
-/// Lê o relatório TRX de um projeto.
+/// Reads a project's TRX report.
 pub fn read_results(trx: &str, project: &Path) -> Result<Vec<TestResult>, roxmltree::Error> {
     let document = roxmltree::Document::parse(trx.trim_start_matches('\u{feff}'))?;
     let tests: HashMap<_, _> = document
@@ -189,7 +189,7 @@ pub fn read_results(trx: &str, project: &Path) -> Result<Vec<TestResult>, roxmlt
         .filter(|node| node.has_tag_name("UnitTest"))
         .filter_map(|test| {
             let method = test.children().find(|node| node.has_tag_name("TestMethod"))?;
-            // O MSTest pode acrescentar a biblioteca depois de uma vírgula.
+            // MSTest may append the assembly after a comma.
             let class = method.attribute("className")?.split(',').next()?.trim().to_owned();
             let name = method.attribute("name")?.split('(').next()?;
             let name = name.strip_prefix(&format!("{class}.")).unwrap_or(name).to_owned();
@@ -223,7 +223,7 @@ pub fn read_results(trx: &str, project: &Path) -> Result<Vec<TestResult>, roxmlt
         .collect())
 }
 
-/// `00:00:01.5` em horas, minutos e segundos.
+/// `00:00:01.5` in hours, minutes and seconds.
 fn parse_duration(text: &str) -> Option<Duration> {
     let mut parts = text.split(':');
     let hours: f64 = parts.next()?.parse().ok()?;
@@ -235,7 +235,7 @@ fn parse_duration(text: &str) -> Option<Duration> {
 static FRAME: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?m) (/[^\n]+?):\D{1,12}(\d+)\s*$").ok());
 
-/// Primeiro lugar do código citado em um rastreamento de pilha, com a linha a partir de 0.
+/// First location of the code mentioned in a stack trace, with a 0-based line.
 pub fn stack_location(stack: &str) -> Option<(PathBuf, u32)> {
     let found = FRAME.as_ref()?.captures(stack)?;
     let line = found[2].parse::<u32>().ok()?.checked_sub(1)?;
@@ -245,9 +245,9 @@ pub fn stack_location(stack: &str) -> Option<(PathBuf, u32)> {
 static HOST: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^[^:,]+: (\d+), [^:,]+: \S+$").ok());
 
-/// Número do processo que espera o depurador, quando esta linha da saída o anuncia.
+/// ID of the process waiting for the debugger, when this output line announces it.
 ///
-/// O texto em volta é traduzido, então vale só o formato.
+/// The surrounding text is localized, so only the format counts.
 pub fn debug_host(line: &str) -> Option<i64> {
     HOST.as_ref()?.captures(line.trim())?[1].parse().ok()
 }

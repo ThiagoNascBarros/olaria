@@ -4,25 +4,26 @@ Source: https://github.com/ThiagoNascBarros/olaria
 
 Files: *
 Copyright: 2026 ThiagoNascBarros
-License: all-rights-reserved
- Ainda não há uma licença escolhida para o código da Olaria.
+License: MIT or Apache-2.0
+ Olaria is dual licensed under the MIT license and the Apache License 2.0, at
+ your option. See LICENSE.mit and LICENSE.apache in this directory.
 
 Files: icons/fluent-*
 Copyright: Microsoft Corporation
 License: MIT
- Veja LICENSE.fluent-icons neste diretório.
+ See LICENSE.fluent-icons in this directory.
 
 Files: fonts/Inter-*
 Copyright: The Inter Project Authors
 License: OFL-1.1
- Veja LICENSE.inter neste diretório.
+ See LICENSE.inter in this directory.
 
 Files: fonts/CascadiaCode-*
 Copyright: Microsoft Corporation
 License: OFL-1.1
- Veja LICENSE.cascadia-code neste diretório.
+ See LICENSE.cascadia-code in this directory.
 
 Comment:
- O executável inclui bibliotecas em Rust com as licenças MIT, Apache-2.0,
- BSD, ISC, MPL-2.0, Unicode e Zlib, entre elas o GPUI Kit (Apache-2.0). A
- lista completa está em Cargo.lock, no endereço acima.
+ The executable bundles Rust libraries under the MIT, Apache-2.0, BSD, ISC,
+ MPL-2.0, Unicode and Zlib licenses, including GPUI Kit (Apache-2.0). The
+ full list is in Cargo.lock, at the address above.

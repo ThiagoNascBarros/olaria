@@ -1,4 +1,4 @@
-//! Serviço de C#: início, restauração de pacotes e comandos sobre o cursor.
+//! C# service: startup, package restore and commands at the cursor.
 
 use std::path::PathBuf;
 
@@ -61,7 +61,7 @@ impl Workspace {
         }
     }
 
-    /// Baixa os pacotes que faltam, para o servidor de C# entender as referências.
+    /// Downloads the missing packages, so the C# server understands the references.
     pub(super) fn restore(&mut self, projects: Vec<PathBuf>, cx: &mut Context<Self>) {
         let dotnet = self.dotnet.clone();
         let (sender, lines) = async_channel::unbounded();
@@ -86,7 +86,7 @@ impl Workspace {
         .detach();
     }
 
-    /// O documento ativo e o serviço de C#, para um comando sobre o cursor.
+    /// The active document and the C# service, for a command at the cursor.
     pub(super) fn language_target(
         &self,
         cx: &App,
@@ -168,7 +168,7 @@ impl Workspace {
             let result = request.await;
             panel
                 .update_in(cx, |panel, window, cx| match result {
-                    // As posições valem para o texto enviado; se ele mudou, a resposta não serve.
+                    // The positions apply to the sent text; if it changed, the response is useless.
                     Ok(edits) if panel.text(cx) == before => {
                         panel.apply_position_edits(&edits, window, cx);
                     }
@@ -180,9 +180,9 @@ impl Workspace {
         .detach();
     }
 
-    /// Aplica trocas em vários arquivos: nos abertos, pelo editor; nos outros, direto no disco.
-    /// Aplica trocas que valem para os textos em `before`. Se algum já é outro, não muda nada:
-    /// as posições cairiam no lugar errado.
+    /// Applies edits across several files: open ones via the editor, the others directly on disk.
+    /// Applies edits meant for the texts in `before`. If any has changed since, changes nothing:
+    /// the positions would land in the wrong place.
     pub(super) fn apply_file_edits(
         &mut self,
         files: FileEdits,

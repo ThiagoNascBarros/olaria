@@ -1,6 +1,6 @@
-//! Suporte a C# com o servidor Roslyn e o SDK de verdade.
+//! C# support with the Roslyn server and the real SDK.
 //!
-//! Na primeira vez baixa o servidor: `cargo test -p olaria --test csharp -- --ignored`.
+//! The first time, it downloads the server: `cargo test -p olaria --test csharp -- --ignored`.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada teste usa só parte do módulo comum")]
 
@@ -50,7 +50,7 @@ impl Ui {
         });
     }
 
-    /// Abre as ações rápidas em um ponto do arquivo e devolve os títulos.
+    /// Opens the quick actions at a point in the file and returns their titles.
     fn open_quick_actions(&mut self, file: &std::path::Path, position: (u32, u32)) -> Vec<String> {
         let workspace = self.workspace.clone();
         let editor = self.with(|window, cx| {
@@ -134,7 +134,7 @@ fn completes_diagnoses_navigates_and_renames() {
     ui.type_text("();");
     ui.wait_until("o erro sumir", |ui| ui.errors().is_empty());
 
-    // Definição: do uso em Program.cs para a declaração em Pedido.cs.
+    // Definition: from the usage in Program.cs to the declaration in Pedido.cs.
     ui.with(|window, cx| window.dispatch_action(Box::new(input::GoToDefinition), cx));
     ui.press("left");
     ui.press("left");
@@ -143,7 +143,7 @@ fn completes_diagnoses_navigates_and_renames() {
     ui.wait_until("abrir a definição", |ui| ui.text_and_cursor().0 == PEDIDO);
     assert_eq!(ui.text_and_cursor().1, (6, 20));
 
-    // Renomear: muda os dois arquivos abertos.
+    // Rename: changes both open files.
     ui.press("f2");
     ui.shot("22-renomear");
     ui.with(|window, cx| window.input("Soma", cx));
@@ -165,7 +165,7 @@ fn completes_diagnoses_navigates_and_renames() {
 #[ignore = "baixa e usa o servidor Roslyn"]
 fn quick_action_changes_the_code() {
     let (mut ui, _) = open_shop();
-    // Sobre o `var`, o servidor oferece trocar pelo tipo.
+    // On the `var`, the server offers to replace it with the type.
     ui.press("ctrl-end");
     ui.press("up");
     ui.press("home");
@@ -204,7 +204,7 @@ fn every_offered_quick_action_changes_the_code() {
     ui.double_click("Cliente.cs");
     ui.wait_ready();
     let mut tried = Vec::new();
-    // Classe, campo, método, variável, condição, nome que não existe e a segunda classe.
+    // Class, field, method, variable, condition, nonexistent name and the second class.
     for (line, column) in [(2, 15), (4, 19), (5, 16), (7, 10), (8, 9), (9, 17), (13, 15)] {
         for index in 0..40 {
             let titles = ui.open_quick_actions(&file, (line, column));
@@ -218,7 +218,7 @@ fn every_offered_quick_action_changes_the_code() {
             ui.restore(&file, code);
         }
     }
-    // Os títulos vêm no idioma do SDK.
+    // Titles come in the SDK's language.
     let is_fix_all =
         |title: &String| title.starts_with("Corrigir Tudo") || title.starts_with("Fix All");
     assert!(tried.iter().any(is_fix_all), "{tried:?}");

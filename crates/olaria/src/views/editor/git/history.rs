@@ -1,4 +1,4 @@
-//! Painel Histórico, com os commits da branch atual.
+//! "Histórico" panel, with the commits of the current branch.
 
 use gpui_kit::{
     App, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
@@ -19,7 +19,7 @@ use olaria_core::vcs::git::Commit;
 use super::{DiffSource, GitEvent};
 use crate::theme::{editor_background, ui};
 
-/// Painel "Histórico", com os commits da branch atual.
+/// "Histórico" panel, with the commits of the current branch.
 pub struct HistoryPanel {
     commits: Vec<Commit>,
     selected: Option<String>,

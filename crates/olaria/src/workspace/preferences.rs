@@ -1,4 +1,4 @@
-//! Preferências: tema, escala, zoom e estado dos menus.
+//! Preferences: theme, scale, zoom and menu state.
 
 use gpui_kit::{App, AppContext as _, Context, Window};
 use olaria_core::{
@@ -22,7 +22,7 @@ impl Workspace {
         self.change_settings(|settings| settings.theme = choice, window, cx);
     }
 
-    /// Muda as preferências, mostra o efeito e grava.
+    /// Changes the preferences, shows the effect and saves.
     pub(super) fn change_settings(
         &mut self,
         change: impl FnOnce(&mut Settings),
@@ -45,7 +45,7 @@ impl Workspace {
         }
         let (saved, file) = (self.saved_settings.clone(), self.dirs.settings_file());
         cx.spawn_in(window, async move |this, cx| {
-            // Uma gravação por vez, sempre com o valor mais novo: as da roda do mouse se juntam.
+            // One save at a time, always with the newest value: mouse wheel ones are merged.
             let mut saved = saved.lock().await;
             let Ok(settings) = this.read_with(cx, |this, _| this.settings.clone()) else { return };
             if *saved == settings {
@@ -61,7 +61,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Próximo tamanho da lista, para cima ou para baixo.
+    /// Next list size, up or down.
     pub(super) fn step_scale(&mut self, larger: bool, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.settings.app_scale;
         let mut scales = APP_SCALES.into_iter();
@@ -90,7 +90,7 @@ impl Workspace {
         }
     }
 
-    /// Troca o terminal do sistema, para os testes.
+    /// Replaces the system terminal, for the tests.
     pub fn set_system_terminal(&mut self, terminal: SystemTerminal) {
         self.system_terminal = Some(terminal);
     }

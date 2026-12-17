@@ -1,4 +1,4 @@
-//! Tela do editor: soluções, documentos em abas, saída e barra de status.
+//! Editor screen: solutions, tabbed documents, output and status bar.
 
 mod debug;
 mod document;
@@ -59,19 +59,19 @@ pub enum EditorEvent {
     Tests(TestsEvent),
     Git(GitEvent),
     Edited(Entity<DocumentPanel>),
-    /// O usuário foi para outra aba.
+    /// The user switched to another tab.
     Left(Entity<DocumentPanel>),
     ResolveSave(Entity<DocumentPanel>, ConflictChoice),
     Zoom(bool),
-    /// Enviar a requisição desta linha do documento.
+    /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
 }
 
-/// O que pode ser iniciado na solução.
+/// What can be started in the solution.
 #[derive(Debug, Clone, Default)]
 pub struct RunOptions {
     pub projects: Vec<Project>,
-    /// Perfis de execução de cada projeto.
+    /// Launch profiles of each project.
     pub profiles: HashMap<PathBuf, Vec<String>>,
 }
 
@@ -89,17 +89,17 @@ pub struct EditorView {
     history: Entity<HistoryPanel>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
-    /// Criado na primeira requisição.
+    /// Created on the first request.
     response: Option<Entity<ResponsePanel>>,
-    /// Situação do suporte a C#, para a barra de status.
+    /// State of C# support, for the status bar.
     language: SharedString,
     run_options: RunOptions,
     run_choice: RunChoice,
     busy: Option<&'static str>,
     running: bool,
-    /// Se o programa está em uma janela do terminal do sistema.
+    /// Whether the program runs in a system terminal window.
     running_outside: bool,
-    /// Zoom do código e se há salvamento automático, para a barra de status.
+    /// Code zoom and whether autosave is on, for the status bar.
     settings: Settings,
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,

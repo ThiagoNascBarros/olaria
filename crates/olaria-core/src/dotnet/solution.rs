@@ -1,4 +1,4 @@
-//! Leitura de soluções (`.slnx`, `.sln`), projetos avulsos e pastas.
+//! Reading solutions (`.slnx`, `.sln`), standalone projects and folders.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-/// GUID que o formato `.sln` usa para marcar uma pasta de solução.
+/// GUID the `.sln` format uses to mark a solution folder.
 const SOLUTION_FOLDER: &str = "2150E333-8FDC-42A3-9474-1A3956D46DE8";
 
 #[derive(Debug, thiserror::Error)]
@@ -26,15 +26,15 @@ pub enum SolutionKind {
     Folder,
 }
 
-/// O que está aberto na IDE.
+/// What is open in the IDE.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Solution {
     pub name: String,
-    /// Arquivo ou pasta que o usuário abriu.
+    /// File or folder the user opened.
     pub path: PathBuf,
     pub root: PathBuf,
     pub kind: SolutionKind,
-    /// Vazio quando `kind` é [`SolutionKind::Folder`].
+    /// Empty when `kind` is [`SolutionKind::Folder`].
     pub items: Vec<SolutionItem>,
 }
 
@@ -48,7 +48,7 @@ pub enum SolutionItem {
 pub struct Project {
     pub name: String,
     pub file: PathBuf,
-    /// `false` quando a solução cita um projeto que não está no disco.
+    /// `false` when the solution references a project that is not on disk.
     pub exists: bool,
 }
 
@@ -65,7 +65,7 @@ impl Project {
 }
 
 impl Solution {
-    /// Abre um arquivo `.slnx`, `.sln`, `.csproj` ou uma pasta.
+    /// Opens a `.slnx`, `.sln` or `.csproj` file, or a folder.
     pub fn open(path: &Path) -> Result<Self, SolutionError> {
         let io_error = |source| SolutionError::Io { path: path.to_path_buf(), source };
         let path = std::path::absolute(path).map_err(io_error)?;
@@ -106,7 +106,7 @@ impl Solution {
         Ok(Self { name, path, root, kind, items })
     }
 
-    /// Todos os projetos, de qualquer pasta de solução.
+    /// All projects, from any solution folder.
     pub fn projects(&self) -> Vec<&Project> {
         fn visit<'a>(items: &'a [SolutionItem], found: &mut Vec<&'a Project>) {
             for item in items {
@@ -134,7 +134,7 @@ fn parse_slnx(text: &str, root: &Path) -> Result<Vec<SolutionItem>, String> {
             let path = node.attribute("Path").ok_or("há um Project sem o atributo Path")?;
             items.push(SolutionItem::Project(Project::new(root, path)));
         } else if node.has_tag_name("Folder") {
-            // As pastas são listadas em sequência, e o aninhamento está no nome: "/src/api/".
+            // Folders are listed in sequence, and the nesting is in the name: "/src/api/".
             let name = node.attribute("Name").ok_or("há um Folder sem o atributo Name")?;
             let mut level = &mut items;
             for part in name.split('/').filter(|part| !part.is_empty()) {
@@ -150,7 +150,7 @@ fn parse_slnx(text: &str, root: &Path) -> Result<Vec<SolutionItem>, String> {
     Ok(items)
 }
 
-/// Devolve os itens da pasta `name`, criando-a se ainda não existir.
+/// Returns the items of folder `name`, creating it if it does not exist yet.
 fn folder_entry<'a>(items: &'a mut Vec<SolutionItem>, name: &str) -> &'a mut Vec<SolutionItem> {
     let is_match =
         |item: &SolutionItem| matches!(item, SolutionItem::Folder { name: n, .. } if n == name);
@@ -199,7 +199,7 @@ fn parse_sln(text: &str, root: &Path) -> Result<Vec<SolutionItem>, String> {
     }
     let mut visited = HashSet::new();
     let mut items = build_level(None, &children, &mut visited, root);
-    // Pastas aninhadas em ciclo não são alcançadas pela raiz. Melhor mostrá-las do que sumir.
+    // Folders nested in a cycle are not reachable from the root. Better to show them than to lose them.
     for entry in &entries {
         if visited.insert(entry.id.as_str()) {
             items.push(to_item(entry, &children, &mut visited, root));
@@ -237,7 +237,7 @@ fn to_item<'a>(
     SolutionItem::Project(Project { name: entry.name.clone(), ..Project::new(root, &entry.path) })
 }
 
-/// `Project("{tipo}") = "Nome", "caminho\App.csproj", "{id}"`
+/// `Project("{type}") = "Name", "path\App.csproj", "{id}"`
 fn parse_sln_project(line: &str) -> Option<SlnEntry> {
     let mut quoted = line.split('"').skip(1).step_by(2);
     let kind = quoted.next()?;
@@ -267,7 +267,7 @@ fn sort_items(items: &mut [SolutionItem]) {
     }
 }
 
-/// Resolve `.` e `..` sem tocar no disco, para caminhos de projetos que podem não existir.
+/// Resolves `.` and `..` without touching the disk, for project paths that may not exist.
 fn normalize(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for component in path.components() {
@@ -289,10 +289,10 @@ pub struct DirEntry {
     pub is_dir: bool,
 }
 
-/// Lista uma pasta, com as subpastas primeiro.
+/// Lists a folder, with subfolders first.
 ///
-/// Esconde nomes iniciados por ponto e, ao lado de um `.csproj`, as pastas `bin` e `obj`. Lê um
-/// nível por vez, então pastas enormes e links em ciclo não travam a árvore.
+/// Hides names starting with a dot and, next to a `.csproj`, the `bin` and `obj` folders. Reads one
+/// level at a time, so huge folders and cyclic links do not hang the tree.
 pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(path)? {
@@ -302,7 +302,7 @@ pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
             continue;
         }
         let path = entry.path();
-        // `is_dir` segue o link; um link quebrado aparece como arquivo.
+        // `is_dir` follows the link; a broken link shows up as a file.
         let is_dir = path.is_dir();
         entries.push(DirEntry { name, path, is_dir });
     }

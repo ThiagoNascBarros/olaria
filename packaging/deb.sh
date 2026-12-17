@@ -1,5 +1,5 @@
 #!/bin/bash
-# Monta o pacote .deb a partir de um executável já compilado.
+# Builds the .deb package from an already compiled executable.
 #
 #   cargo build --release --locked -p olaria && packaging/deb.sh
 set -euo pipefail
@@ -19,11 +19,13 @@ install -Dm644 packaging/olaria.svg "$root/usr/share/icons/hicolor/scalable/apps
 install -Dm644 packaging/olaria.xml "$root/usr/share/mime/packages/olaria.xml"
 doc=$root/usr/share/doc/olaria
 install -Dm644 packaging/copyright "$doc/copyright"
+install -Dm644 LICENSE-MIT "$doc/LICENSE.mit"
+install -Dm644 LICENSE-APACHE "$doc/LICENSE.apache"
 install -Dm644 crates/olaria/assets/icons/LICENSE "$doc/LICENSE.fluent-icons"
 install -Dm644 crates/olaria/assets/fonts/Inter-OFL.txt "$doc/LICENSE.inter"
 install -Dm644 crates/olaria/assets/fonts/CascadiaCode-OFL.txt "$doc/LICENSE.cascadia-code"
 
-# As bibliotecas ligadas ao executável saem dele mesmo. As outras são abertas só ao rodar.
+# Dependencies on libraries linked into the executable come from the executable itself. The others are only loaded at runtime.
 mkdir -p "$work/debian" && touch "$work/debian/control"
 linked=$(cd "$work" && dpkg-shlibdeps -O olaria/usr/bin/olaria 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
 

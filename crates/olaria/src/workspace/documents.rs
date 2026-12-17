@@ -1,4 +1,4 @@
-//! Gravação de documentos e conflitos com o disco.
+//! Saving documents and conflicts with the disk.
 
 use std::path::{Path, PathBuf};
 
@@ -15,7 +15,7 @@ use crate::{
 };
 
 impl Workspace {
-    /// Grava o documento. Devolve `false` se ele continua com alterações pendentes.
+    /// Saves the document. Returns `false` if it still has pending changes.
     pub(super) async fn save_document(
         this: &WeakEntity<Self>,
         panel: &Entity<DocumentPanel>,
@@ -41,7 +41,7 @@ impl Workspace {
         }
     }
 
-    /// Grava o documento como está. `apply_style` aplica antes as regras do `.editorconfig`.
+    /// Saves the document as is. `apply_style` first applies the `.editorconfig` rules.
     pub(super) async fn write_document(
         this: &WeakEntity<Self>,
         panel: &Entity<DocumentPanel>,
@@ -49,7 +49,7 @@ impl Workspace {
         apply_style: bool,
         cx: &mut AsyncWindowContext,
     ) -> Result<(), DocumentError> {
-        // Sem a janela, não há mais o que gravar.
+        // Without the window, there is nothing left to save.
         let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) else { return Ok(()) };
         {
             let _guard = lock.lock().await;

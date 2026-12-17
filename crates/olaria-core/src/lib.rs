@@ -1,7 +1,7 @@
-//! Backend da Olaria: projetos, soluções, documentos e preferências.
+//! Olaria backend: projects, solutions, documents and preferences.
 //!
-//! Não depende da interface. Tudo aqui é síncrono e pode bloquear em disco ou no `dotnet`;
-//! quem chama decide em que thread rodar.
+//! Does not depend on the UI. Everything here is synchronous and may block on disk or on `dotnet`;
+//! the caller decides which thread to run it on.
 
 pub mod config;
 pub mod debug;

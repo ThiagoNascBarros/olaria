@@ -1,4 +1,4 @@
-//! Lista e busca nos arquivos de uma solução, respeitando o `.gitignore`.
+//! Lists and searches the files of a solution, honoring `.gitignore`.
 
 use std::{
     collections::HashMap,
@@ -20,7 +20,7 @@ use crate::{
 
 const MAX_MATCHES: usize = 2_000;
 const MAX_FILES: usize = 100_000;
-/// Uma linha de arquivo gerado pode ter megabytes; o painel só mostra o começo.
+/// A line in a generated file can be megabytes long; the panel shows only the start.
 const MAX_LINE: usize = 400;
 
 #[derive(Debug, thiserror::Error)]
@@ -37,7 +37,7 @@ pub struct SearchQuery {
     pub match_case: bool,
     pub whole_word: bool,
     pub regex: bool,
-    /// Padrões separados por vírgula ou espaço, como `*.cs, *.json`.
+    /// Patterns separated by commas or spaces, like `*.cs, *.json`.
     pub include: String,
 }
 
@@ -49,13 +49,13 @@ pub struct FileMatches {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineMatch {
-    /// A partir de 0.
+    /// Starting at 0.
     pub line: u32,
-    /// Em caracteres, a partir de 0.
+    /// In characters, starting at 0.
     pub column: u32,
-    /// A linha sem o recuo, cortada se for longa demais.
+    /// The line without indentation, cut if it is too long.
     pub text: String,
-    /// Trecho de `text` a destacar, em bytes.
+    /// Part of `text` to highlight, in bytes.
     pub highlight: std::ops::Range<usize>,
 }
 
@@ -63,11 +63,11 @@ pub struct LineMatch {
 pub struct SearchResults {
     pub files: Vec<FileMatches>,
     pub matches: usize,
-    /// A busca parou ao chegar no limite de resultados.
+    /// The search stopped on reaching the result limit.
     pub truncated: bool,
 }
 
-/// Pastas onde procurar: a raiz e os projetos que ficam fora dela.
+/// Folders to search: the root and the projects that live outside it.
 pub fn roots(solution: &Solution) -> Vec<PathBuf> {
     let mut roots = vec![solution.root.clone()];
     for project in solution.projects() {
@@ -84,7 +84,7 @@ fn walker(roots: &[PathBuf]) -> Option<WalkBuilder> {
     for root in rest {
         builder.add(root);
     }
-    // Sem `require_git`, o `.gitignore` vale mesmo antes do `git init`.
+    // Without `require_git`, `.gitignore` applies even before `git init`.
     builder.require_git(false).filter_entry(|entry| {
         let is_output = matches!(entry.file_name().to_str(), Some("bin" | "obj" | "node_modules"));
         !(is_output && entry.depth() > 0 && entry.path().is_dir())
@@ -92,7 +92,7 @@ fn walker(roots: &[PathBuf]) -> Option<WalkBuilder> {
     Some(builder)
 }
 
-/// Todos os arquivos, para "Ir para arquivo".
+/// All files, for "Go to file".
 pub fn list_files(roots: &[PathBuf]) -> Vec<PathBuf> {
     let Some(walker) = walker(roots) else { return Vec::new() };
     walker
@@ -113,10 +113,10 @@ fn pattern(query: &SearchQuery) -> Result<Regex, QueryError> {
         .map_err(|error| QueryError::Pattern(error.to_string()))
 }
 
-/// Procura em todos os arquivos de texto.
+/// Searches all text files.
 ///
-/// `unsaved` traz o texto em edição dos arquivos abertos, que vale mais que o do disco. Levantar
-/// `cancel` interrompe a busca e devolve o que já foi achado.
+/// `unsaved` carries the text being edited in open files, which takes precedence over disk. Raising
+/// `cancel` stops the search and returns what has been found so far.
 pub fn search(
     roots: &[PathBuf],
     query: &SearchQuery,
@@ -172,7 +172,7 @@ fn read_text(path: &Path) -> Option<String> {
 fn search_text(text: &str, pattern: &Regex) -> Vec<LineMatch> {
     let mut matches = Vec::new();
     for (number, line) in text.lines().enumerate() {
-        // Uma linha por resultado, mesmo com várias ocorrências, como no Visual Studio.
+        // One line per result, even with several matches, as in Visual Studio.
         let Some(found) = pattern.find(line) else { continue };
         let indent = line.len() - line.trim_start().len();
         let start = indent.min(found.start());

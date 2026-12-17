@@ -1,4 +1,4 @@
-//! Tela inicial: projetos recentes e formas de começar.
+//! Start screen: recent projects and ways to get started.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;

@@ -1,4 +1,4 @@
-//! O que cada menu mostra.
+//! What each menu shows.
 
 use std::rc::Rc;
 
@@ -15,10 +15,10 @@ use crate::{
 pub const NAMES: [&str; 8] =
     ["Arquivo", "Editar", "Exibir", "Git", "Compilar", "Depurar", "Testar", "Ferramentas"];
 
-/// O que muda nos menus conforme a situação.
+/// What changes in the menus depending on the situation.
 #[derive(Debug, Clone, Default)]
 pub struct MenuState {
-    /// Se o editor está na tela. Sem ele, o que age em uma solução fica desligado.
+    /// Whether the editor is on screen. Without it, anything acting on a solution is disabled.
     pub has_editor: bool,
     pub settings: Settings,
     pub runs_outside: bool,

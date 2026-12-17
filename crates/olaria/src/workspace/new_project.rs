@@ -1,4 +1,4 @@
-//! Criação de projeto novo.
+//! Creating a new project.
 
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, PathPromptOptions, SharedString,
@@ -132,7 +132,7 @@ impl Workspace {
             let message =
                 format!("Projeto criado em {}", display_path(&layout.root, &this.dirs.home));
             let Some(editor) = editor else {
-                // O projeto existe, mas o usuário preferiu ficar com o que estava aberto.
+                // The project exists, but the user chose to keep what was open.
                 window.push_notification(Notification::success(message), cx);
                 this.refresh_recents(window, cx);
                 return this.leave_new_project(window, cx);

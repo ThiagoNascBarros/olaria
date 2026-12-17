@@ -1,4 +1,4 @@
-//! Git pelo programa `git` do sistema, para valerem as credenciais e a configuração do usuário.
+//! Git through the system `git` program, so the user's credentials and configuration apply.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -20,10 +20,10 @@ pub struct Repository {
 }
 
 impl Repository {
-    /// Repositório que contém `folder`. `None` se não há um.
+    /// Repository that contains `folder`. `None` if there is none.
     pub fn find(folder: &Path) -> Result<Option<Self>, GitError> {
         let mut git = command(folder);
-        // Em inglês, para distinguir "não há repositório" dos outros motivos de recusa.
+        // In English, to tell "no repository" apart from other reasons for refusal.
         let output = git.env("LC_ALL", "C").args(["rev-parse", "--show-toplevel"]).output();
         match check(output) {
             Ok(path) => {
@@ -56,7 +56,7 @@ impl Repository {
         if paths.is_empty() {
             return Ok(());
         }
-        // Pela entrada, porque milhares de caminhos não caberiam nos argumentos.
+        // Through stdin, because thousands of paths would not fit in the arguments.
         let mut input = Vec::new();
         for path in paths {
             input.extend_from_slice(path.as_os_str().as_bytes());
@@ -79,12 +79,12 @@ impl Repository {
     pub fn unstage(&self, paths: &[PathBuf], has_commits: bool) -> Result<(), GitError> {
         match has_commits {
             true => self.run_on(&["restore", "--staged"], paths),
-            // Antes do primeiro commit não há de onde restaurar.
+            // Before the first commit there is nothing to restore from.
             false => self.run_on(&["rm", "--cached", "--quiet", "--force"], paths),
         }
     }
 
-    /// Volta o arquivo ao que está preparado ou confirmado. Um arquivo novo é excluído.
+    /// Reverts the file to what is staged or committed. A new file is deleted.
     pub fn discard(&self, change: &Change) -> Result<(), GitError> {
         match change.kind {
             ChangeKind::Untracked => Ok(std::fs::remove_file(self.root.join(&change.path))?),
@@ -105,7 +105,7 @@ impl Repository {
     }
 
     pub fn switch(&self, name: &str) -> Result<(), GitError> {
-        // `--guess` cria a branch local a partir da que só existe no servidor.
+        // `--guess` creates the local branch from one that only exists on the server.
         self.run(["switch", "--guess", "--end-of-options", name]).map(drop)
     }
 
@@ -120,7 +120,7 @@ impl Repository {
     }
 
     pub fn pull(&self) -> Result<(), GitError> {
-        // Divergência pede uma decisão do usuário, então aqui ela é só um erro.
+        // Divergence calls for a user decision, so here it is just an error.
         self.run_on_network(&["pull", "--ff-only"])
     }
 
@@ -131,12 +131,12 @@ impl Repository {
         }
     }
 
-    /// Comandos que podem pedir senha. Sem terminal, quem pergunta é o `askpass` do sistema; se
-    /// não houver um, o comando falha em vez de esperar por uma resposta que ninguém vê.
+    /// Commands that may ask for a password. Without a terminal, the system `askpass` asks; if
+    /// there is none, the command fails instead of waiting for an answer nobody sees.
     fn run_on_network(&self, arguments: &[&str]) -> Result<(), GitError> {
         let git = command(&self.root);
         let mut detached = Command::new("setsid");
-        // Um servidor que para de responder não pode prender o painel para sempre.
+        // A server that stops responding must not hold the panel forever.
         detached.args(["--wait", "timeout", "--kill-after=5", "600"]);
         detached.arg(git.get_program()).args(git.get_args()).args(arguments);
         detached.current_dir(&self.root).stdin(Stdio::null());
@@ -153,10 +153,10 @@ impl Repository {
         }
     }
 
-    /// Texto de um arquivo com conflitos, com as marcas do Git.
+    /// Text of a file with conflicts, with Git's markers.
     pub fn read_conflict(&self, path: &Path) -> Result<String, GitError> {
         let file = self.root.join(path);
-        // Seguir um link levaria a escrever fora do repositório.
+        // Following a link could lead to writing outside the repository.
         if !file.symlink_metadata()?.is_file() {
             let name = path.display();
             return Err(GitError::Failed(format!("{name} não é um arquivo comum.")));
@@ -168,7 +168,7 @@ impl Repository {
         })
     }
 
-    /// Grava e prepara o arquivo resolvido, se ele ainda é o que `read_conflict` devolveu.
+    /// Writes and stages the resolved file, if it is still what `read_conflict` returned.
     pub fn resolve(&self, path: &Path, original: &str, resolved: &str) -> Result<(), GitError> {
         if self.read_conflict(path)? != original {
             let name = path.display();
@@ -186,13 +186,13 @@ impl Repository {
         Ok(parse_log(&String::from_utf8_lossy(&output)))
     }
 
-    /// Diferenças de um arquivo, no formato de patch.
+    /// Changes in a file, in patch format.
     pub fn diff(&self, change: &Change, staged: bool) -> Result<String, GitError> {
         if change.kind == ChangeKind::Untracked {
             let mut arguments = diff_arguments(&["diff", "--no-index"]);
             arguments.extend(["--".into(), "/dev/null".into(), change.path.clone().into()]);
             let output = command(&self.root).args(arguments).output().map_err(spawn_error)?;
-            // Com `--no-index`, sair com 1 quer dizer só que os arquivos são diferentes.
+            // With `--no-index`, exiting with 1 only means the files differ.
             return match output.status.code() {
                 Some(0 | 1) => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
                 _ => Err(GitError::Failed(message(&output))),
@@ -208,7 +208,7 @@ impl Repository {
         Ok(String::from_utf8_lossy(&self.run(arguments)?).into_owned())
     }
 
-    /// Diferenças que um commit trouxe.
+    /// Changes a commit introduced.
     pub fn commit_diff(&self, hash: &str) -> Result<String, GitError> {
         let mut arguments = diff_arguments(&["show", "--format=", "--diff-merges=first-parent"]);
         arguments.extend(["--end-of-options".into(), hash.into()]);
@@ -216,7 +216,7 @@ impl Repository {
     }
 }
 
-/// Diferenças entre o que está no disco e o que está em edição, no formato de patch.
+/// Differences between what is on disk and what is being edited, in patch format.
 pub fn compare(path: &Path, disk: &str, edited: &str) -> Result<String, GitError> {
     let dir = tempfile::tempdir()?;
     let name = path.file_name().unwrap_or(OsStr::new("arquivo"));
@@ -240,18 +240,18 @@ fn command(folder: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(folder)
-        // Um repositório baixado não pode escolher um programa para rodar só por ser aberto.
+        // A downloaded repository must not be able to pick a program to run just by being opened.
         .args(["-c", "core.fsmonitor=false"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
-        // Sem isto, um commit abriria o editor de texto do terminal em alguns casos.
+        // Without this, a commit would open the terminal text editor in some cases.
         .env("GIT_EDITOR", "true")
         .stdin(Stdio::null());
     command
 }
 
-/// Opções que deixam o patch igual para qualquer configuração do usuário.
+/// Options that make the patch the same for any user configuration.
 fn diff_arguments(start: &[&str]) -> Vec<OsString> {
     let fixed = [
         "--no-ext-diff",
@@ -260,7 +260,7 @@ fn diff_arguments(start: &[&str]) -> Vec<OsString> {
         "--src-prefix=a/",
         "--dst-prefix=b/",
         "--find-renames",
-        // O arquivo inteiro: quem mostra decide o que recolher.
+        // The whole file: whoever displays it decides what to collapse.
         "--unified=100000",
     ];
     start.iter().chain(&fixed).map(OsString::from).collect()
@@ -271,7 +271,7 @@ fn with_input(mut git: Command, input: &[u8]) -> Result<Vec<u8>, GitError> {
     let mut child = child.map_err(spawn_error)?;
     if let Some(mut stdin) = child.stdin.take()
         && let Err(error) = stdin.write_all(input)
-        // Se o Git desistiu antes de ler tudo, o motivo está na saída dele.
+        // If Git gave up before reading everything, the reason is in its output.
         && error.kind() != io::ErrorKind::BrokenPipe
     {
         return Err(error.into());
@@ -295,7 +295,7 @@ fn check(output: io::Result<Output>) -> Result<Vec<u8>, GitError> {
 }
 
 fn message(output: &Output) -> String {
-    // Alguns erros, como "nada a confirmar", vão para a saída comum.
+    // Some errors, like "nothing to commit", go to standard output.
     let text = if output.stderr.is_empty() { &output.stdout } else { &output.stderr };
     String::from_utf8_lossy(text).trim().to_owned()
 }
@@ -419,7 +419,7 @@ mod tests {
         repository.fetch().unwrap();
         repository.pull().unwrap();
         assert_eq!(repository.status().unwrap().ahead, 0);
-        // A do servidor com o mesmo nome não aparece duas vezes.
+        // The server's branch with the same name does not appear twice.
         assert_eq!(repository.branches().unwrap().len(), 2);
     }
 

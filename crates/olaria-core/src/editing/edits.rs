@@ -1,4 +1,4 @@
-//! Trocas de texto por posição, como o servidor de linguagem as descreve.
+//! Text edits by position, as the language server describes them.
 
 use std::{collections::HashMap, fs, ops::Range, path::PathBuf};
 
@@ -7,7 +7,7 @@ use crate::editing::{
     search::{FileMatches, LineMatch, SearchResults},
 };
 
-/// Linha e coluna a partir de 0, com a coluna em unidades UTF-16.
+/// 0-based line and column, with the column in UTF-16 units.
 pub type Position = (u32, u32);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub struct PositionEdit {
     pub new_text: String,
 }
 
-/// Posição em bytes. Passar do fim da linha ou do texto para no fim.
+/// Byte position. Going past the end of the line or text stops at the end.
 pub fn offset_of(text: &str, (line, column): Position) -> usize {
     let start = match line {
         0 => 0,
@@ -35,7 +35,7 @@ pub fn offset_of(text: &str, (line, column): Position) -> usize {
     text.len()
 }
 
-/// Converte para trocas em bytes.
+/// Converts to byte edits.
 pub fn to_byte_edits(text: &str, edits: &[PositionEdit]) -> Vec<(Range<usize>, String)> {
     edits
         .iter()
@@ -57,7 +57,7 @@ pub fn apply(text: &str, edits: &[PositionEdit]) -> String {
     result
 }
 
-/// Mostra uma lista de lugares do código como resultado de busca, com o texto de cada linha.
+/// Shows a list of code locations as a search result, with the text of each line.
 pub fn describe_locations(
     locations: &[(PathBuf, Range<Position>)],
     unsaved: &HashMap<PathBuf, String>,

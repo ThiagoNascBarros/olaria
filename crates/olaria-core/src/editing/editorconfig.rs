@@ -1,4 +1,4 @@
-//! Regras do `.editorconfig` que a Olaria aplica.
+//! `.editorconfig` rules that Olaria applies.
 
 use std::path::Path;
 
@@ -32,7 +32,7 @@ impl Default for EditorStyle {
 }
 
 impl EditorStyle {
-    /// Regras para um arquivo. Sem `.editorconfig`, ou com um inválido, valem as padrão.
+    /// Rules for a file. Without `.editorconfig`, or with an invalid one, the defaults apply.
     pub fn for_file(path: &Path) -> Self {
         let Ok(mut properties) = ec4rs::properties_of(path) else { return Self::default() };
         properties.use_fallbacks();
@@ -64,9 +64,9 @@ impl EditorStyle {
         }
     }
 
-    /// Trechos a trocar antes de salvar, em bytes, do começo para o fim e sem sobreposição.
+    /// Ranges to replace before saving, in bytes, from start to end and without overlap.
     ///
-    /// Só as diferenças: trocar o texto todo faria o cursor e o histórico se perderem.
+    /// Only the differences: replacing the whole text would lose the cursor and the history.
     pub fn fixes(&self, text: &str) -> Vec<(std::ops::Range<usize>, &'static str)> {
         let mut fixes = Vec::new();
         let content_end = match self.final_newline {

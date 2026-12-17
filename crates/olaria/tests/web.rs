@@ -1,4 +1,4 @@
-//! Web: Hot Reload e arquivos `.http` com um servidor ASP.NET de verdade.
+//! Web: Hot Reload and `.http` files with a real ASP.NET server.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
@@ -21,7 +21,7 @@ impl Ui {
         self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx), cx))
     }
 
-    /// Código e corpo da última resposta.
+    /// Status code and body of the last response.
     fn response(&mut self) -> Option<(u16, String)> {
         self.editor(|editor, cx| {
             let response = editor.response()?.read(cx).response()?;
@@ -77,7 +77,7 @@ fn hot_reload_applies_what_is_saved() {
     let created =
         Command::new("dotnet").args(["new", "web", "-n", "Loja", "-o"]).arg(&folder).output();
     assert!(created.unwrap().status.success());
-    // Uma porta livre, para não esbarrar em outro servidor desta máquina.
+    // A free port, so it does not collide with another server on this machine.
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let settings = format!(
         "{{\"profiles\": {{\"http\": {{\"commandName\": \"Project\", \
@@ -105,8 +105,8 @@ fn hot_reload_applies_what_is_saved() {
     let starts = |ui: &mut Ui| ui.terminal().matches("Now listening on").count();
     let (mut attempts, mut text, mut started) = (0, String::new(), 0);
     ui.wait_until("uma alteração valer sem reiniciar", |ui| {
-        // O dotnet watch pode perder a primeira alteração, ou reiniciar por causa dela, se ela
-        // chega antes de ele terminar de ler o projeto. Só um texto novo conta como outra.
+        // dotnet watch may miss the first change, or restart because of it, if it
+        // arrives before it finishes reading the project. Only new text counts as another one.
         if attempts % 80 == 0 {
             text = format!("cozido {attempts}");
             started = starts(ui);

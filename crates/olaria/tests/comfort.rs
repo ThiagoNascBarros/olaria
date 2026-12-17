@@ -1,4 +1,4 @@
-//! Menus, escala, zoom, salvamento automático e onde executar.
+//! Menus, scale, zoom, autosave and where to run.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
@@ -20,7 +20,7 @@ use olaria::{
 use olaria_core::config::settings::{AutoSave, Settings};
 
 impl Ui {
-    /// Um projeto com dois arquivos e o primeiro aberto.
+    /// A project with two files and the first one open.
     fn open_shop(auto_save: AutoSave) -> Self {
         let mut ui = Self::new();
         fs::write(ui.home.join("Loja.csproj"), "<Project/>").unwrap();
@@ -40,7 +40,7 @@ impl Ui {
         fs::read_to_string(self.file()).unwrap()
     }
 
-    /// Digita no começo do arquivo, sem esperar nada.
+    /// Types at the start of the file, without waiting for anything.
     fn start_typing(&mut self, text: &str) {
         self.with(|window, cx| {
             window.press("ctrl-home", cx);
@@ -65,7 +65,7 @@ impl Ui {
         self.with(|window, cx| window.has_active_dialog(cx))
     }
 
-    /// Deixa o arquivo em conflito: mudou na tela e no disco.
+    /// Leaves the file in conflict: changed on screen and on disk.
     fn with_conflict() -> Self {
         let mut ui = Self::open_shop(AutoSave::AfterDelay);
         fs::write(ui.file(), "outro programa\n").unwrap();
@@ -78,7 +78,7 @@ impl Ui {
 #[test]
 fn menus_open_run_and_show_the_current_choices() {
     let mut ui = Ui::open_shop(AutoSave::AfterDelay);
-    // Criar e abrir ficam no menu, e não na barra.
+    // Create and open live in the menu, not in the toolbar.
     assert!(!ui.shows("Novo projeto (Ctrl+Shift+N)"));
 
     ui.click("Arquivo");
@@ -97,7 +97,7 @@ fn menus_open_run_and_show_the_current_choices() {
     ui.shot("70-menu-depurar-escuro");
     ui.press("escape");
 
-    // Pelo teclado, a opção age no editor que tinha o foco.
+    // From the keyboard, the option acts on the editor that had focus.
     ui.double_click("A.cs");
     ui.start_typing("x");
     ui.click("Editar");
@@ -105,7 +105,7 @@ fn menus_open_run_and_show_the_current_choices() {
     ui.press("enter");
     assert_eq!(ui.text(), "um\n");
 
-    // Escape fecha e devolve o foco a quem o tinha.
+    // Escape closes and returns focus to whoever had it.
     ui.click("Exibir");
     ui.press("escape");
     assert!(!ui.shows("Tema escuro"));
@@ -146,7 +146,7 @@ fn shortcuts_scale_the_whole_application() {
     assert_eq!(ui.settings().app_scale, 80);
     ui.shot("63-escala-80");
 
-    // A escolha continua valendo na próxima vez.
+    // The choice still applies next time.
     let mut ui = ui.crash_and_reopen();
     assert_eq!(ui.settings().app_scale, 80);
     ui.act(ResetScale);
@@ -191,7 +191,7 @@ fn typing_is_saved_after_a_pause() {
     ui.start_typing("novo  ");
     assert_eq!(ui.on_disk(), "um\n");
     ui.settle();
-    // O espaço que acabou de ser digitado continua lá.
+    // The space that was just typed is still there.
     assert_eq!(ui.on_disk(), "novo  um\n");
     assert!(!ui.shows("Fechar A.cs, com alterações não salvas"));
     ui.shot("65-salvo-sozinho");
@@ -200,10 +200,10 @@ fn typing_is_saved_after_a_pause() {
 #[test]
 fn typing_during_a_save_is_not_mistaken_for_another_program() {
     let mut ui = Ui::open_shop(AutoSave::AfterDelay);
-    // A segunda tecla cai em um passo diferente da gravação a cada volta.
+    // The second key lands on a different step of the save on each iteration.
     for steps in 1..30 {
         ui.start_typing("a");
-        // Grava já: avançar o relógio de teste terminaria a gravação de uma vez.
+        // Save right away: advancing the test clock would finish the save in one go.
         ui.with(|window, cx| {
             window.dispatch_action(Box::new(SetAutoSave(AutoSave::Off)), cx);
             window.dispatch_action(Box::new(SetAutoSave(AutoSave::AfterDelay)), cx);
@@ -243,7 +243,7 @@ fn change_by_another_program_pauses_instead_of_overwriting() {
     assert_eq!(ui.on_disk(), "outro programa\n");
     assert!(ui.shows("Manter a minha") && ui.shows("Usar a do disco"));
     ui.shot("66-conflito");
-    // Continuar digitando não passa por cima.
+    // Continuing to type does not overwrite it.
     ui.start_typing("mais ");
     ui.settle();
     assert_eq!(ui.on_disk(), "outro programa\n");
@@ -270,7 +270,7 @@ fn conflict_can_take_the_version_on_disk() {
 #[test]
 fn failure_to_save_is_shown_and_can_be_retried() {
     let mut ui = Ui::open_shop(AutoSave::AfterDelay);
-    // A pasta some por um instante, como em um disco removido.
+    // The folder disappears for a moment, as with a removed disk.
     let hidden = ui.home.with_extension("escondida");
     fs::rename(&ui.home, &hidden).unwrap();
     ui.start_typing("novo ");
@@ -289,7 +289,7 @@ fn deleted_file_is_not_brought_back_silently() {
     ui.settle();
     assert!(!ui.file().exists());
     assert!(ui.shows("Tentar de novo"));
-    // Sem nada a salvar, o aviso não tem mais o que dizer.
+    // With nothing to save, the notice has nothing left to say.
     ui.press("ctrl-z");
     assert!(!ui.shows("Tentar de novo"));
 }

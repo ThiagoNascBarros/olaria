@@ -1,4 +1,4 @@
-//! Sessão: abas guardadas por solução.
+//! Session: open tabs saved per solution.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -42,10 +42,10 @@ impl Workspace {
         ))
     }
 
-    /// Guarda as abas e o texto não salvo pouco depois de cada mudança, para sobreviver a uma
-    /// queda do aplicativo ou da máquina.
+    /// Saves the tabs and unsaved text shortly after each change, to survive an app or machine
+    /// crash.
     pub(super) fn schedule_session_save(&mut self, cx: &mut Context<Self>) {
-        // Não reinicia a espera: o cursor piscando também notifica, e ela nunca terminaria.
+        // Does not restart the wait: the blinking cursor also notifies, and it would never finish.
         if self.session_task.is_some() {
             return;
         }
@@ -67,25 +67,25 @@ impl Workspace {
         self.last_session = session.clone();
         let sessions = self.sessions.clone();
         cx.background_spawn(async move {
-            // Falhar aqui não atrapalha o trabalho: só a restauração deixa de acontecer.
+            // Failing here does not get in the way of work: only the restore stops happening.
             if let Err(error) = sessions.save(&solution, &session) {
                 eprintln!("Não foi possível guardar a sessão: {error}");
             }
         })
     }
 
-    /// Encerra a sessão da solução aberta. O que o usuário não salvou aqui foi descartado por ele,
-    /// então não pode voltar depois.
+    /// Ends the open solution's session. What the user did not save here was discarded by them,
+    /// so it must not come back later.
     ///
-    /// Grava na própria thread da interface: é pouco, e a janela pode estar prestes a fechar.
+    /// Saves on the UI thread itself: it is little, and the window may be about to close.
     pub(super) fn finish_session(&mut self, cx: &mut Context<Self>) {
         self.session_task = None;
-        // Com a janela fechando, nada disto seria encerrado sozinho.
+        // With the window closing, none of this would end on its own.
         self.stop_program(cx);
         self.run = RunState::default();
         self.git = GitState::default();
         if self.editor.as_ref().is_none_or(|open| open.session_observer.is_none()) {
-            // As abas ainda estavam voltando: gravar agora apagaria as que faltam.
+            // The tabs were still being restored: saving now would erase the missing ones.
             return;
         }
         let Some((solution, mut session)) = self.session(cx) else { return };
@@ -97,8 +97,8 @@ impl Workspace {
         }
     }
 
-    /// Reabre as abas da última vez em que a solução foi usada. Devolve `false` se a sessão existe
-    /// mas não pôde ser lida.
+    /// Reopens the tabs from the solution's last use. Returns `false` if the session exists
+    /// but could not be read.
     pub(super) async fn restore_session(
         this: &WeakEntity<Self>,
         editor: &Entity<EditorView>,
@@ -119,7 +119,7 @@ impl Workspace {
                 .filter_map(|open| {
                     match Document::open(&open.path) {
                         Ok((document, text)) => Some((open, document, text)),
-                        // Um arquivo apagado não volta, mas o texto não salvo não pode sumir.
+                        // A deleted file does not come back, but unsaved text must not be lost.
                         Err(_) => {
                             recovered.extend(sessions.recover(&open));
                             None

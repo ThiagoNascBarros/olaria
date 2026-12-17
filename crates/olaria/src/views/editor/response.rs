@@ -1,4 +1,4 @@
-//! Painel "Resposta HTTP" e a margem dos arquivos `.http`.
+//! "Resposta HTTP" panel and the gutter of `.http` files.
 
 use std::ops::Range;
 
@@ -209,7 +209,7 @@ impl Render for ResponsePanel {
     }
 }
 
-/// Botão de enviar na margem, ao lado de cada requisição.
+/// Send button in the gutter, next to each request.
 pub struct SendMarks(pub HttpFile);
 
 impl LineDecorationProvider for SendMarks {

@@ -1,4 +1,4 @@
-//! Sessão de depuração: pontos de interrupção, programa parado, variáveis e pilha.
+//! Debug session: breakpoints, stopped program, variables and stack.
 
 mod client;
 mod editor;
@@ -29,9 +29,9 @@ use editor::{Marks, Values};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebuggerEvent {
-    /// O programa parou, ou outro ponto da pilha foi escolhido.
+    /// The program stopped, or another stack frame was selected.
     ShowCode(PathBuf, (u32, u32)),
-    /// O programa parou por si: num ponto, num passo ou numa exceção.
+    /// The program stopped by itself: at a breakpoint, a step or an exception.
     Stopped,
     Log(String),
     Ended(SharedString),
@@ -41,7 +41,7 @@ pub enum DebuggerEvent {
 pub struct Frame {
     pub id: i64,
     pub name: String,
-    /// Arquivo e linha, a partir de 0. `None` em código sem fonte.
+    /// File and line, 0-based. `None` in code without source.
     pub source: Option<(PathBuf, u32)>,
 }
 
@@ -50,16 +50,16 @@ pub struct Variable {
     pub name: String,
     pub value: String,
     pub kind: String,
-    /// Diferente de zero quando há campos dentro.
+    /// Nonzero when there are fields inside.
     pub reference: i64,
 }
 
-/// Uma linha da árvore de variáveis, já na ordem de exibição.
+/// A row of the variables tree, already in display order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VariableRow {
     pub variable: Variable,
     pub depth: usize,
-    /// Caminho desde a raiz, que continua valendo na próxima parada.
+    /// Path from the root, which stays valid at the next stop.
     pub path: String,
     pub expanded: bool,
 }
@@ -67,7 +67,7 @@ pub struct VariableRow {
 #[derive(Debug, Default)]
 pub struct Stopped {
     thread: i64,
-    /// Por que parou, quando não é um ponto de interrupção nem um passo.
+    /// Why it stopped, when it is neither a breakpoint nor a step.
     pub reason: Option<SharedString>,
     pub frames: Vec<Frame>,
     pub frame: usize,
@@ -96,7 +96,7 @@ pub struct Debugger {
     watches: Vec<String>,
     expanded: HashSet<String>,
     session: Option<Session>,
-    /// Muda a cada parada, para descartar respostas sobre a anterior.
+    /// Changes on each stop, to discard responses about the previous one.
     generation: usize,
 }
 
@@ -146,7 +146,7 @@ impl Debugger {
         cx.notify();
     }
 
-    /// Define quando o ponto da linha para o programa, criando-o se preciso.
+    /// Sets when the line's breakpoint stops the program, creating it if needed.
     pub fn set_condition(
         &mut self,
         path: &Path,
@@ -174,7 +174,7 @@ impl Debugger {
 
     fn breakpoint_arguments(&self, path: &Path) -> Value {
         let points = self.breakpoints.iter().filter(|point| point.path == path);
-        // O netcoredbg recusa uma condição nula, mas aceita uma vazia.
+        // netcoredbg rejects a null condition, but accepts an empty one.
         let condition = |point: &Breakpoint| point.condition.clone().unwrap_or_default();
         let points: Vec<_> = points
             .map(|point| json!({"line": point.line + 1, "condition": condition(point)}))
@@ -195,9 +195,9 @@ impl Debugger {
         }
     }
 
-    /// Passa a mostrar a depuração em um documento e a acompanhar as edições dele.
+    /// Starts showing debugging in a document and tracking its edits.
     ///
-    /// Chame depois de ligar o suporte a C#: a dica sobre o código é a dele com o programa solto.
+    /// Call after enabling C# support: the code hover is the C# one while the program runs.
     pub fn attach(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
         let path = panel.read(cx).document().path().to_path_buf();
         if path.extension().is_none_or(|extension| extension != "cs") {
@@ -226,7 +226,7 @@ impl Debugger {
             previous = text;
         })
         .detach();
-        // Quem desenha as marcas e os valores é o editor, que precisa saber que algo mudou.
+        // The editor draws the markers and values, and it needs to know something changed.
         let debugger = cx.entity();
         editor.update(cx, |_, cx| {
             cx.observe(&debugger, |editor, _, cx| editor.refresh(cx)).detach();
@@ -252,12 +252,12 @@ impl Debugger {
         }
     }
 
-    /// Inicia o programa e envia os pontos de interrupção.
+    /// Starts the program and sends the breakpoints.
     pub fn start(&mut self, launch: &Launch, cx: &mut Context<Self>) -> Result<(), String> {
         self.begin("launch", launch.to_json(), cx)
     }
 
-    /// Depura um processo que já existe.
+    /// Debugs a process that already exists.
     pub fn attach_to(&mut self, process: i64, cx: &mut Context<Self>) -> Result<(), String> {
         self.begin("attach", json!({"processId": process, "justMyCode": true}), cx)
     }
@@ -319,7 +319,7 @@ impl Debugger {
         Ok(())
     }
 
-    /// Encerra o programa depurado.
+    /// Terminates the debugged program.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         self.end("Interrompido".into(), cx);
     }
@@ -398,7 +398,7 @@ impl Debugger {
                 if this.generation != generation {
                     return;
                 }
-                // O código do usuário interessa mais que o do .NET que ele chamou.
+                // The user's code matters more than the .NET code it called.
                 let frame = frames.iter().position(|frame| frame.source.is_some()).unwrap_or(0);
                 if let Some(session) = &mut this.session {
                     let reason = detail.or(reason);
@@ -413,7 +413,7 @@ impl Debugger {
         .detach();
     }
 
-    /// Mostra o código e as variáveis de outro ponto da pilha.
+    /// Shows the code and variables of another stack frame.
     pub fn select_frame(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(session) = &mut self.session else { return };
         let Some(stopped) = &mut session.stopped else { return };
@@ -456,7 +456,7 @@ impl Debugger {
         self.session.as_mut()?.stopped.as_mut()
     }
 
-    /// Manda o programa andar: `continue`, `next`, `stepIn` ou `stepOut`.
+    /// Makes the program move: `continue`, `next`, `stepIn` or `stepOut`.
     pub fn resume(&mut self, command: &'static str, cx: &mut Context<Self>) {
         if let Some(session) = &self.session
             && let Some(stopped) = &session.stopped

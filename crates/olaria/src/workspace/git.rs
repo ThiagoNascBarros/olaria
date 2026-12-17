@@ -1,4 +1,4 @@
-//! Liga os painéis do Git ao repositório.
+//! Connects the Git panels to the repository.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -24,17 +24,17 @@ const HISTORY: usize = 500;
 pub(super) struct GitState {
     repository: Option<Repository>,
     refreshing: Option<Task<()>>,
-    /// Outra atualização foi pedida durante a atual.
+    /// Another refresh was requested during the current one.
     again: bool,
-    /// Diferenças sendo carregadas.
+    /// Diffs being loaded.
     showing: Option<Task<()>>,
-    /// Comando do usuário em andamento.
+    /// User command in progress.
     running: Option<Task<()>>,
-    /// Atualização de tempos em tempos, para o que muda fora da Olaria.
+    /// Periodic refresh, for what changes outside Olaria.
     _timer: Option<Task<()>>,
 }
 
-/// Tudo que os painéis mostram.
+/// Everything the panels show.
 #[derive(Default)]
 struct Snapshot {
     repository: Option<Repository>,
@@ -50,7 +50,7 @@ impl Snapshot {
         let status = repository.status()?;
         let branches = repository.branches()?;
         let commits = if status.has_commits { repository.log(HISTORY)? } else { Vec::new() };
-        // A alteração pode ter sumido da lista; aí a aba fica com o que já mostrava.
+        // The change may have dropped off the list; then the tab keeps what it was showing.
         let diff = diff.filter(|source| is_current(source, &status));
         let diff =
             diff.and_then(|source| Some((source.clone(), load_diff(&repository, &source).ok()?)));
@@ -75,13 +75,13 @@ fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, Git
         }
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
-        // Quem compara é o salvamento automático; nada no painel do Git leva até aqui.
+        // Autosave is what compares; nothing in the Git panel leads here.
         DiffSource::Disk(_) => Ok(String::new()),
     }
 }
 
 impl Workspace {
-    /// Começa a acompanhar o repositório da solução aberta.
+    /// Starts tracking the repository of the open solution.
     pub(super) fn start_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let timer = cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -209,9 +209,9 @@ impl Workspace {
         }
     }
 
-    /// Roda um comando e atualiza os painéis e as abas. Um por vez.
+    /// Runs a command and refreshes the panels and tabs. One at a time.
     ///
-    /// `save` grava antes as alterações das abas, para comandos que mexem nos arquivos.
+    /// `save` first writes the tabs' changes, for commands that touch the files.
     fn run_git(
         &mut self,
         busy: &'static str,
@@ -239,7 +239,7 @@ impl Workspace {
         let git = editor.read(cx).git().clone();
         git.update(cx, |git, cx| git.set_busy(Some(busy), cx));
         let dirty = if save { self.dirty(cx) } else { Vec::new() };
-        // O campo continua editável durante o commit; só a mensagem usada pode ser apagada.
+        // The field stays editable during the commit; only the message that was used may be cleared.
         let used = (busy == COMMITTING).then(|| git.read(cx).message(cx));
         self.git.running = Some(cx.spawn_in(window, async move |this, cx| {
             let mut saved = true;
@@ -280,7 +280,7 @@ impl Workspace {
         let Some(status) = editor.read(cx).git().read(cx).status().cloned() else { return };
         self.run_git(COMMITTING, true, window, cx, move |git| {
             if status.staged.is_empty() {
-                // Salvar as abas agora há pouco pode ter criado alterações novas.
+                // Saving the tabs just now may have created new changes.
                 let changes = git.status()?.changes;
                 let paths: Vec<_> = changes.into_iter().map(|change| change.path).collect();
                 git.stage(&paths)?;
@@ -296,8 +296,8 @@ impl Workspace {
         self.run_git_task("Criando...", false, window, cx, move || {
             Repository::create(&root)?;
             if !root.join(".gitignore").exists() {
-                // Sem ele, `bin` e `obj` entrariam no primeiro commit. Se falhar, o repositório
-                // continua válido e o usuário vê as pastas na lista.
+                // Without it, `bin` and `obj` would go into the first commit. If it fails, the repository
+                // stays valid and the user sees the folders in the list.
                 dotnet.capture(&["new", "gitignore"], &root).ok();
             }
             Ok(())
@@ -345,7 +345,7 @@ impl Workspace {
         let editor = editor.downgrade();
         let wanted = source.clone();
         let loading = cx.background_spawn(async move { load_diff(&repository, &wanted) });
-        // Trocar a tarefa descarta o pedido anterior, que poderia chegar depois deste.
+        // Replacing the task discards the previous request, which could arrive after this one.
         self.git.showing = Some(cx.spawn_in(window, async move |_, cx| {
             let loaded = loading.await;
             cx.update(|window, cx| match loaded {
@@ -358,7 +358,7 @@ impl Workspace {
         }));
     }
 
-    /// Mostra o que mudou no disco nas abas sem alterações por salvar.
+    /// Shows what changed on disk in tabs with no unsaved changes.
     pub(super) async fn reload_changed(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) {
         let panels = this.read_with(cx, |this, cx| {
             let editor = this.editor().map(|editor| editor.read(cx));
@@ -370,7 +370,7 @@ impl Workspace {
                 (panel.document().path().to_path_buf(), panel.document().disk_hash())
             });
             let opened = cx.background_spawn(async move { Document::open(&path) }).await;
-            // Um arquivo apagado continua na aba, que é a única cópia que restou.
+            // A deleted file stays in the tab, which is the only copy left.
             let Ok((document, text)) = opened else { continue };
             if document.disk_hash() == hash {
                 continue;

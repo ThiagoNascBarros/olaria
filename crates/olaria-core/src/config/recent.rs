@@ -1,4 +1,4 @@
-//! Projetos abertos recentemente.
+//! Recently opened projects.
 
 use std::{
     io,
@@ -61,9 +61,9 @@ impl RecentGroup {
     }
 }
 
-/// Lista gravada em disco.
+/// List stored on disk.
 ///
-/// Os clones compartilham uma trava, então mudanças simultâneas no mesmo processo não se perdem.
+/// Clones share a lock, so concurrent changes in the same process are not lost.
 #[derive(Debug, Clone)]
 pub struct RecentStore {
     file: PathBuf,
@@ -75,12 +75,12 @@ impl RecentStore {
         Self { file: file.into(), lock: Arc::default() }
     }
 
-    /// Do mais recente para o mais antigo.
+    /// From most recent to oldest.
     pub fn list(&self) -> io::Result<Vec<RecentEntry>> {
         read_json(&self.file)
     }
 
-    /// Registra que `path` foi aberto agora, mantendo a marca de fixado.
+    /// Records that `path` was opened now, keeping the pinned mark.
     pub fn touch(&self, path: &Path, now: Timestamp) -> io::Result<()> {
         self.update(|entries| {
             let pinned = entries.iter().any(|entry| entry.path == path && entry.pinned);
@@ -102,7 +102,7 @@ impl RecentStore {
     }
 
     fn update(&self, change: impl FnOnce(&mut Vec<RecentEntry>)) -> io::Result<()> {
-        // A trava não protege dado nenhum na memória, então um pânico anterior não a invalida.
+        // The lock protects no in-memory data, so an earlier panic does not invalidate it.
         let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = self.list()?;
         change(&mut entries);
@@ -116,7 +116,7 @@ impl RecentStore {
     }
 }
 
-/// Separa os itens por período, na ordem em que aparecem na tela. Grupos vazios são omitidos.
+/// Splits the items by period, in the order they appear on screen. Empty groups are omitted.
 pub fn group<'a>(
     entries: &'a [RecentEntry],
     now: &Zoned,
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn groups_follow_the_local_calendar() {
-        // 00:30 em São Paulo: algo aberto uma hora antes já é "Ontem".
+        // 00:30 in São Paulo: something opened an hour earlier is already "Ontem" (Yesterday).
         let now = at("2026-12-15T03:30:00Z").in_tz("America/Sao_Paulo").unwrap();
         let entry = |when: &str| RecentEntry { path: when.into(), opened: at(when), pinned: false };
         let entries = [

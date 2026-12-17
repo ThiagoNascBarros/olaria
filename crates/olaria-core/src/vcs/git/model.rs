@@ -1,4 +1,4 @@
-//! Tipos públicos do Git: erro, mudanças, commits e branches.
+//! Public Git types: error, changes, commits and branches.
 
 use std::{io, path::PathBuf};
 
@@ -38,22 +38,22 @@ impl ChangeKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
-    /// Relativo à raiz do repositório.
+    /// Relative to the repository root.
     pub path: PathBuf,
-    /// Nome antigo, quando foi renomeado.
+    /// Old name, when it was renamed.
     pub original: Option<PathBuf>,
     pub kind: ChangeKind,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
-    /// `None` fora de uma branch, como depois de um checkout de commit.
+    /// `None` outside a branch, like after checking out a commit.
     pub branch: Option<String>,
     pub has_commits: bool,
     pub upstream: Option<String>,
-    /// Commits que só existem aqui.
+    /// Commits that only exist here.
     pub ahead: usize,
-    /// Commits que só existem no servidor.
+    /// Commits that only exist on the server.
     pub behind: usize,
     pub staged: Vec<Change>,
     pub changes: Vec<Change>,
@@ -76,7 +76,7 @@ impl Commit {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Branch {
-    /// Sem o nome do servidor, para uma branch que só existe lá.
+    /// Without the server name, for a branch that only exists there.
     pub name: String,
     pub is_current: bool,
     pub is_remote: bool,

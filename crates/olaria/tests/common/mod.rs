@@ -1,6 +1,6 @@
-//! Janela da Olaria sem tela, com disco de verdade em uma pasta temporária.
+//! Headless Olaria window, with a real disk in a temporary folder.
 //!
-//! Com `OLARIA_SHOTS=pasta`, cada `shot` salva um PNG desenhado pelo renderizador real.
+//! With `OLARIA_SHOTS=folder`, each `shot` saves a PNG drawn by the real renderer.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 
 use std::{
@@ -27,7 +27,7 @@ use olaria_core::{
     terminal::SystemTerminal,
 };
 
-/// Imita o `dotnet` o bastante para criar um projeto, sem depender do SDK.
+/// Mimics `dotnet` well enough to create a project, without depending on the SDK.
 const FAKE_DOTNET: &str = r#"#!/bin/sh
 out=; name=; prev=
 for arg; do
@@ -55,14 +55,14 @@ pub struct Ui {
 }
 
 impl Ui {
-    /// Abre a Olaria com o `dotnet` falso.
+    /// Opens Olaria with the fake `dotnet`.
     pub fn new() -> Self {
         Self::with_dotnet(|dir| {
             let path = dir.join("dotnet-falso");
             fs::write(&path, FAKE_DOTNET).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-            // Um teste paralelo pode ter feito fork com este arquivo ainda aberto para escrita, e até o
-            // filho dele trocar de programa o sistema recusa executá-lo.
+            // A parallel test may have forked with this file still open for writing, and until its
+            // child switches programs the system refuses to execute it.
             while matches!(
                 Command::new(&path).arg("--version").output(),
                 Err(error) if error.kind() == ErrorKind::ExecutableFileBusy
@@ -78,7 +78,7 @@ impl Ui {
         Self::open(dir, dotnet)
     }
 
-    /// Projeto de console criado pelo SDK de verdade, com `Program.cs` aberto.
+    /// Console project created by the real SDK, with `Program.cs` open.
     pub fn open_console(program: &str) -> (Self, PathBuf) {
         let mut ui = Self::with_dotnet(|_| Dotnet::locate(&std::env::home_dir().unwrap()));
         let folder = ui.home.join("Loja");
@@ -107,7 +107,7 @@ impl Ui {
         self.settle();
     }
 
-    /// Digita uma letra por vez, como uma pessoa.
+    /// Types one letter at a time, like a person.
     pub fn type_text(&mut self, text: &str) {
         for letter in text.chars() {
             self.with(|window, cx| window.input(&letter.to_string(), cx));
@@ -124,7 +124,7 @@ impl Ui {
         self.with(|_, cx| workspace.read(cx).problem_codes(cx))
     }
 
-    /// Processo do `dotnet build` falso, que só termina se for interrompido.
+    /// Process of the fake `dotnet build`, which only exits if interrupted.
     pub fn build_process(&self) -> Option<PathBuf> {
         let id = fs::read_to_string(self._dir.path().join("build.pid")).ok()?;
         let process = Path::new("/proc").join(id.trim());
@@ -132,7 +132,7 @@ impl Ui {
         fs::read_to_string(process.join("cmdline")).is_ok_and(is_ours).then_some(process)
     }
 
-    /// Troca o terminal do sistema por um sem janela, que guarda o que apareceu na tela.
+    /// Replaces the system terminal with a windowless one that keeps what appeared on screen.
     pub fn fake_system_terminal(&mut self) {
         let path = self._dir.path().join("terminal.sh");
         let script = r#"sleep 60 | script -qfec "$*" "$(dirname "$0")/tela" >/dev/null"#;
@@ -148,20 +148,20 @@ impl Ui {
         fs::read_to_string(self._dir.path().join("tela")).unwrap_or_default()
     }
 
-    /// Conteúdo de todas as sessões gravadas.
+    /// Contents of all saved sessions.
     pub fn saved_sessions(&self) -> String {
         let dir = self._dir.path().join("state/sessions");
         let files = fs::read_dir(dir).into_iter().flatten().flatten();
         files.map(|file| fs::read_to_string(file.path()).unwrap_or_default()).collect()
     }
 
-    /// Textos não salvos de arquivos que sumiram.
+    /// Unsaved texts of files that disappeared.
     pub fn recovered_texts(&self) -> Vec<String> {
         let files = fs::read_dir(self._dir.path().join("state/recovered")).into_iter().flatten();
         files.flatten().map(|file| fs::read_to_string(file.path()).unwrap()).collect()
     }
 
-    /// Simula uma queda: abandona a janela sem fechar nada e abre outra com os mesmos dados.
+    /// Simulates a crash: abandons the window without closing anything and opens another with the same data.
     pub fn crash_and_reopen(self) -> Self {
         let Self { cx, _dir, .. } = self;
         drop(cx);
@@ -178,7 +178,7 @@ impl Ui {
             home: home.clone(),
         };
         if !dirs.settings_file().exists() {
-            // A maioria dos testes precisa decidir quando salvar.
+            // Most tests need to decide when to save.
             let settings = Settings { auto_save: AutoSave::Off, ..Settings::default() };
             settings.save(&dirs.settings_file()).unwrap();
         }
@@ -214,7 +214,7 @@ impl Ui {
         ui
     }
 
-    /// Deixa as tarefas e animações terminarem e desenha o resultado.
+    /// Lets tasks and animations finish and draws the result.
     pub fn settle(&mut self) {
         for _ in 0..4 {
             self.cx.run_until_parked();
@@ -224,7 +224,7 @@ impl Ui {
         }
     }
 
-    /// Espera algo que depende de outro processo. Falha depois de um minuto.
+    /// Waits for something that depends on another process. Fails after one minute.
     pub fn wait_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
         for _ in 0..600 {
             self.cx.run_until_parked();
@@ -248,7 +248,7 @@ impl Ui {
         self.cx.update_window(self.window, |_, window, cx| act(window, cx)).unwrap()
     }
 
-    /// Clica no elemento com este nome acessível.
+    /// Clicks the element with this accessible name.
     pub fn click(&mut self, label: &str) {
         self.click_times(label, 1);
     }
@@ -281,7 +281,7 @@ impl Ui {
         self.settle();
     }
 
-    /// Troca todo o texto do campo.
+    /// Replaces all of the field's text.
     pub fn fill(&mut self, id: &'static str, text: &str) {
         self.with(|window, cx| {
             window.click(id, cx);

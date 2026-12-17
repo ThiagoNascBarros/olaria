@@ -1,4 +1,4 @@
-//! Pedidos ao adaptador de depuração e leitura das respostas.
+//! Requests to the debug adapter and reading the responses.
 
 use std::path::PathBuf;
 

@@ -1,4 +1,4 @@
-//! Integração com o editor: marcas na margem, valores em linha e hover.
+//! Editor integration: gutter marks, inline values and hover.
 
 use std::{ops::Range, path::PathBuf, rc::Rc};
 
@@ -15,7 +15,7 @@ use lsp_types::{Hover, HoverContents, InlayHint, InlayHintLabel, MarkupContent, 
 use super::{Debugger, Stopped, Variable};
 use crate::{assets::AppIcon, theme::accents};
 
-/// Pontos de interrupção e linha atual na margem do editor.
+/// Breakpoints and the current line in the editor gutter.
 pub(super) struct Marks {
     pub(super) debugger: WeakEntity<Debugger>,
     pub(super) path: PathBuf,
@@ -57,7 +57,7 @@ impl LineDecorationProvider for Marks {
     }
 }
 
-/// Valores das variáveis no próprio código, com o programa parado.
+/// Variable values inline in the code, while the program is stopped.
 pub(super) struct Values {
     pub(super) debugger: WeakEntity<Debugger>,
     pub(super) path: PathBuf,
@@ -93,9 +93,9 @@ impl InlayHintProvider for Values {
     }
 }
 
-/// Em que linha mostrar cada valor: a mais próxima, para cima, que cita a variável.
+/// Which line to show each value on: the closest one, going up, that mentions the variable.
 ///
-/// shortcut: procura por texto em 60 linhas; saber onde o método começa exigiria a árvore do C#.
+/// shortcut: searches the text within 60 lines; finding where the method starts needs the C# tree.
 pub(super) fn inline_values(
     source: &str,
     current: usize,
@@ -118,7 +118,7 @@ pub(super) fn inline_values(
     found
 }
 
-/// Se a linha cita o nome como uma palavra inteira, e não como membro de outro objeto.
+/// Whether the line mentions the name as a whole word, and not as a member of another object.
 pub(super) fn mentions(line: &str, name: &str) -> bool {
     let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
     line.match_indices(name).any(|(start, _)| {
@@ -129,8 +129,8 @@ pub(super) fn mentions(line: &str, name: &str) -> bool {
     })
 }
 
-/// Expressão sob o ponteiro, com o caminho à esquerda: em `pedido.Itens`, apontar para `Itens`
-/// calcula os dois.
+/// Expression under the pointer, with the path to its left: in `pedido.Itens`, pointing at `Itens`
+/// evaluates both.
 pub(super) fn expression_at(line: &str, column: usize) -> Option<(Range<usize>, &str)> {
     let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
     let end =

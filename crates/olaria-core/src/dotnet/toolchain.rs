@@ -1,4 +1,4 @@
-//! Acesso ao SDK do .NET pela linha de comando.
+//! .NET SDK access through the command line.
 
 use std::{
     env,
@@ -32,7 +32,7 @@ fn detail(output: &str) -> String {
     }
 }
 
-/// Versão do SDK que o `dotnet` usa na pasta atual.
+/// SDK version that `dotnet` uses in the current folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SdkVersion {
     pub full: String,
@@ -47,7 +47,7 @@ impl SdkVersion {
         Some(Self { full: full.to_owned(), major: major.parse().ok()? })
     }
 
-    /// Identificador usado no `.csproj`, como `net10.0`.
+    /// Identifier used in the `.csproj`, such as `net10.0`.
     pub fn framework(&self) -> String {
         format!("net{}.0", self.major)
     }
@@ -60,9 +60,9 @@ pub struct Dotnet {
 }
 
 impl Dotnet {
-    /// Encontra o `dotnet` no `PATH`, em `DOTNET_ROOT` ou em `~/.dotnet`.
+    /// Finds `dotnet` in `PATH`, in `DOTNET_ROOT` or in `~/.dotnet`.
     ///
-    /// Um aplicativo aberto pelo menu do sistema não herda o `PATH` configurado no shell.
+    /// An app opened from the system menu does not inherit the `PATH` set up in the shell.
     pub fn locate(home: &Path) -> Self {
         let path = env::var_os("PATH").unwrap_or_default();
         let root = env::var_os("DOTNET_ROOT").map(PathBuf::from);
@@ -78,13 +78,13 @@ impl Dotnet {
         Self { program: program.into(), environment: Vec::new() }
     }
 
-    /// Acrescenta uma variável de ambiente aos comandos.
+    /// Adds an environment variable to the commands.
     pub fn with_variable(mut self, name: &'static str, value: &'static str) -> Self {
         self.environment.push((name, value));
         self
     }
 
-    /// Deixa este mesmo `dotnet` ao alcance de um programa que o procure sozinho.
+    /// Makes this same `dotnet` reachable by a program that looks for it on its own.
     pub fn add_to_environment(&self, command: &mut Command) {
         command.env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
         let real = self.program.canonicalize().unwrap_or_else(|_| self.program.clone());
@@ -111,7 +111,7 @@ impl Dotnet {
         command
     }
 
-    /// Executa e devolve a saída inteira, para comandos que respondem em JSON.
+    /// Runs and returns the whole output, for commands that reply in JSON.
     pub fn capture(&self, args: &[&str], cwd: &Path) -> Result<String, DotnetError> {
         let output = self.command().args(args).current_dir(cwd).output().map_err(spawn_error)?;
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -125,12 +125,12 @@ impl Dotnet {
         })
     }
 
-    /// Caminho do programa, para abri-lo em um terminal.
+    /// Path of the program, to open it in a terminal.
     pub fn program(&self) -> &Path {
         &self.program
     }
 
-    /// Versão que valeria para um projeto em `cwd`, respeitando um `global.json` acima dela.
+    /// Version that would apply to a project in `cwd`, honoring a `global.json` above it.
     pub fn sdk_version(&self, cwd: &Path) -> Result<SdkVersion, DotnetError> {
         let output =
             self.command().arg("--version").current_dir(cwd).output().map_err(spawn_error)?;
@@ -144,10 +144,10 @@ impl Dotnet {
         SdkVersion::parse(&text).ok_or_else(|| DotnetError::UnknownVersion(text.trim().to_owned()))
     }
 
-    /// Executa o `dotnet` e entrega cada linha de saída assim que ela chega.
+    /// Runs `dotnet` and delivers each output line as soon as it arrives.
     ///
-    /// `on_line` é chamada de duas threads, uma por fluxo, para que nenhum dos dois encha o
-    /// buffer e trave o processo.
+    /// `on_line` is called from two threads, one per stream, so that neither of them fills the
+    /// buffer and hangs the process.
     pub fn run(
         &self,
         args: &[OsString],
@@ -157,7 +157,7 @@ impl Dotnet {
         self.run_until(args, cwd, &Cancel::default(), on_line)
     }
 
-    /// Como [`Dotnet::run`], mas pode ser interrompido.
+    /// Like [`Dotnet::run`], but can be cancelled.
     pub fn run_until(
         &self,
         args: &[OsString],
@@ -168,7 +168,7 @@ impl Dotnet {
         on_line(format!("> dotnet {}", display_args(args)));
         let mut command = self.command();
         Cancel::isolate(command.args(args).current_dir(cwd));
-        // Os nós que o MSBuild deixa abertos herdariam a saída e a espera não terminaria.
+        // The nodes MSBuild leaves open would inherit the output and the wait would never end.
         command.env("MSBUILDDISABLENODEREUSE", "1").env("UseSharedCompilation", "false");
         let mut child = command.spawn().map_err(spawn_error)?;
         cancel.started(child.id());
@@ -187,7 +187,7 @@ impl Dotnet {
         if status.success() {
             return Ok(());
         }
-        // Parte dos comandos do dotnet relata a falha só na saída padrão.
+        // Some dotnet commands report the failure only on standard output.
         let output = if errors.trim().is_empty() { output } else { errors };
         Err(DotnetError::Failed { code: status.code().unwrap_or(-1), output })
     }
@@ -213,7 +213,7 @@ fn read_lines(stream: Option<impl Read>, on_line: &(dyn Fn(String) + Sync)) -> S
     let Some(stream) = stream else { return all };
     let mut reader = BufReader::new(stream);
     let mut buffer = Vec::new();
-    // `lines()` pararia em bytes que não são UTF-8 e deixaria o processo preso no pipe.
+    // `lines()` would stop at non-UTF-8 bytes and leave the process stuck on the pipe.
     while matches!(reader.read_until(b'\n', &mut buffer), Ok(read) if read > 0) {
         let line = String::from_utf8_lossy(&buffer).trim_end().to_owned();
         all.push_str(&line);

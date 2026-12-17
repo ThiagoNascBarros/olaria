@@ -1,4 +1,4 @@
-//! Preferências do usuário e pastas do aplicativo.
+//! User preferences and application folders.
 
 use std::{
     env, io,
@@ -12,21 +12,21 @@ use crate::support::fs::{read_json, write_json};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeChoice {
-    /// Acompanha o tema do sistema.
+    /// Follows the system theme.
     #[default]
     System,
     Light,
     Dark,
 }
 
-/// Quando gravar sozinho o que foi digitado.
+/// When to save what was typed automatically.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AutoSave {
-    /// Pouco depois de o usuário parar de digitar.
+    /// Shortly after the user stops typing.
     #[default]
     AfterDelay,
-    /// Ao trocar de aba ou de janela.
+    /// When switching tabs or windows.
     OnLeave,
     Off,
 }
@@ -35,9 +35,9 @@ pub enum AutoSave {
 #[serde(default)]
 pub struct Settings {
     pub theme: ThemeChoice,
-    /// Tamanho de toda a interface, em porcentagem.
+    /// Size of the whole interface, as a percentage.
     pub app_scale: u16,
-    /// Tamanho do código, em porcentagem, por cima da escala.
+    /// Size of the code, as a percentage, on top of the scale.
     pub editor_zoom: u16,
     pub auto_save: AutoSave,
 }
@@ -63,7 +63,7 @@ impl Settings {
     }
 }
 
-/// Onde a Olaria guarda seus arquivos, conforme a especificação XDG.
+/// Where Olaria keeps its files, following the XDG specification.
 #[derive(Debug, Clone)]
 pub struct AppDirs {
     pub home: PathBuf,
@@ -73,10 +73,10 @@ pub struct AppDirs {
 }
 
 impl AppDirs {
-    /// `None` quando o sistema não informa a pasta pessoal.
+    /// `None` when the system does not report the home folder.
     pub fn from_env() -> Option<Self> {
         let home = env::home_dir().filter(|home| home.is_absolute())?;
-        // A especificação manda ignorar valores relativos.
+        // The specification says to ignore relative values.
         let base = |variable: &str, default: &str| {
             env::var_os(variable)
                 .map(PathBuf::from)
@@ -96,7 +96,7 @@ impl AppDirs {
         self.config.join("settings.json")
     }
 
-    /// Programas que a Olaria baixa, como o servidor do C#.
+    /// Programs that Olaria downloads, like the C# server.
     pub fn tools_dir(&self) -> PathBuf {
         self.data.join("tools")
     }

@@ -1,4 +1,4 @@
-//! "Ir para arquivo": encontra um arquivo pelo nome, ou uma linha com `nome:linha`.
+//! "Ir para arquivo" (Go to file): finds a file by name, or a line with `name:line`.
 
 use std::{path::PathBuf, rc::Rc};
 
@@ -28,7 +28,7 @@ const VISIBLE: usize = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GoToFileEvent {
-    /// Abrir o arquivo, ou ficar no atual quando só a linha foi digitada.
+    /// Open the file, or stay in the current one when only the line was typed.
     Go(Option<PathBuf>, Option<u32>),
     Dismiss,
 }
@@ -36,7 +36,7 @@ pub enum GoToFileEvent {
 #[derive(Clone)]
 pub struct FileEntry {
     pub path: PathBuf,
-    /// Caminho relativo à solução.
+    /// Path relative to the solution.
     pub label: SharedString,
 }
 
@@ -75,7 +75,7 @@ impl GoToFile {
         self.filter(cx);
     }
 
-    /// Separa `nome:12` em nome e linha.
+    /// Splits `name:12` into name and line.
     fn parse(text: &str) -> (&str, Option<u32>) {
         match text.trim().rsplit_once(':') {
             Some((name, "")) => (name, None),

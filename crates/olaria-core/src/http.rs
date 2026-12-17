@@ -1,4 +1,4 @@
-//! Arquivos `.http`: requisições escritas como texto e o envio delas pelo `curl`.
+//! `.http` files: requests written as text and sending them with `curl`.
 
 use std::{
     collections::HashMap,
@@ -10,12 +10,12 @@ use std::{
 
 use jiff::Timestamp;
 
-/// Uma requisição como foi escrita, com as variáveis ainda por trocar.
+/// A request as written, with the variables not yet replaced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// Texto depois de `###`, se houver.
+    /// Text after `###`, if any.
     pub name: String,
-    /// Linha do método e do endereço, a partir de 0.
+    /// Line of the method and address, starting at 0.
     pub line: usize,
     pub method: String,
     pub url: String,
@@ -47,7 +47,7 @@ pub enum HttpError {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Response {
-    /// Como `200 OK`.
+    /// Like `200 OK`.
     pub status: String,
     pub code: u16,
     pub headers: String,
@@ -66,7 +66,7 @@ impl Response {
     }
 }
 
-/// Lê o arquivo no mesmo formato do Visual Studio.
+/// Reads the file in the same format as Visual Studio.
 pub fn parse(text: &str) -> HttpFile {
     let mut file = HttpFile::default();
     let mut name = String::new();
@@ -110,7 +110,7 @@ pub fn parse(text: &str) -> HttpFile {
             Some(_) if line.is_empty() => in_body = true,
             Some(request) => {
                 if line.starts_with(['?', '&']) {
-                    // O endereço pode continuar nas linhas seguintes, um parâmetro em cada.
+                    // The address can continue on the following lines, one parameter on each.
                     request.url.push_str(line);
                 } else if let Some((key, value)) = line.split_once(':') {
                     request.headers.push((key.trim().to_owned(), value.trim().to_owned()));
@@ -129,7 +129,7 @@ fn finish(file: &mut HttpFile, request: Option<Request>) {
     }
 }
 
-/// `GET endereço HTTP/1.1`, com o método e a versão opcionais.
+/// `GET address HTTP/1.1`, with the method and version optional.
 fn request_line(line: &str) -> Option<(String, String)> {
     let mut parts = line.split_whitespace();
     let first = parts.next()?;
@@ -149,14 +149,14 @@ fn request_line(line: &str) -> Option<(String, String)> {
 }
 
 impl HttpFile {
-    /// Requisição que ocupa a linha, ou a mais próxima acima dela.
+    /// Request that occupies the line, or the nearest one above it.
     pub fn at(&self, line: usize) -> Option<&Request> {
         self.requests.iter().rev().find(|request| request.line <= line).or(self.requests.first())
     }
 
-    /// Troca as variáveis de uma requisição pelos valores.
+    /// Replaces a request's variables with their values.
     pub fn resolve(&self, request: &Request) -> Result<Request, HttpError> {
-        // Variáveis que citam outras muitas vezes cresceriam sem fim.
+        // Variables that reference others many times would grow without end.
         let mut budget = 1000;
         let mut expand = |text: &str| self.expand(text, &mut budget);
         let mut resolved = request.clone();
@@ -194,7 +194,7 @@ impl HttpFile {
     }
 }
 
-/// Valores criados na hora do envio.
+/// Values created at send time.
 fn generated(name: &str) -> Option<String> {
     match name.split_whitespace().next()? {
         "$guid" | "$uuid" => {
@@ -207,24 +207,24 @@ fn generated(name: &str) -> Option<String> {
     }
 }
 
-/// Envia uma requisição já resolvida e espera a resposta.
+/// Sends an already resolved request and waits for the response.
 ///
-/// O certificado só não é conferido nesta própria máquina, onde o do ASP.NET é de
-/// desenvolvimento.
+/// The certificate is only skipped on this machine itself, where the ASP.NET one is a
+/// development certificate.
 pub fn send(request: &Request) -> Result<Response, HttpError> {
     let mut body = tempfile::NamedTempFile::new()?;
     body.write_all(request.body.as_bytes())?;
     body.flush()?;
     let headers = tempfile::NamedTempFile::new()?;
 
-    // Tudo pela entrada: argumentos, que podem ter senhas, ficam visíveis na lista de processos.
+    // Everything through stdin: arguments, which may hold passwords, are visible in the process list.
     let mut config = String::new();
     let mut option = |name: &str, value: &str| {
         writeln!(config, "{name} = \"{}\"", escape(value)).ok();
     };
     option("url", &request.url);
     if request.method == "HEAD" {
-        // Com `--request HEAD`, o curl esperaria por um corpo que nunca vem.
+        // With `--request HEAD`, curl would wait for a body that never comes.
         config.push_str("head\n");
     } else {
         option("request", &request.method);
@@ -240,7 +240,7 @@ pub fn send(request: &Request) -> Result<Response, HttpError> {
     let has_type =
         request.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
     if !request.body.is_empty() && !has_type {
-        // O padrão do curl seria o de um formulário.
+        // curl's default would be a form's.
         option("header", "Content-Type: text/plain; charset=utf-8");
     }
     for (name, value) in &request.headers {
@@ -254,7 +254,7 @@ pub fn send(request: &Request) -> Result<Response, HttpError> {
     }
 
     let mut child = Command::new("curl")
-        // `--disable` ignora o `.curlrc`, que poderia mudar o que é enviado.
+        // `--disable` ignores `.curlrc`, which could change what is sent.
         .args(["--disable", "--silent", "--show-error", "--compressed", "--globoff"])
         .args([
             "--proto",
@@ -286,7 +286,7 @@ pub fn send(request: &Request) -> Result<Response, HttpError> {
     }
     let headers = std::fs::read(headers.path())?;
     let headers = String::from_utf8_lossy(&headers).replace("\r\n", "\n");
-    // Respostas provisórias, como `100 Continue`, vêm antes em blocos próprios.
+    // Interim responses, like `100 Continue`, come first in their own blocks.
     let headers = headers.trim_end().rsplit("\n\n").next().unwrap_or_default();
     let (first, headers) = headers.split_once('\n').unwrap_or((headers, ""));
     let status = first.split_once(' ').map(|(_, status)| status.trim()).unwrap_or_default();
@@ -304,7 +304,7 @@ pub fn send(request: &Request) -> Result<Response, HttpError> {
     })
 }
 
-/// Valor entre aspas no arquivo de configuração do `curl`.
+/// Quoted value in the `curl` config file.
 fn escape(value: &str) -> String {
     let value = value.replace('\\', "\\\\").replace('"', "\\\"");
     value.replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
@@ -313,7 +313,7 @@ fn escape(value: &str) -> String {
 fn is_local(url: &str) -> bool {
     let Some((_, rest)) = url.split_once("://") else { return false };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    // O que vem antes do `@` é usuário e senha, não o endereço.
+    // What comes before the `@` is user and password, not the address.
     let host = authority.rsplit('@').next().unwrap_or_default().to_ascii_lowercase();
     let host = match host.strip_prefix('[') {
         Some(host) => host.split(']').next().unwrap_or_default(),
@@ -322,7 +322,7 @@ fn is_local(url: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "::1")
 }
 
-/// Deixa um JSON legível. Devolve o mesmo texto se não for JSON.
+/// Makes JSON readable. Returns the same text if it is not JSON.
 pub fn format_json(text: &str) -> String {
     if serde_json::from_str::<serde::de::IgnoredAny>(text).is_err() {
         return text.to_owned();
@@ -333,7 +333,7 @@ pub fn format_json(text: &str) -> String {
         result.push('\n');
         result.extend(std::iter::repeat_n("  ", depth));
     };
-    // Só mexe nos espaços: passar por números do Rust mudaria `228.00` para `228.0`.
+    // Only touches whitespace: going through Rust numbers would change `228.00` to `228.0`.
     while let Some(letter) = letters.next() {
         if quoted {
             result.push(letter);

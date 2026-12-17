@@ -1,4 +1,4 @@
-//! Perguntas ao usuário que podem ser aguardadas em código assíncrono.
+//! Questions to the user that can be awaited in async code.
 
 use gpui_kit::{
     App, AppContext as _, AsyncWindowContext, ParentElement as _, SharedString, Styled as _,
@@ -35,7 +35,7 @@ impl<T> Choice<T> {
     }
 }
 
-/// Mostra uma pergunta e espera a resposta. `None` se o usuário fechar sem escolher.
+/// Shows a question and waits for the answer. `None` if the user closes without choosing.
 pub async fn ask<T: Copy + 'static>(
     title: impl Into<SharedString>,
     message: impl Into<SharedString>,
@@ -43,7 +43,7 @@ pub async fn ask<T: Copy + 'static>(
     cx: &mut AsyncWindowContext,
 ) -> Option<T> {
     let (title, message) = (title.into(), message.into());
-    // Quando o diálogo some, por qualquer motivo, o remetente some junto e a espera termina.
+    // When the dialog goes away, for whatever reason, the sender goes with it and the wait ends.
     let (sender, receiver) = async_channel::bounded(1);
     cx.update(|window, cx| {
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -72,7 +72,7 @@ pub async fn ask<T: Copy + 'static>(
     receiver.recv().await.ok()
 }
 
-/// Pede um texto curto, que pode vir vazio. `None` se o usuário desistir.
+/// Asks for a short text, which may be empty. `None` if the user gives up.
 pub async fn ask_text(
     title: impl Into<SharedString>,
     confirm: &'static str,

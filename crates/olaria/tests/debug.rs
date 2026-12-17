@@ -1,4 +1,4 @@
-//! Depuração com o netcoredbg e o SDK de verdade.
+//! Debugging with netcoredbg and the real SDK.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
@@ -46,7 +46,7 @@ impl Ui {
         }
     }
 
-    /// Linha em que o programa está parado, a partir de 1.
+    /// Line where the program is paused, 1-based.
     fn stopped_line(&mut self) -> Option<u32> {
         self.debugger(|debugger| {
             let stopped = debugger.stopped()?;
@@ -112,7 +112,7 @@ fn stops_steps_shows_values_and_explains_the_exception() {
     ui.wait_until("os campos chegarem", |ui| ui.local("itens.Count").as_deref() == Some("3"));
     ui.shot("40-depurando");
 
-    // A condição só vale na segunda volta.
+    // The condition only holds on the second iteration.
     ui.click_margin(7);
     ui.press("f5");
     ui.wait_line(14);
@@ -158,7 +158,7 @@ fn breakpoints_follow_the_code_and_come_back() {
     let mut ui = ui.crash_and_reopen();
     ui.open_solution(ui.home.join("Loja.csproj"));
     assert_eq!(lines(&mut ui), [4]);
-    // O segundo clique no mesmo lugar retira o ponto.
+    // A second click in the same place removes the breakpoint.
     ui.click_margin(4);
     assert!(lines(&mut ui).is_empty());
 }

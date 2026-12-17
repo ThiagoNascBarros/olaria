@@ -1,4 +1,4 @@
-//! Serviços externos ligados à interface: depurador (DAP) e serviço de C# (LSP).
+//! External services wired into the UI: the debugger (DAP) and the C# service (LSP).
 
 pub mod debugger;
 pub mod language;

@@ -1,4 +1,4 @@
-//! Opções de execução: projeto, perfil, onde rodar e estado da execução.
+//! Run options: project, profile, where to run and run state.
 
 use std::path::PathBuf;
 
@@ -27,7 +27,7 @@ impl EditorView {
         &self.run_choice
     }
 
-    /// Recebe as opções e aproveita a escolha da sessão anterior no que ela ainda valer.
+    /// Receives the options and reuses the previous session's choice where it still applies.
     pub fn set_run_options(
         &mut self,
         options: RunOptions,
@@ -67,7 +67,7 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Texto da barra de status durante um trabalho demorado.
+    /// Status bar text during a long-running job.
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
         self.busy = busy;
         cx.notify();
@@ -84,7 +84,7 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Configuração, projeto, perfil e os botões Iniciar e Parar.
+    /// Configuration, project, profile and the Start and Stop buttons.
     pub(super) fn render_run_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity();
         let menu =
@@ -227,7 +227,7 @@ impl EditorView {
             })
     }
 
-    /// Seta ao lado de Iniciar, com o terminal que vai receber o programa.
+    /// Arrow next to Start, with the terminal that will receive the program.
     pub(super) fn render_where_to_run(&self) -> impl IntoElement + use<> {
         let outside = self.run_choice.outside;
         let icon = if outside { AppIcon::Console } else { AppIcon::PanelBottom };
@@ -236,7 +236,7 @@ impl EditorView {
             .ghost()
             .tooltip("Onde executar")
             .accessibility_label("Onde executar")
-            // Como conteúdo, e não como ícone: só com ícone o botão é quadrado e corta a seta.
+            // As content, not as an icon: with only an icon the button is square and cuts off the arrow.
             .child(Icon::new(icon).small())
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {

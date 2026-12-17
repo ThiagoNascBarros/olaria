@@ -1,4 +1,4 @@
-//! Ir para arquivo.
+//! Go to file.
 
 use std::path::PathBuf;
 

@@ -1,4 +1,4 @@
-//! Liga o editor ao servidor do C#: sugestões, navegação, erros e refatoração.
+//! Connects the editor to the C# server: completions, navigation, errors and refactoring.
 
 mod convert;
 mod provider;
@@ -53,7 +53,7 @@ pub enum LanguageEvent {
 struct OpenDocument {
     panel: WeakEntity<DocumentPanel>,
     version: i32,
-    /// Último texto que o servidor recebeu.
+    /// Last text the server received.
     sent: SharedString,
     problems: Vec<Problem>,
     refresh: Task<()>,
@@ -70,7 +70,7 @@ pub struct CSharp {
 impl EventEmitter<LanguageEvent> for CSharp {}
 
 impl CSharp {
-    /// Instala o servidor, se preciso, e carrega a solução nele.
+    /// Installs the server if needed and loads the solution into it.
     pub fn new(solution: Solution, dotnet: Dotnet, dirs: &AppDirs, cx: &mut Context<Self>) -> Self {
         let server = RoslynServer::new(&dirs.tools_dir());
         let installed = server.is_installed();
@@ -145,14 +145,14 @@ impl CSharp {
         self.documents.values().flat_map(|document| &document.problems)
     }
 
-    /// Texto atual dos arquivos acompanhados, para conferir antes de aplicar uma resposta.
+    /// Current text of the tracked files, to check before applying a response.
     pub fn open_texts(&self, cx: &App) -> OpenTexts {
         let panels =
             self.documents.iter().filter_map(|(path, open)| Some((path, open.panel.upgrade()?)));
         panels.map(|(path, panel)| (path.clone(), panel.read(cx).text(cx))).collect()
     }
 
-    /// Se os erros deste arquivo já vêm do servidor, ao vivo.
+    /// Whether this file's errors already come live from the server.
     pub fn covers(&self, path: &Path) -> bool {
         self.status == LanguageStatus::Ready && self.documents.contains_key(path)
     }
@@ -179,7 +179,7 @@ impl CSharp {
             Incoming::Notification { method, params } => self.on_notification(&method, &params, cx),
             Incoming::Request { id, method, params } => {
                 let result = match method.as_str() {
-                    // Sem preferência para nenhum dos itens: vale o padrão do servidor.
+                    // No preference for any of the items: the server's default applies.
                     "workspace/configuration" => {
                         let items = params["items"].as_array().map_or(0, Vec::len);
                         json!(vec![Value::Null; items])
@@ -204,7 +204,7 @@ impl CSharp {
         match method {
             "workspace/projectInitializationComplete" => {
                 self.status = LanguageStatus::Ready;
-                // Também é este pedido que faz o servidor dar sugestões completas.
+                // This request is also what makes the server return full completions.
                 self.refresh_all(cx);
                 cx.notify();
             }
@@ -217,7 +217,7 @@ impl CSharp {
         }
     }
 
-    /// Passa a acompanhar um arquivo C# aberto no editor.
+    /// Starts tracking a C# file open in the editor.
     pub fn attach(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
         let path = panel.read(cx).document().path().to_path_buf();
         if path.extension().is_none_or(|extension| extension != "cs") {
@@ -295,7 +295,7 @@ impl CSharp {
         self.schedule_refresh(path, Duration::ZERO, cx);
     }
 
-    /// Garante que o servidor conhece este texto. Precisa vir antes de qualquer pedido sobre ele.
+    /// Makes sure the server knows this text. Must come before any request about it.
     fn sync(&mut self, path: &Path, text: &str) {
         let Some(document) = self.documents.get_mut(path) else { return };
         if *document.sent == *text {
@@ -304,8 +304,8 @@ impl CSharp {
         document.version += 1;
         document.sent = text.to_owned().into();
         if let Some(client) = &self.client {
-            // shortcut: manda o texto inteiro a cada mudança; trocar por mudanças parciais se
-            // arquivos de muitos megabytes ficarem lentos.
+            // shortcut: sends the whole text on every change; switch to partial changes if
+            // files of many megabytes become slow.
             client.notify(
                 "textDocument/didChange",
                 json!({
@@ -327,7 +327,7 @@ impl CSharp {
         }
     }
 
-    /// Pede os erros do arquivo depois de `delay`. Um pedido novo cancela o anterior.
+    /// Requests the file's errors after `delay`. A new request cancels the previous one.
     fn schedule_refresh(&mut self, path: &Path, delay: Duration, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         let Some(document) = self.documents.get_mut(path) else { return };
@@ -358,7 +358,7 @@ impl CSharp {
         if document.version != version {
             return;
         }
-        // Dicas, como "pode ser simplificado", viram ações rápidas e não entram na lista.
+        // Hints, such as "can be simplified", become quick actions and stay out of the list.
         items.retain(|item| {
             item.severity
                 .is_some_and(|severity| severity <= lsp_types::DiagnosticSeverity::INFORMATION)
@@ -370,7 +370,7 @@ impl CSharp {
         cx.emit(LanguageEvent::Problems);
     }
 
-    /// Faz um pedido sobre a posição do cursor. `None` se o servidor não estiver disponível.
+    /// Makes a request about the cursor position. `None` if the server is not available.
     fn at_cursor(
         &self,
         method: &'static str,
@@ -388,7 +388,7 @@ impl CSharp {
         Some(request(client, method, params))
     }
 
-    /// Muda o nome do símbolo no cursor em toda a solução. Devolve as trocas por arquivo.
+    /// Renames the symbol under the cursor across the whole solution. Returns the edits per file.
     pub fn rename(
         &self,
         panel: &Entity<DocumentPanel>,
@@ -443,6 +443,6 @@ impl CSharp {
 
 pub type FileEdits = Vec<(PathBuf, Vec<PositionEdit>)>;
 
-/// Texto de cada arquivo aberto quando um pedido foi feito. As posições da resposta só valem
-/// para ele.
+/// Text of each open file when a request was made. The response positions are only valid
+/// for it.
 pub type OpenTexts = HashMap<PathBuf, SharedString>;

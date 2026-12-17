@@ -1,4 +1,4 @@
-//! Compilar, executar, pacotes e terminais.
+//! Build, run, packages and terminals.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -35,57 +35,57 @@ pub(super) enum BuildKind {
     Clean,
 }
 
-/// Compilação em andamento, resultado da última e programa em execução.
+/// Build in progress, result of the last one and program running.
 #[derive(Default)]
 pub(super) struct RunState {
     pub building: Option<Building>,
-    /// Compilação e o que vem depois dela. Descartar desiste do que ainda não aconteceu.
+    /// The build and what comes after it. Dropping gives up on what has not happened yet.
     pub task: Option<Task<()>>,
-    /// Execução dos testes até a leitura dos resultados, que nem o Parar deve descartar.
+    /// Test run up to reading the results, which not even Stop should drop.
     pub testing: Option<Task<()>>,
-    /// Procura por testes em andamento.
+    /// Search for tests in progress.
     pub discovering: Option<Task<()>>,
-    /// Se os testes em execução esperam o depurador.
+    /// Whether the running tests are waiting for the debugger.
     pub awaits_debugger: bool,
-    /// Requisição HTTP em andamento.
+    /// HTTP request in progress.
     pub sending: Option<Task<()>>,
-    /// Linhas com erros já vistas, pois o MSBuild repete todas no resumo final.
+    /// Error lines already seen, since MSBuild repeats them all in the final summary.
     pub seen: HashSet<String>,
     pub problems: Vec<Problem>,
     pub program: Option<Entity<TerminalPanel>>,
-    /// Programa em uma janela do terminal do sistema.
+    /// Program in a system terminal window.
     pub outside: Option<Outside>,
-    /// Se o programa depurado já parou alguma vez.
+    /// Whether the debugged program has stopped at least once.
     pub has_stopped: bool,
     pub _debugger: Option<Subscription>,
 }
 
-/// Um programa no terminal do sistema. Descartar o encerra.
+/// A program in the system terminal. Dropping it terminates it.
 pub(super) struct Outside {
     program: ExternalProgram,
-    /// O que depurar quando a janela abrir.
+    /// What to debug when the window opens.
     launch: Option<Launch>,
     _polling: Task<()>,
 }
 
 impl Outside {
     pub fn finish(self, message: &str) {
-        // Sem a mensagem, a janela só se fecha.
+        // Without the message, the window just closes.
         self.program.finish(message).ok();
     }
 }
 
-/// Intervalo entre as consultas à janela, e quanto esperar que ela abra.
+/// Interval between polls of the window, and how long to wait for it to open.
 const POLL: Duration = Duration::from_millis(100);
 const OPEN_ATTEMPTS: usize = 150;
 
-/// Uma chamada ao `dotnet`.
+/// A call to `dotnet`.
 pub(super) struct DotnetCommand {
     pub arguments: Vec<OsString>,
     pub folder: PathBuf,
 }
 
-/// Compilação em andamento. Descartar interrompe o `dotnet`.
+/// Build in progress. Dropping it interrupts `dotnet`.
 pub(super) struct Building(Cancel);
 
 impl Drop for Building {
@@ -95,7 +95,7 @@ impl Drop for Building {
 }
 
 impl Workspace {
-    /// Descobre o que pode ser executado na solução e escolhe um padrão.
+    /// Finds what can be run in the solution and picks a default.
     pub(super) fn load_run_options(
         &mut self,
         editor: &Entity<EditorView>,
@@ -119,7 +119,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Salva tudo e compila. Devolve `false` se não deu certo.
+    /// Saves everything and builds. Returns `false` if it did not succeed.
     pub(super) fn build(
         &mut self,
         kind: BuildKind,
@@ -133,7 +133,7 @@ impl Workspace {
         let mut arguments = vec![verb.into(), target.into_os_string()];
         let configuration = if release { "Release" } else { "Debug" };
         arguments.extend(["-c".into(), configuration.into(), "-nologo".into()]);
-        // O formato clássico, uma linha por erro, é o que dá para interpretar.
+        // The classic format, one line per error, is the one that can be parsed.
         arguments.extend(["-v".into(), "minimal".into(), "-tl:off".into()]);
         if kind == BuildKind::Rebuild {
             arguments.push("--no-incremental".into());
@@ -153,7 +153,7 @@ impl Workspace {
         }))
     }
 
-    /// Mostra por que o `dotnet` falhou: na lista de erros, se eles estão lá, ou em um aviso.
+    /// Shows why `dotnet` failed: in the error list, if the errors are there, or in a notice.
     pub(super) fn report_build_failure(
         &mut self,
         error: &DotnetError,
@@ -169,10 +169,10 @@ impl Workspace {
         }
     }
 
-    /// Salva tudo e roda os comandos em sequência, com a saída e os erros nos painéis.
+    /// Saves everything and runs the commands in sequence, with output and errors in the panels.
     ///
-    /// Um comando que falha não impede os seguintes, mas é o erro devolvido. `None` se outra
-    /// execução está em andamento.
+    /// A failing command does not stop the following ones, but its error is the one returned.
+    /// `None` if another run is in progress.
     pub(super) fn execute(
         &mut self,
         busy: &'static str,
@@ -199,7 +199,7 @@ impl Workspace {
 
         let mut dotnet = self.dotnet.clone();
         if debug {
-            // O processo dos testes anuncia o número dele e espera o depurador.
+            // The test process announces its id and waits for the debugger.
             dotnet = dotnet.with_variable("VSTEST_HOST_DEBUG", "1");
         }
         let dirty = self.dirty(cx);
@@ -212,7 +212,7 @@ impl Workspace {
             }
             let (sender, lines) = async_channel::unbounded();
             let (finished, outcome) = async_channel::bounded(1);
-            // Uma linha de execução própria: isto pode durar minutos, e as de fundo são poucas.
+            // A thread of its own: this can take minutes, and background threads are few.
             std::thread::spawn(move || {
                 let mut result = Ok(());
                 for DotnetCommand { arguments, folder } in commands {
@@ -270,8 +270,8 @@ impl Workspace {
         self.update_problems(cx);
     }
 
-    /// Junta os erros ao vivo com os da última compilação. Para um arquivo que o servidor de C#
-    /// está acompanhando, valem só os dele, que refletem o que foi digitado depois.
+    /// Merges live errors with those from the last build. For a file the C# server is tracking,
+    /// only its own count, since they reflect what was typed afterwards.
     pub(super) fn update_problems(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.editor().cloned() else { return };
         let mut problems = self.run.problems.clone();
@@ -305,9 +305,9 @@ impl Workspace {
         }
     }
 
-    /// Compila o projeto escolhido e o executa em um terminal.
+    /// Builds the chosen project and runs it in a terminal.
     ///
-    /// Com `watch`, o `dotnet` acompanha os arquivos e aplica cada alteração salva sem reiniciar.
+    /// With `watch`, `dotnet` watches the files and applies each saved change without restarting.
     pub(super) fn start_program(
         &mut self,
         watch: bool,
@@ -349,7 +349,7 @@ impl Workspace {
                     program: Some((this.dotnet.program().to_string_lossy().into(), arguments)),
                     environment: HashMap::from([
                         ("DOTNET_NOLOGO".into(), "1".into()),
-                        // Uma alteração que não dá para aplicar reinicia sem perguntar.
+                        // A change that cannot be applied restarts without asking.
                         ("DOTNET_WATCH_RESTART_ON_RUDE_EDIT".into(), "1".into()),
                     ]),
                 };
@@ -364,17 +364,17 @@ impl Workspace {
         }));
     }
 
-    /// Interrompe a compilação ou o programa em execução.
+    /// Interrupts the build or the running program.
     pub(super) fn stop_program(&mut self, cx: &mut Context<Self>) {
         match &self.run.building {
-            // A tarefa ainda precisa contar que a compilação foi interrompida.
+            // The task still needs to report that the build was interrupted.
             Some(Building(cancel)) => cancel.cancel(),
             None => self.run.task = None,
         }
         self.stop_running(cx);
     }
 
-    /// Encerra o programa e a depuração, sem mexer em uma compilação em andamento.
+    /// Stops the program and the debugging session, without touching a build in progress.
     pub(super) fn stop_running(&mut self, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor() {
             let debugger = editor.read(cx).debugger().clone();
@@ -395,8 +395,8 @@ impl Workspace {
         }
     }
 
-    /// Abre o programa no terminal do sistema. Com `launch`, quem o inicia é o depurador, quando a
-    /// janela estiver pronta.
+    /// Opens the program in the system terminal. With `launch`, the debugger starts it once the
+    /// window is ready.
     pub(super) fn open_outside(
         &mut self,
         command: &TerminalCommand,
@@ -433,7 +433,7 @@ impl Workspace {
         self.run.outside = Some(Outside { program, launch, _polling: polling });
     }
 
-    /// Acompanha a janela. Devolve `false` quando não há mais o que acompanhar.
+    /// Watches the window. Returns `false` when there is nothing left to watch.
     fn poll_outside(
         &mut self,
         attempt: usize,
@@ -461,7 +461,7 @@ impl Workspace {
         false
     }
 
-    /// Envia a requisição da linha de um arquivo `.http`, como está na tela.
+    /// Sends the request on a line of a `.http` file, as shown on screen.
     pub(super) fn send_request(
         &mut self,
         panel: &Entity<DocumentPanel>,
@@ -489,11 +489,11 @@ impl Workspace {
         let title = format!("Enviando {} {}", request.method, request.url);
         response.update(cx, |response, cx| response.start(title, cx));
         let (sender, received) = async_channel::bounded(1);
-        // Uma linha de execução própria: um servidor lento prenderia uma das poucas de fundo.
+        // A thread of its own: a slow server would tie up one of the few background threads.
         std::thread::spawn(move || {
             sender.try_send(http::send(&request).map_err(|error| error.to_string())).ok();
         });
-        // Trocar a tarefa descarta a resposta da requisição anterior.
+        // Replacing the task drops the response to the previous request.
         self.run.sending = Some(cx.spawn_in(window, async move |_, cx| {
             let Ok(result) = received.recv().await else { return };
             response.update_in(cx, |response, window, cx| response.finish(result, window, cx)).ok();
@@ -550,7 +550,7 @@ impl Workspace {
         editor.update(cx, |editor, cx| editor.show_packages(dotnet, window, cx));
     }
 
-    /// Texto dos terminais abertos, para os testes.
+    /// Text of the open terminals, for tests.
     pub fn terminal_text(&self, cx: &App) -> String {
         let Some(editor) = self.editor() else { return String::new() };
         let terminals = editor.read(cx).terminals();

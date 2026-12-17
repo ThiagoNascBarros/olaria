@@ -1,4 +1,4 @@
-//! Desenho do editor: barra de ferramentas, zoom e barra de status.
+//! Editor drawing: toolbar, zoom and status bar.
 
 use gpui_kit::{
     Action, App, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
@@ -41,7 +41,7 @@ impl EditorView {
                 .accessibility_label(label)
                 .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
         };
-        // Desfazer e refazer agem no que tem foco, que o clique no botão teria levado embora.
+        // Undo and redo act on whatever has focus, which clicking the button would have taken away.
         let edit = |id: &'static str, icon: AppIcon, label: &'static str, action: &dyn Action| {
             let (action, active) = (action.boxed_clone(), self.active.clone());
             Button::new(id)
@@ -130,7 +130,7 @@ impl EditorView {
         };
         let (line, column) = active.cursor(cx);
         let document = active.document();
-        // Enquanto a gravação automática não chega, "não salvas" só assustaria.
+        // Until autosave kicks in, "unsaved" would only alarm the user.
         let is_safe = !active.is_dirty() || self.settings.auto_save == AutoSave::AfterDelay;
         let idle: SharedString = if active.problem().is_some() {
             "Salvamento automático em pausa".into()

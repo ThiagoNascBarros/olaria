@@ -1,11 +1,11 @@
-//! Conversões do terminal: cores do tema, teclas em bytes e endereços na linha.
+//! Terminal conversions: theme colors, keys to bytes and addresses in a line.
 
 use alacritty_terminal::vte::ansi::{Color, NamedColor};
 use gpui_kit::{App, Hsla, Keystroke, Rgba, component::ActiveTheme as _};
 
 use crate::theme::editor_background;
 
-/// Cor do terminal na paleta do tema.
+/// Terminal color in the theme palette.
 pub(super) fn resolve(color: Color, cx: &App) -> Hsla {
     let theme = cx.theme();
     let basic = |index: u8| match index % 8 {
@@ -27,7 +27,7 @@ pub(super) fn resolve(color: Color, cx: &App) -> Hsla {
         Color::Spec(color) => rgb(color.r, color.g, color.b),
         Color::Indexed(index @ 0..=15) => basic(index),
         Color::Indexed(index @ 16..=231) => {
-            // Cubo de 6x6x6 cores do padrão xterm.
+            // 6x6x6 color cube of the xterm standard.
             let level = |step: u8| if step == 0 { 0 } else { 55 + step * 40 };
             let index = index - 16;
             rgb(level(index / 36), level(index / 6 % 6), level(index % 6))
@@ -49,7 +49,7 @@ pub(super) fn resolve(color: Color, cx: &App) -> Hsla {
     }
 }
 
-/// Endereço web escrito na coluna, contada em letras.
+/// Web address written at the column, counted in characters.
 pub(super) fn url_at(line: &str, column: usize) -> Option<&str> {
     let (offset, _) = line.char_indices().nth(column)?;
     let start = line[..offset].rfind(char::is_whitespace).map_or(0, |start| start + 1);
@@ -59,13 +59,13 @@ pub(super) fn url_at(line: &str, column: usize) -> Option<&str> {
     Some(url.trim_end_matches(['.', ',', ';', ')', ']', '>', '"', '\'']))
 }
 
-/// Bytes que um terminal espera para uma tecla. `None` deixa a tecla para a janela.
+/// Bytes a terminal expects for a key. `None` leaves the key to the window.
 pub(super) fn key_bytes(keystroke: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
     let modifiers = keystroke.modifiers;
     if modifiers.platform {
         return None;
     }
-    // Código do xterm para Shift, Alt e Ctrl combinados com teclas especiais.
+    // xterm code for Shift, Alt and Ctrl combined with special keys.
     let code = 1
         + u8::from(modifiers.shift)
         + 2 * u8::from(modifiers.alt)

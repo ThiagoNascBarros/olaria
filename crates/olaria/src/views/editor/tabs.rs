@@ -1,4 +1,4 @@
-//! Abas de documentos.
+//! Document tabs.
 
 use std::{
     collections::HashMap,
@@ -14,7 +14,7 @@ use olaria_core::editing::{document::Document, editorconfig::EditorStyle};
 use super::{DocumentEvent, DocumentPanel, EditorEvent, EditorView};
 
 impl EditorView {
-    /// Texto em edição dos arquivos com alterações não salvas.
+    /// Text being edited in files with unsaved changes.
     pub fn unsaved_texts(&self, cx: &App) -> HashMap<PathBuf, String> {
         let text = |panel: Entity<DocumentPanel>| {
             let panel = panel.read(cx);
@@ -31,7 +31,7 @@ impl EditorView {
         self.documents.iter().map(|(document, _)| document)
     }
 
-    /// Abas com alterações não salvas.
+    /// Tabs with unsaved changes.
     pub fn dirty(&self, cx: &App) -> Vec<Entity<DocumentPanel>> {
         self.documents().filter(|document| document.read(cx).is_dirty()).cloned().collect()
     }
@@ -40,7 +40,7 @@ impl EditorView {
         self.documents().find(|panel| panel.read(cx).document().path() == path).cloned()
     }
 
-    /// Mostra o documento em uma aba nova e passa o foco para ela.
+    /// Shows the document in a new tab and moves focus to it.
     pub fn add_document(
         &mut self,
         document: Document,
@@ -109,7 +109,7 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Fecha a aba sem perguntar. Alterações não salvas são perdidas.
+    /// Closes the tab without asking. Unsaved changes are lost.
     pub fn remove_document(
         &mut self,
         panel: &Entity<DocumentPanel>,
@@ -118,7 +118,7 @@ impl EditorView {
     ) {
         self.documents.retain(|(document, _)| document != panel);
         if self.active.as_ref() == Some(panel) {
-            // Se sobrar aba, o dock ativa outra e ela avisa.
+            // If a tab remains, the dock activates another one and it notifies.
             self.active = None;
         }
         self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));

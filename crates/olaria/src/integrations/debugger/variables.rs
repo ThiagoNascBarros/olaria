@@ -1,4 +1,4 @@
-//! Variáveis, expressões observadas e avaliação.
+//! Variables, watched expressions and evaluation.
 
 use gpui_kit::Context;
 use olaria_core::protocol::rpc::RpcError;
@@ -8,7 +8,7 @@ use super::client::{load_variables, request};
 use super::{Debugger, Stopped, Variable, VariableRow};
 
 impl Debugger {
-    /// Variáveis visíveis, com os campos das que estão abertas.
+    /// Visible variables, with the fields of the expanded ones.
     pub fn locals(&self) -> Vec<VariableRow> {
         self.stopped().map(|stopped| self.rows(stopped, &stopped.locals)).unwrap_or_default()
     }
@@ -60,7 +60,7 @@ impl Debugger {
         cx.notify();
     }
 
-    /// Busca os campos das variáveis abertas que ainda não vieram, um nível por vez.
+    /// Fetches the fields of expanded variables that have not arrived yet, one level at a time.
     pub(super) fn load_expanded(&mut self, cx: &mut Context<Self>) {
         let Some(session) = &self.session else { return };
         let Some(stopped) = &session.stopped else { return };
@@ -138,7 +138,7 @@ impl Debugger {
         .detach();
     }
 
-    /// Calcula uma expressão no ponto escolhido da pilha. `None` com o programa solto.
+    /// Evaluates an expression in the selected stack frame. `None` while the program runs.
     pub(super) fn evaluate(
         &self,
         expression: &str,
