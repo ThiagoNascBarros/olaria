@@ -1,4 +1,4 @@
-//! Mensagens JSON com cabeçalho `Content-Length`, usadas pelo LSP e pelo DAP, e um cliente LSP.
+//! JSON messages with a `Content-Length` header, used by LSP and DAP, and an LSP client.
 
 use std::{
     collections::HashMap,
@@ -14,7 +14,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-/// Uma resposta maior que isto é sinal de fluxo corrompido, não de dados de verdade.
+/// A response larger than this is a sign of a corrupted stream, not real data.
 const MAX_MESSAGE: usize = 256 * 1024 * 1024;
 
 pub fn write_message(writer: &mut impl Write, message: &Value) -> io::Result<()> {
@@ -24,7 +24,7 @@ pub fn write_message(writer: &mut impl Write, message: &Value) -> io::Result<()>
     writer.flush()
 }
 
-/// Lê a próxima mensagem. `None` quando o outro lado fechou o fluxo entre mensagens.
+/// Reads the next message. `None` when the other side closed the stream between messages.
 pub fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
     let mut length = None;
     loop {
@@ -58,14 +58,14 @@ pub enum RpcError {
     Closed,
 }
 
-/// O que o servidor manda sem ter sido perguntado.
+/// What the server sends without being asked.
 #[derive(Debug, Clone)]
 pub enum Incoming {
     Notification {
         method: String,
         params: Value,
     },
-    /// Precisa de resposta por [`LspClient::respond`].
+    /// Needs a response via [`LspClient::respond`].
     Request {
         id: Value,
         method: String,
@@ -75,11 +75,11 @@ pub enum Incoming {
 }
 
 type Reply = Box<dyn FnOnce(Result<Value, RpcError>) + Send>;
-/// `None` depois que o servidor fechou: ninguém mais vai responder.
+/// `None` after the server closed: no one will respond anymore.
 type Replies = Option<HashMap<i64, Reply>>;
 type Pending = Arc<Mutex<Replies>>;
 
-/// Cliente de um servidor LSP em outro processo. Descartar encerra o processo.
+/// Client of an LSP server in another process. Dropping it ends the process.
 pub struct LspClient {
     outgoing: mpsc::Sender<Value>,
     pending: Pending,
@@ -88,7 +88,7 @@ pub struct LspClient {
 }
 
 impl LspClient {
-    /// Inicia o servidor. `on_incoming` roda na thread de leitura, então deve só repassar.
+    /// Starts the server. `on_incoming` runs on the reader thread, so it should only forward.
     pub fn start(
         command: &mut Command,
         on_incoming: impl Fn(Incoming) + Send + 'static,
@@ -114,7 +114,7 @@ impl LspClient {
         Ok(Self { outgoing, pending, next_id: AtomicI64::new(1), child })
     }
 
-    /// Envia um pedido. `reply` roda na thread de leitura, ou já aqui se o servidor caiu.
+    /// Sends a request. `reply` runs on the reader thread, or right here if the server is down.
     pub fn request(
         &self,
         method: &str,
@@ -132,13 +132,13 @@ impl LspClient {
             }
         }
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        // Se a escrita falhar, o servidor caiu, e a thread de leitura recusa o que ficou pendente.
+        // If the write fails, the server is down, and the reader thread rejects whatever was pending.
         self.outgoing.send(message).ok();
         id
     }
 
     pub fn notify(&self, method: &str, params: Value) {
-        // Se o servidor caiu, a thread de leitura já avisou com `Incoming::Closed`.
+        // If the server is down, the reader thread has already reported it with `Incoming::Closed`.
         self.outgoing.send(json!({"jsonrpc": "2.0", "method": method, "params": params})).ok();
     }
 
@@ -149,7 +149,7 @@ impl LspClient {
 
 impl Drop for LspClient {
     fn drop(&mut self) {
-        // O servidor não tem estado a salvar, então não vale a espera do `shutdown`.
+        // The server has no state to save, so waiting for `shutdown` is not worth it.
         self.child.kill().ok();
         self.child.wait().ok();
     }

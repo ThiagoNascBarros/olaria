@@ -1,4 +1,4 @@
-//! Painéis que aparecem durante a depuração: variáveis, inspeção, pilha e pontos de interrupção.
+//! Panels shown while debugging: variables, watch, call stack and breakpoints.
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -36,7 +36,7 @@ impl DebugPanelKind {
     pub const ALL: [Self; 4] = [Self::Locals, Self::Watch, Self::CallStack, Self::Breakpoints];
 }
 
-/// Pedido para mostrar a linha de um ponto de interrupção.
+/// Request to show the line of a breakpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenBreakpoint(pub std::path::PathBuf, pub usize);
 

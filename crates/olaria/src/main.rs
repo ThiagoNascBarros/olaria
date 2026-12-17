@@ -18,7 +18,7 @@ fn main() {
         std::process::exit(1);
     };
     let dotnet = Dotnet::locate(&dirs.home);
-    // `olaria caminho` abre a solução, o projeto ou a pasta direto.
+    // `olaria <path>` opens the solution, project or folder directly.
     let path = argument.map(PathBuf::from);
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {

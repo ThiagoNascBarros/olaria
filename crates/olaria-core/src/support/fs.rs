@@ -4,14 +4,14 @@ use std::{
     path::Path,
 };
 
-/// Grava em um arquivo temporário vizinho e renomeia, para nunca deixar um arquivo pela metade.
-/// Mantém as permissões do arquivo existente e escreve no destino de um link simbólico.
+/// Writes to a neighbouring temporary file and renames it, so a file is never left half-written.
+/// Keeps the existing file's permissions and writes to the target of a symbolic link.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let target = match fs::canonicalize(path) {
         Ok(real) => real,
-        // Renomear por cima de um link quebrado o trocaria por um arquivo comum.
+        // Renaming over a broken link would replace it with a regular file.
         Err(error) if error.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
-            // Criado vazio antes para nascer com as permissões padrão do usuário, copiadas abaixo.
+            // Created empty first so it gets the user's default permissions, copied below.
             fs::File::create_new(path)?;
             path.to_path_buf()
         }
@@ -22,7 +22,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = tempfile::Builder::new().prefix(".olaria-").tempfile_in(dir)?;
     file.write_all(bytes)?;
     if let Ok(metadata) = fs::metadata(&target) {
-        // Renomear por cima ignoraria o "somente leitura" do arquivo original.
+        // Renaming over it would ignore the original file's "read-only" flag.
         if metadata.permissions().readonly() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -30,12 +30,12 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     file.as_file().sync_all()?;
     file.persist(&target).map_err(|error| error.error)?;
-    // Sem isto, uma queda de energia pode desfazer a renomeação. Nem todo sistema de arquivos aceita.
+    // Without this, a power loss can undo the rename. Not every file system supports it.
     fs::File::open(dir).and_then(|dir| dir.sync_all()).ok();
     Ok(())
 }
 
-/// Grava um JSON do app, criando a pasta se preciso.
+/// Writes an app JSON file, creating the folder if needed.
 pub(crate) fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -43,8 +43,8 @@ pub(crate) fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> io::Res
     write_atomic(path, &serde_json::to_vec_pretty(value)?)
 }
 
-/// Lê um JSON do app. Ausente vira o padrão; corrompido também, e a primeira cópia
-/// corrompida fica guardada como `.bak`.
+/// Reads an app JSON file. A missing one becomes the default; so does a corrupted one, and the first
+/// corrupted copy is kept as `.bak`.
 pub(crate) fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,

@@ -1,4 +1,4 @@
-//! A janela da Olaria: liga os eventos das telas ao backend.
+//! The Olaria window: wires the screens' events to the backend.
 
 mod autosave;
 mod debug;
@@ -107,12 +107,12 @@ pub struct Workspace {
     dirs: AppDirs,
     dotnet: Dotnet,
     recents: RecentStore,
-    /// Conta as leituras da lista, para uma que termine atrasada não trocar a mais nova.
+    /// Counts list reads, so a late one does not replace the newest.
     recents_revision: u64,
     settings: Settings,
     screen: Screen,
     menu_bar: Entity<MenuBar>,
-    /// Terminal do sistema, procurado uma vez.
+    /// System terminal, looked up once.
     system_terminal: Option<SystemTerminal>,
     auto_saves: autosave::Scheduled,
     start: Entity<StartView>,
@@ -122,15 +122,15 @@ pub struct Workspace {
     run: RunState,
     git: GitState,
     go_to_file: Option<Open<GoToFileView>>,
-    /// Interrompe a busca anterior quando outra começa.
+    /// Cancels the previous search when another one starts.
     search_cancel: Arc<AtomicBool>,
     sessions: SessionStore,
     last_session: Session,
-    /// Gravação de sessão agendada.
+    /// Scheduled session save.
     session_task: Option<Task<()>>,
-    /// Uma gravação por vez: duas do mesmo arquivo veriam uma à outra como mudança externa.
+    /// One save at a time: two saves of the same file would see each other as an external change.
     save_lock: Arc<async_lock::Mutex<()>>,
-    /// Preferências como estão no disco.
+    /// Preferences as they are on disk.
     saved_settings: Arc<async_lock::Mutex<Settings>>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 4],
@@ -141,7 +141,7 @@ impl Workspace {
         let start = cx.new(|cx| StartView::new(dirs.home.clone(), window, cx));
         let subscriptions = [
             cx.subscribe_in(&start, window, Self::on_start_event),
-            // Um painel com o foco pode sair da tela, e sem foco nenhum atalho ou botão funciona.
+            // A focused panel can leave the screen, and with no focus no shortcut or button works.
             cx.on_focus_lost(window, |this, window, cx| this.focus_handle.focus(window, cx)),
             cx.observe_window_appearance(window, |this, window, cx| {
                 theme::apply(&this.settings, window, cx);
@@ -170,7 +170,7 @@ impl Workspace {
             workspace.update(cx, |this, cx| this.allow_close(window, cx)).unwrap_or(true)
         });
 
-        // Lido antes do primeiro quadro para a janela não piscar com o tema errado.
+        // Read before the first frame so the window does not flash with the wrong theme.
         let (settings, error) = match Settings::load(&dirs.settings_file()) {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error)),
@@ -219,7 +219,7 @@ impl Workspace {
         this
     }
 
-    /// Procura o que mudou no disco fora da Olaria.
+    /// Looks for what changed on disk outside Olaria.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.discover_tests(cx);
         self.refresh_git(cx);
@@ -233,7 +233,7 @@ impl Workspace {
         Some(self.language.as_ref()?.0.read(cx).status().clone())
     }
 
-    /// Códigos da lista de erros, para os testes.
+    /// Error list codes, for the tests.
     pub fn problem_codes(&self, cx: &App) -> Vec<String> {
         let Some(editor) = self.editor() else { return Vec::new() };
         editor.read(cx).problems().read(cx).codes()
@@ -254,7 +254,7 @@ impl Workspace {
         cx.notify();
     }
 
-    // Início
+    // Start
 
     fn on_start_event(
         &mut self,
@@ -283,7 +283,7 @@ impl Workspace {
         self.update_recents(|_| Ok(()), window, cx);
     }
 
-    /// Aplica a mudança e relê a lista, tudo fora da thread da interface.
+    /// Applies the change and reloads the list, all off the UI thread.
     fn update_recents(
         &mut self,
         change: impl FnOnce(&RecentStore) -> io::Result<()> + Send + 'static,
@@ -335,7 +335,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Abre uma solução, um projeto ou uma pasta no lugar do que estiver aberto.
+    /// Opens a solution, a project or a folder in place of whatever is open.
     pub fn open_solution(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             Self::load_solution(this, path, cx).await;
@@ -379,7 +379,7 @@ impl Workspace {
             let debugging = cx.subscribe_in(&debugger, window, Self::on_debugger_event);
             let editor = cx.new(|cx| EditorView::new(solution, debugger, window, cx));
             let subscription = cx.subscribe_in(&editor, window, Self::on_editor_event);
-            // A árvore pede as primeiras pastas ao ser criada, antes desta inscrição existir.
+            // The tree requests the first folders when created, before this subscription exists.
             let explorer = editor.read(cx).explorer().clone();
             explorer.update(cx, |explorer, cx| explorer.reload(cx));
             this.editor = Some(Open {
@@ -398,13 +398,13 @@ impl Workspace {
         });
         let editor = editor.ok()?;
         if !Self::restore_session(&this, &editor, cx).await {
-            // Sem o observador, a sessão que não pôde ser lida também não é sobrescrita.
+            // Without the watcher, the session that could not be read is not overwritten either.
             return Some(editor);
         }
         this.update(cx, |this, cx| {
-            // Só agora: antes disso, a sessão guardada seria trocada por uma vazia.
+            // Only now: before this, the saved session would be replaced with an empty one.
             let observer = cx.observe(&editor, |this, _, cx| this.schedule_session_save(cx));
-            // Outra solução pode ter sido aberta enquanto esta era restaurada.
+            // Another solution may have been opened while this one was being restored.
             if let Some(open) = this.editor.as_mut().filter(|open| open.view == editor) {
                 open.session_observer = Some(observer);
             }
@@ -431,7 +431,7 @@ impl Workspace {
         }
     }
 
-    // Criar projeto
+    // Create project
 
     fn show_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.new_project.is_none() {
@@ -551,7 +551,7 @@ impl Workspace {
             let message =
                 format!("Projeto criado em {}", display_path(&layout.root, &this.dirs.home));
             let Some(editor) = editor else {
-                // O projeto existe, mas o usuário preferiu ficar com o que estava aberto.
+                // The project exists, but the user chose to keep what was open.
                 window.push_notification(Notification::success(message), cx);
                 this.refresh_recents(window, cx);
                 return this.leave_new_project(window, cx);
@@ -628,7 +628,7 @@ impl Workspace {
             async move { (Document::open(&path), EditorStyle::for_file(&path)) }
         });
         cx.spawn_in(window, async move |this, cx| {
-            // Um arquivo já aberto só é trazido para a frente, com o texto que está em edição.
+            // An already open file is just brought to the front, with the text being edited.
             let activate = |editor: &mut EditorView, window: &mut Window, cx: &mut Context<_>| {
                 let Some(panel) = editor.find(&path, cx) else { return false };
                 editor.activate(&panel, window, cx);
@@ -642,7 +642,7 @@ impl Workspace {
             }
             let (opened, style) = opening.await;
             let added = editor.update_in(cx, |editor, window, cx| match opened {
-                // Outro duplo clique pode ter aberto o mesmo arquivo durante a leitura.
+                // Another double click may have opened the same file during the read.
                 Ok(_) if activate(editor, window, cx) => None,
                 Ok((document, text)) => {
                     let panel = editor.add_document(document, text, style, window, cx);
@@ -675,7 +675,7 @@ impl Workspace {
         let is_cancelled = cancel.clone();
         let timer = cx.background_executor().timer(Duration::from_millis(150));
         cx.spawn(async move |_, cx| {
-            // Espera a digitação assentar antes de varrer o disco.
+            // Waits for typing to settle before scanning the disk.
             timer.await;
             if is_cancelled.load(Ordering::Relaxed) {
                 return;
@@ -690,7 +690,7 @@ impl Workspace {
         .detach();
     }
 
-    // Linguagem
+    // Language
 
     fn start_language(&mut self, editor: &Entity<EditorView>, cx: &mut Context<Self>) {
         let solution = editor.read(cx).solution().clone();
@@ -728,14 +728,14 @@ impl Workspace {
         }
     }
 
-    /// Escreve uma linha no painel "Saída".
+    /// Writes a line to the "Saída" (Output) panel.
     fn log(&mut self, line: impl Into<SharedString>, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor() {
             editor.read(cx).output().clone().update(cx, |output, cx| output.push(line, cx));
         }
     }
 
-    /// Baixa os pacotes que faltam, para o servidor de C# entender as referências.
+    /// Downloads the missing packages, so the C# server understands the references.
     fn restore(&mut self, projects: Vec<PathBuf>, cx: &mut Context<Self>) {
         let dotnet = self.dotnet.clone();
         let (sender, lines) = async_channel::unbounded();
@@ -760,7 +760,7 @@ impl Workspace {
         .detach();
     }
 
-    /// O documento ativo e o serviço de C#, para um comando sobre o cursor.
+    /// The active document and the C# service, for a command at the cursor.
     fn language_target(&self, cx: &App) -> Option<(Entity<CSharp>, Entity<DocumentPanel>)> {
         let panel = self.editor()?.read(cx).active()?.clone();
         Some((self.language.as_ref()?.0.clone(), panel))
@@ -839,7 +839,7 @@ impl Workspace {
             let result = request.await;
             panel
                 .update_in(cx, |panel, window, cx| match result {
-                    // As posições valem para o texto enviado; se ele mudou, a resposta não serve.
+                    // The positions apply to the sent text; if it changed, the response is useless.
                     Ok(edits) if panel.text(cx) == before => {
                         panel.apply_position_edits(&edits, window, cx);
                     }
@@ -851,9 +851,9 @@ impl Workspace {
         .detach();
     }
 
-    /// Aplica trocas em vários arquivos: nos abertos, pelo editor; nos outros, direto no disco.
-    /// Aplica trocas que valem para os textos em `before`. Se algum já é outro, não muda nada:
-    /// as posições cairiam no lugar errado.
+    /// Applies edits across several files: open ones via the editor, the others directly on disk.
+    /// Applies edits meant for the texts in `before`. If any has changed since, changes nothing:
+    /// the positions would land in the wrong place.
     fn apply_file_edits(
         &mut self,
         files: FileEdits,
@@ -985,10 +985,10 @@ impl Workspace {
         ))
     }
 
-    /// Guarda as abas e o texto não salvo pouco depois de cada mudança, para sobreviver a uma
-    /// queda do aplicativo ou da máquina.
+    /// Saves the tabs and unsaved text shortly after each change, to survive an app or machine
+    /// crash.
     fn schedule_session_save(&mut self, cx: &mut Context<Self>) {
-        // Não reinicia a espera: o cursor piscando também notifica, e ela nunca terminaria.
+        // Does not restart the wait: the blinking cursor also notifies, and it would never finish.
         if self.session_task.is_some() {
             return;
         }
@@ -1010,25 +1010,25 @@ impl Workspace {
         self.last_session = session.clone();
         let sessions = self.sessions.clone();
         cx.background_spawn(async move {
-            // Falhar aqui não atrapalha o trabalho: só a restauração deixa de acontecer.
+            // Failing here does not get in the way of work: only the restore stops happening.
             if let Err(error) = sessions.save(&solution, &session) {
                 eprintln!("Não foi possível guardar a sessão: {error}");
             }
         })
     }
 
-    /// Encerra a sessão da solução aberta. O que o usuário não salvou aqui foi descartado por ele,
-    /// então não pode voltar depois.
+    /// Ends the open solution's session. What the user did not save here was discarded by them,
+    /// so it must not come back later.
     ///
-    /// Grava na própria thread da interface: é pouco, e a janela pode estar prestes a fechar.
+    /// Saves on the UI thread itself: it is little, and the window may be about to close.
     fn finish_session(&mut self, cx: &mut Context<Self>) {
         self.session_task = None;
-        // Com a janela fechando, nada disto seria encerrado sozinho.
+        // With the window closing, none of this would end on its own.
         self.stop_program(cx);
         self.run = RunState::default();
         self.git = GitState::default();
         if self.editor.as_ref().is_none_or(|open| open.session_observer.is_none()) {
-            // As abas ainda estavam voltando: gravar agora apagaria as que faltam.
+            // The tabs were still being restored: saving now would erase the missing ones.
             return;
         }
         let Some((solution, mut session)) = self.session(cx) else { return };
@@ -1040,8 +1040,8 @@ impl Workspace {
         }
     }
 
-    /// Reabre as abas da última vez em que a solução foi usada. Devolve `false` se a sessão existe
-    /// mas não pôde ser lida.
+    /// Reopens the tabs from the solution's last use. Returns `false` if the session exists
+    /// but could not be read.
     async fn restore_session(
         this: &WeakEntity<Self>,
         editor: &Entity<EditorView>,
@@ -1062,7 +1062,7 @@ impl Workspace {
                 .filter_map(|open| {
                     match Document::open(&open.path) {
                         Ok((document, text)) => Some((open, document, text)),
-                        // Um arquivo apagado não volta, mas o texto não salvo não pode sumir.
+                        // A deleted file does not come back, but unsaved text must not be lost.
                         Err(_) => {
                             recovered.extend(sessions.recover(&open));
                             None
@@ -1124,7 +1124,7 @@ impl Workspace {
         problem.is_none()
     }
 
-    /// Grava o documento. Devolve `false` se ele continua com alterações pendentes.
+    /// Saves the document. Returns `false` if it still has pending changes.
     async fn save_document(
         this: &WeakEntity<Self>,
         panel: &Entity<DocumentPanel>,
@@ -1150,7 +1150,7 @@ impl Workspace {
         }
     }
 
-    /// Grava o documento como está. `apply_style` aplica antes as regras do `.editorconfig`.
+    /// Saves the document as is. `apply_style` first applies the `.editorconfig` rules.
     async fn write_document(
         this: &WeakEntity<Self>,
         panel: &Entity<DocumentPanel>,
@@ -1158,7 +1158,7 @@ impl Workspace {
         apply_style: bool,
         cx: &mut AsyncWindowContext,
     ) -> Result<(), DocumentError> {
-        // Sem a janela, não há mais o que gravar.
+        // Without the window, there is nothing left to save.
         let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) else { return Ok(()) };
         {
             let _guard = lock.lock().await;
@@ -1241,7 +1241,7 @@ impl Workspace {
         self.editor().map(|editor| editor.read(cx).dirty(cx)).unwrap_or_default()
     }
 
-    /// Pergunta sobre as alterações não salvas. `true` se for seguro fechar tudo.
+    /// Asks about unsaved changes. `true` if it is safe to close everything.
     async fn confirm_unsaved(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) -> bool {
         Self::wait_for_saves(this, cx).await;
         match this.read_with(cx, |this, cx| this.dirty(cx)) {
@@ -1250,7 +1250,7 @@ impl Workspace {
         }
     }
 
-    /// Espera a gravação em andamento. Antes dela terminar, não dá para saber o que falta salvar.
+    /// Waits for the save in progress. Until it ends, what is left to save is unknown.
     async fn wait_for_saves(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) {
         if let Ok(lock) = this.read_with(cx, |this, _| this.save_lock.clone()) {
             lock.lock().await;
@@ -1344,7 +1344,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Decide se a janela pode fechar agora. Se houver o que salvar, pergunta e fecha depois.
+    /// Decides whether the window can close now. If anything needs saving, asks and closes later.
     fn allow_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let is_saving = self.save_lock.try_lock().is_none();
         if !is_saving && self.dirty(cx).is_empty() {
@@ -1369,13 +1369,13 @@ impl Workspace {
         }
     }
 
-    // Aparência
+    // Appearance
 
     fn set_theme(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
         self.change_settings(|settings| settings.theme = choice, window, cx);
     }
 
-    /// Muda as preferências, mostra o efeito e grava.
+    /// Changes the preferences, shows the effect and saves.
     fn change_settings(
         &mut self,
         change: impl FnOnce(&mut Settings),
@@ -1398,7 +1398,7 @@ impl Workspace {
         }
         let (saved, file) = (self.saved_settings.clone(), self.dirs.settings_file());
         cx.spawn_in(window, async move |this, cx| {
-            // Uma gravação por vez, sempre com o valor mais novo: as da roda do mouse se juntam.
+            // One save at a time, always with the newest value: mouse wheel ones are merged.
             let mut saved = saved.lock().await;
             let Ok(settings) = this.read_with(cx, |this, _| this.settings.clone()) else { return };
             if *saved == settings {
@@ -1414,7 +1414,7 @@ impl Workspace {
         .detach();
     }
 
-    /// Próximo tamanho da lista, para cima ou para baixo.
+    /// Next list size, up or down.
     fn step_scale(&mut self, larger: bool, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.settings.app_scale;
         let mut scales = APP_SCALES.into_iter();
@@ -1443,7 +1443,7 @@ impl Workspace {
         }
     }
 
-    /// Troca o terminal do sistema, para os testes.
+    /// Replaces the system terminal, for the tests.
     pub fn set_system_terminal(&mut self, terminal: SystemTerminal) {
         self.system_terminal = Some(terminal);
     }
@@ -1484,7 +1484,7 @@ impl Workspace {
             .child(
                 h_flex()
                     .px_2()
-                    // Sem isto, o clique nos botões começa a arrastar a janela.
+                    // Without this, clicking the buttons starts dragging the window.
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         Button::new("toggle-theme")
@@ -1585,7 +1585,7 @@ impl Render for Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &Save, window, cx| {
                     let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
-                    // Com o salvamento automático, o Ctrl+S ainda aplica o `.editorconfig`.
+                    // With autosave on, Ctrl+S still applies `.editorconfig`.
                     let is_automatic = this.settings.auto_save != AutoSave::Off;
                     let dirty = active.filter(|a| is_automatic || a.read(cx).is_dirty());
                     this.save_all(dirty.into_iter().collect(), window, cx);

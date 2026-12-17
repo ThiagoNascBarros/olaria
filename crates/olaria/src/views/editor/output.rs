@@ -1,4 +1,4 @@
-//! Painel "Saída": o que o `dotnet` escreveu.
+//! "Saída" (Output) panel: what `dotnet` wrote.
 
 use gpui_kit::{
     App, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use crate::{assets::AppIcon, theme::editor_background};
 
-/// shortcut: guarda as últimas 5.000 linhas; trocar por lista virtual quando houver build.
+/// shortcut: keeps the last 5,000 lines; switch to a virtual list once there is a build.
 const MAX_LINES: usize = 5_000;
 
 pub struct OutputPanel {

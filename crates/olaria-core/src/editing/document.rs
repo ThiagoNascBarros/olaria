@@ -1,4 +1,4 @@
-//! Arquivos de texto abertos no editor, gravados na codificação e no fim de linha originais.
+//! Text files open in the editor, saved with their original encoding and line endings.
 
 use std::{
     fs, io,
@@ -7,7 +7,7 @@ use std::{
 
 use crate::fsutil::write_atomic;
 
-/// shortcut: limite de 20 MB; aumentar quando houver edição de arquivos grandes sob demanda.
+/// shortcut: 20 MB limit; raise it when large files can be edited on demand.
 pub(crate) const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -54,14 +54,14 @@ impl LineEnding {
     }
 }
 
-/// O que fazer quando o arquivo mudou no disco depois de aberto.
+/// What to do when the file changed on disk after it was opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IfChanged {
     Fail,
     Overwrite,
 }
 
-/// Identidade e formato de um arquivo aberto. O texto em edição fica com a interface.
+/// Identity and format of an open file. The text being edited stays with the UI.
 #[derive(Debug, Clone)]
 pub struct Document {
     path: PathBuf,
@@ -71,7 +71,7 @@ pub struct Document {
 }
 
 impl Document {
-    /// Como [`Document::open`], mas cria o arquivo vazio se ele não existe.
+    /// Like [`Document::open`], but creates the file empty if it does not exist.
     pub fn open_or_create(path: &Path) -> Result<(Self, String), DocumentError> {
         match fs::File::create_new(path) {
             Err(source) if source.kind() != io::ErrorKind::AlreadyExists => {
@@ -81,7 +81,7 @@ impl Document {
         }
     }
 
-    /// Lê o arquivo e devolve o texto com linhas terminadas em `\n`.
+    /// Reads the file and returns the text with lines ending in `\n`.
     pub fn open(path: &Path) -> Result<(Self, String), DocumentError> {
         let io_error = |source| DocumentError::Io { path: path.to_path_buf(), source };
         let metadata = fs::metadata(path).map_err(io_error)?;
@@ -95,8 +95,8 @@ impl Document {
         let (encoding, text) =
             decode(&bytes).ok_or_else(|| DocumentError::NotText(path.to_path_buf()))?;
 
-        // shortcut: arquivo com fins de linha misturados é gravado todo no mais comum; guardar o
-        // de cada linha se isso gerar diferenças indesejadas no Git.
+        // shortcut: a file with mixed line endings is saved entirely with the most common one; keep
+        // each line's own if that causes unwanted diffs in Git.
         let crlf = text.matches("\r\n").count();
         let line_ending = match crlf * 2 > text.matches('\n').count() {
             true => LineEnding::CrLf,
@@ -124,20 +124,20 @@ impl Document {
         self.line_ending = line_ending;
     }
 
-    /// Identifica o conteúdo do disco que este documento conhece.
+    /// Identifies the disk contents this document knows about.
     pub fn disk_hash(&self) -> u64 {
         self.disk_hash
     }
 
-    /// Restaura um documento de outra sessão. Se o disco mudou desde então, salvar acusa.
+    /// Restores a document from another session. If the disk changed since then, saving reports it.
     pub fn set_disk_hash(&mut self, hash: u64) {
         self.disk_hash = hash;
     }
 
-    /// Grava o texto no formato original do arquivo.
+    /// Saves the text in the file's original format.
     ///
-    /// Com [`IfChanged::Fail`], recusa sobrescrever uma mudança externa. Uma gravação feita por
-    /// outro programa no instante entre a conferência e a troca do arquivo ainda escapa.
+    /// With [`IfChanged::Fail`], refuses to overwrite an external change. A write made by
+    /// another program in the instant between the check and the file swap still slips through.
     pub fn save(&mut self, text: &str, if_changed: IfChanged) -> Result<(), DocumentError> {
         let io_error = |source| DocumentError::Io { path: self.path.clone(), source };
         if if_changed == IfChanged::Fail {
@@ -145,7 +145,7 @@ impl Document {
                 Ok(bytes) if hash(&bytes) != self.disk_hash => {
                     return Err(DocumentError::ChangedOnDisk(self.path.clone()));
                 }
-                // Um arquivo apagado por fora é recriado: não há conteúdo alheio a perder.
+                // A file deleted externally is recreated: there is no one else's content to lose.
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(io_error(error)),
@@ -158,14 +158,14 @@ impl Document {
     }
 }
 
-/// FNV-1a. Vai para o arquivo de sessão, então não pode mudar entre versões do Rust.
+/// FNV-1a. It goes into the session file, so it must not change between Rust versions.
 pub(crate) fn hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     })
 }
 
-/// Texto de um arquivo, ou `None` se ele for binário ou de codificação desconhecida.
+/// A file's text, or `None` if it is binary or in an unknown encoding.
 pub(crate) fn decode_text(bytes: &[u8]) -> Option<String> {
     decode(bytes).map(|(_, text)| text)
 }
@@ -188,7 +188,7 @@ fn decode(bytes: &[u8]) -> Option<(Encoding, String)> {
         }
         _ => (Encoding::Utf8 { bom: false }, str::from_utf8(bytes).ok()?.to_owned()),
     };
-    // Um byte nulo é UTF-8 válido, mas só aparece em arquivos binários.
+    // A null byte is valid UTF-8, but only appears in binary files.
     (!text.contains('\0')).then_some((encoding, text))
 }
 

@@ -1,6 +1,6 @@
-name: Lançamento
+name: Release
 
-# Uma tag como v0.1.0 gera o pacote e publica a versão em Releases.
+# A tag such as v0.1.0 builds the package and publishes the version under Releases.
 on:
   push:
     tags: ["v*"]
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   pacote:
-    # A versão mais antiga com suporte: o pacote funciona nela e nas seguintes.
+    # The oldest supported release: the package works on it and on later ones.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -20,31 +20,31 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Conferir a versão
+      - name: Check the version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "A tag $GITHUB_REF_NAME não corresponde à versão $version do Cargo.toml." >&2
+            echo "Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml." >&2
             exit 1
           fi
-      - name: Instalar bibliotecas do sistema
+      - name: Install system libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwayland-dev libxkbcommon-dev libfontconfig-dev dpkg-dev
       - run: rustup show active-toolchain || rustup toolchain install
       - run: cargo build --release --locked -p olaria
-      - name: Montar o pacote
+      - name: Build the package
         run: |
           package=$(packaging/deb.sh)
           (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > SHA256SUMS)
-      - name: Instalar e executar
+      - name: Install and run
         run: |
           sudo apt-get install -y --no-install-recommends ./target/debian/*.deb
           test "$(olaria --version)" = "Olaria ${GITHUB_REF_NAME#v}"
-      - name: Publicar
+      - name: Publish
         run: |
-          # Só as notas desta versão: do título dela até o da anterior.
+          # Only this version's notes: from its heading up to the previous version's.
           awk -v title="## ${GITHUB_REF_NAME#v}" \
             'index($0, "## ") == 1 { show = index($0, title) == 1; next } show' \
             CHANGELOG.md > notas.md

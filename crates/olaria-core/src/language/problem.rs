@@ -1,4 +1,4 @@
-//! Erros, avisos e mensagens mostrados na lista de erros.
+//! Errors, warnings and messages shown in the error list.
 
 use std::path::PathBuf;
 
@@ -15,6 +15,6 @@ pub struct Problem {
     pub code: String,
     pub message: String,
     pub path: PathBuf,
-    /// Linha e coluna a partir de 0.
+    /// Line and column starting at 0.
     pub position: (u32, u32),
 }

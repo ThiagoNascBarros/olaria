@@ -5,5 +5,5 @@ pub mod solution;
 pub mod testing;
 pub mod toolchain;
 
-// Mantém `olaria_core::dotnet::Dotnet` e afins no mesmo lugar de antes.
+// Keeps `olaria_core::dotnet::Dotnet` and friends in the same place as before.
 pub use toolchain::*;
