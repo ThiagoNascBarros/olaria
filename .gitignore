@@ -1,4 +1,4 @@
-# Documentos internos, mantidos apenas na máquina local
+# Internal documents, kept only on the local machine
 /specs/
 
 # Rust
@@ -11,7 +11,7 @@ artifacts/
 TestResults/
 *.nupkg
 
-# Configuração pessoal de editores e ferramentas
+# Personal editor and tool settings
 .vs/
 .vscode/
 .idea/

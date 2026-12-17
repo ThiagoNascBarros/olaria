@@ -1,4 +1,4 @@
-//! Tela do editor: soluções, documentos em abas, saída e barra de status.
+//! Editor screen: solutions, tabbed documents, output and status bar.
 
 mod debug;
 mod document;
@@ -80,19 +80,19 @@ pub enum EditorEvent {
     Tests(TestsEvent),
     Git(GitEvent),
     Edited(Entity<DocumentPanel>),
-    /// O usuário foi para outra aba.
+    /// The user switched to another tab.
     Left(Entity<DocumentPanel>),
     ResolveSave(Entity<DocumentPanel>, ConflictChoice),
     Zoom(bool),
-    /// Enviar a requisição desta linha do documento.
+    /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
 }
 
-/// O que pode ser iniciado na solução.
+/// What can be started in the solution.
 #[derive(Debug, Clone, Default)]
 pub struct RunOptions {
     pub projects: Vec<Project>,
-    /// Perfis de execução de cada projeto.
+    /// Launch profiles of each project.
     pub profiles: HashMap<PathBuf, Vec<String>>,
 }
 
@@ -110,17 +110,17 @@ pub struct EditorView {
     history: Entity<HistoryPanel>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
-    /// Criado na primeira requisição.
+    /// Created on the first request.
     response: Option<Entity<ResponsePanel>>,
-    /// Situação do suporte a C#, para a barra de status.
+    /// State of C# support, for the status bar.
     language: SharedString,
     run_options: RunOptions,
     run_choice: RunChoice,
     busy: Option<&'static str>,
     running: bool,
-    /// Se o programa está em uma janela do terminal do sistema.
+    /// Whether the program runs in a system terminal window.
     running_outside: bool,
-    /// Zoom do código e se há salvamento automático, para a barra de status.
+    /// Code zoom and whether autosave is on, for the status bar.
     settings: Settings,
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
@@ -243,7 +243,7 @@ impl EditorView {
         &self.debugger
     }
 
-    /// Acrescenta os painéis de depuração, ou os retira.
+    /// Adds the debugging panels, or removes them.
     pub fn set_debugging(&mut self, debugging: bool, window: &mut Window, cx: &mut Context<Self>) {
         for (panel, _) in std::mem::take(&mut self.debug_panels) {
             self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
@@ -297,11 +297,11 @@ impl EditorView {
     ) {
         self.git.update(cx, |git, cx| git.set(status, branches, cx));
         self.history.update(cx, |history, cx| history.set(commits, cx));
-        // A branch também aparece na barra de status.
+        // The branch also shows in the status bar.
         cx.notify();
     }
 
-    /// Mostra as diferenças na aba delas, que é sempre a mesma.
+    /// Shows the diffs in their tab, which is always the same one.
     pub fn show_diff(
         &mut self,
         source: DiffSource,
@@ -328,7 +328,7 @@ impl EditorView {
         self.show_panel(&panel, DockPlacement::Center, window, cx);
     }
 
-    /// Atualiza as diferenças, se a aba ainda mostra as mesmas.
+    /// Updates the diffs, if the tab still shows the same ones.
     pub fn update_diff(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
         if let Some(panel) = self.diff() {
             panel.clone().update(cx, |panel, cx| {
@@ -394,7 +394,7 @@ impl EditorView {
         &self.run_choice
     }
 
-    /// Recebe as opções e aproveita a escolha da sessão anterior no que ela ainda valer.
+    /// Receives the options and reuses the previous session's choice where it still applies.
     pub fn set_run_options(
         &mut self,
         options: RunOptions,
@@ -430,7 +430,7 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Texto da barra de status durante um trabalho demorado.
+    /// Status bar text during a long-running job.
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
         self.busy = busy;
         cx.notify();
@@ -511,7 +511,7 @@ impl EditorView {
         self.show_panel(&panel, DockPlacement::Center, window, cx);
     }
 
-    /// Só arquivos C# têm pontos de interrupção.
+    /// Only C# files have breakpoints.
     pub fn toggle_breakpoint(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
         if path.extension().is_some_and(|extension| extension == "cs") {
             self.debugger.update(cx, |debugger, cx| debugger.toggle_breakpoint(path, line, cx));
@@ -531,7 +531,7 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Mostra o painel de busca com uma lista pronta, como a de referências.
+    /// Shows the search panel with a ready-made list, such as references.
     pub fn show_locations(
         &mut self,
         title: &str,
@@ -543,7 +543,7 @@ impl EditorView {
         self.find.update(cx, |find, cx| find.show_locations(title, results, cx));
     }
 
-    /// Texto em edição dos arquivos com alterações não salvas.
+    /// Text being edited in files with unsaved changes.
     pub fn unsaved_texts(&self, cx: &App) -> HashMap<PathBuf, String> {
         let text = |panel: Entity<DocumentPanel>| {
             let panel = panel.read(cx);
@@ -556,7 +556,7 @@ impl EditorView {
         &self.find
     }
 
-    /// Mostra o painel de busca com o texto selecionado no editor, se houver.
+    /// Shows the search panel with the text selected in the editor, if any.
     pub fn show_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let selected =
             self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
@@ -588,7 +588,7 @@ impl EditorView {
         self.documents.iter().map(|(document, _)| document)
     }
 
-    /// Abas com alterações não salvas.
+    /// Tabs with unsaved changes.
     pub fn dirty(&self, cx: &App) -> Vec<Entity<DocumentPanel>> {
         self.documents().filter(|document| document.read(cx).is_dirty()).cloned().collect()
     }
@@ -606,7 +606,7 @@ impl EditorView {
         self.explorer.update(cx, |explorer, cx| explorer.set_dir(path, entries, cx));
     }
 
-    /// Mostra o documento em uma aba nova e passa o foco para ela.
+    /// Shows the document in a new tab and moves focus to it.
     pub fn add_document(
         &mut self,
         document: Document,
@@ -675,7 +675,7 @@ impl EditorView {
         cx.notify();
     }
 
-    /// Fecha a aba sem perguntar. Alterações não salvas são perdidas.
+    /// Closes the tab without asking. Unsaved changes are lost.
     pub fn remove_document(
         &mut self,
         panel: &Entity<DocumentPanel>,
@@ -684,7 +684,7 @@ impl EditorView {
     ) {
         self.documents.retain(|(document, _)| document != panel);
         if self.active.as_ref() == Some(panel) {
-            // Se sobrar aba, o dock ativa outra e ela avisa.
+            // If a tab remains, the dock activates another one and it notifies.
             self.active = None;
         }
         self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
@@ -700,7 +700,7 @@ impl EditorView {
         self.dock.update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
     }
 
-    /// Mantém a proporção dos painéis laterais quando a escala muda.
+    /// Keeps the side panels' proportions when the scale changes.
     pub fn scale_docks(&mut self, ratio: f32, window: &mut Window, cx: &mut Context<Self>) {
         self.dock.update(cx, |dock, cx| {
             for placement in [DockPlacement::Right, DockPlacement::Bottom] {
@@ -727,7 +727,7 @@ impl EditorView {
                 .accessibility_label(label)
                 .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
         };
-        // Desfazer e refazer agem no que tem foco, que o clique no botão teria levado embora.
+        // Undo and redo act on whatever has focus, which clicking the button would have taken away.
         let edit = |id: &'static str, icon: AppIcon, label: &'static str, action: &dyn Action| {
             let (action, active) = (action.boxed_clone(), self.active.clone());
             Button::new(id)
@@ -775,7 +775,7 @@ impl EditorView {
             .child(run)
     }
 
-    /// Configuração, projeto, perfil e os botões Iniciar e Parar.
+    /// Configuration, project, profile and the Start and Stop buttons.
     fn render_run_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity();
         let menu =
@@ -918,7 +918,7 @@ impl EditorView {
             })
     }
 
-    /// Seta ao lado de Iniciar, com o terminal que vai receber o programa.
+    /// Arrow next to Start, with the terminal that will receive the program.
     fn render_where_to_run(&self) -> impl IntoElement + use<> {
         let outside = self.run_choice.outside;
         let icon = if outside { AppIcon::Console } else { AppIcon::PanelBottom };
@@ -927,7 +927,7 @@ impl EditorView {
             .ghost()
             .tooltip("Onde executar")
             .accessibility_label("Onde executar")
-            // Como conteúdo, e não como ícone: só com ícone o botão é quadrado e corta a seta.
+            // As content, not as an icon: with only an icon the button is square and cuts off the arrow.
             .child(Icon::new(icon).small())
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
@@ -1001,7 +1001,7 @@ impl EditorView {
         };
         let (line, column) = active.cursor(cx);
         let document = active.document();
-        // Enquanto a gravação automática não chega, "não salvas" só assustaria.
+        // Until autosave kicks in, "unsaved" would only alarm the user.
         let is_safe = !active.is_dirty() || self.settings.auto_save == AutoSave::AfterDelay;
         let idle: SharedString = if active.problem().is_some() {
             "Salvamento automático em pausa".into()

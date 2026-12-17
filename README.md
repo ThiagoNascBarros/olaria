@@ -1,57 +1,54 @@
-# Olaria
+# Olaria: a C# and .NET IDE for Linux
 
-IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 2026.
+Olaria is a native C# and .NET IDE for Linux, written in Rust with Wayland and Vulkan. It opens
+`.sln` and `.slnx` solutions, gives C# completion and refactoring through Roslyn, builds and runs
+projects, debugs with breakpoints, runs tests and handles Git, in an interface inspired by
+Visual Studio 2026.
 
-> Olaria é a oficina onde se molda o barro, a cor de destaque da interface.
+> An *olaria* is a pottery workshop, where clay is shaped. Clay is also the interface's accent color.
 
-![Editor da Olaria no tema escuro, com um projeto de console aberto](docs/imagens/editor-escuro.png)
+![Olaria editor in the dark theme, with a console project open](docs/imagens/editor-escuro.png)
 
-## Progresso
+Leia em português: [README.pt-BR.md](README.pt-BR.md)
 
-<!-- Ao concluir uma etapa: troque o bloco dela para 🟩, o da próxima para 🟧 e ajuste a contagem, a etapa atual e a tabela. -->
+## What works today
 
-### 🟩🟩🟩🟩🟩 ┃ 🟩🟩🟩🟩⬜
-
-**9 de 10 etapas concluídas** · 🟩 concluída · 🟧 em andamento · ⬜ pendente
-
-**As etapas da primeira versão estão concluídas**, e a 8 veio do uso dela. A próxima é a 9. IA e extensões.
-
-| Etapa | Entrega | Situação |
+| Stage | What it delivers | Status |
 |---|---|---|
-| 0. Fundação | Janela, painéis encaixáveis, temas claro e escuro | 🟩 Concluída |
-| 1. Editor e solução | Criar projeto de console, abrir `.sln`/`.slnx`, editar, salvar e buscar em arquivos | 🟩 Concluída |
-| 2. Inteligência C# | Completar, navegar, diagnosticar e refatorar | 🟩 Concluída |
-| 3. Compilar e executar | Build, lista de erros, NuGet, perfis de execução | 🟩 Concluída |
-| 4. Depuração | Breakpoints, passo a passo, variáveis, pilha | 🟩 Concluída |
-| 5. Testes | Encontrar, executar e depurar testes | 🟩 Concluída |
-| 6. Git | Alterações, histórico, branches, conflitos | 🟩 Concluída |
-| 7. Web | Arquivos `.http`, Hot Reload, cores em páginas web | 🟩 Concluída |
-| 8. Conforto no dia a dia | Salvamento automático, escala e zoom, terminal do Linux, menus com ícones | 🟩 Concluída |
-| 9. IA e extensões | Assistente, MCP, API de extensões | ⬜ Pendente |
+| 0. Foundation | Window, dockable panels, light and dark themes | Done |
+| 1. Editor and solutions | Create console projects, open `.sln`/`.slnx`, edit, save, search in files | Done |
+| 2. C# intelligence | Completion, navigation, diagnostics and refactoring | Done |
+| 3. Build and run | Build, error list, NuGet, launch profiles | Done |
+| 4. Debugging | Breakpoints, stepping, variables, call stack | Done |
+| 5. Tests | Discover, run and debug tests | Done |
+| 6. Git | Changes, history, branches, conflicts | Done |
+| 7. Web | `.http` files, Hot Reload, colors in web pages | Done |
+| 8. Everyday comfort | Autosave, UI scale and zoom, Linux terminal, menus with icons | Done |
+| 9. AI and extensions | Assistant, MCP, extension API | Planned |
 
-As etapas 0 a 7 formam a primeira versão.
+The app's interface is in Portuguese.
 
-## Como instalar
+## Install
 
-Baixe o `.deb` da [última versão](https://github.com/ThiagoNascBarros/olaria/releases/latest) e, na
-pasta em que ele ficou:
+Download the `.deb` from the [latest release](https://github.com/ThiagoNascBarros/olaria/releases/latest)
+and, in the folder where it was saved:
 
 ```bash
 sudo apt install ./olaria_*_amd64.deb
 ```
 
-Precisa de uma sessão Wayland com driver Vulkan, em Ubuntu 24.04, Debian 13 ou mais novos, e do
-[.NET SDK 10](https://learn.microsoft.com/dotnet/core/install/linux). O que muda em cada versão está
-no [CHANGELOG](CHANGELOG.md).
+It needs a Wayland session with a Vulkan driver, on Ubuntu 24.04, Debian 13 or newer, and the
+[.NET SDK 10](https://learn.microsoft.com/dotnet/core/install/linux). What changes in each version
+is in the [CHANGELOG](CHANGELOG.md).
 
-Na primeira vez que precisa deles, a Olaria baixa para `~/.local/share/olaria/tools`:
+The first time it needs them, Olaria downloads to `~/.local/share/olaria/tools`:
 
-- o servidor oficial de C#, [Roslyn](https://github.com/dotnet/roslyn) (MIT), do NuGet
-- o depurador [netcoredbg](https://github.com/Samsung/netcoredbg) (MIT), conferindo o SHA-256
+- the official C# language server, [Roslyn](https://github.com/dotnet/roslyn) (MIT), from NuGet
+- the [netcoredbg](https://github.com/Samsung/netcoredbg) debugger (MIT), checking its SHA-256
 
-## Como compilar
+## Build from source
 
-Além do que está acima, precisa do [Rust](https://rustup.rs) e, no Ubuntu:
+Besides the above, you need [Rust](https://rustup.rs) and, on Ubuntu:
 
 ```bash
 sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig-dev
@@ -61,54 +58,46 @@ sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libf
 cargo run --release
 ```
 
-A primeira compilação demora, porque inclui o framework de interface. O `rustup` baixa sozinho a
-versão do Rust que o projeto usa. Para abrir algo direto: `cargo run --release -- caminho/Loja.slnx`.
+The first build takes a while because it includes the UI framework. `rustup` downloads the Rust
+version the project uses by itself. To open something directly:
+`cargo run --release -- path/Shop.slnx`.
 
-## Desenvolvimento
+## Development
 
-| Pasta | Conteúdo |
+| Folder | Contents |
 |---|---|
-| `crates/olaria-core` | Backend: projetos, soluções, documentos e preferências. Não conhece a interface |
-| `crates/olaria/src/views` | Telas: mostram os dados que recebem e emitem eventos |
-| `crates/olaria/src/workspace` | Conexão: leva os eventos das telas ao backend |
-| `packaging` | Pacote `.deb` |
+| `crates/olaria-core` | Backend: projects, solutions, documents and settings. Knows nothing about the UI |
+| `crates/olaria/src/views` | Screens: show the data they receive and emit events |
+| `crates/olaria/src/workspace` | Wiring: carries screen events to the backend |
+| `packaging` | `.deb` package |
 
 ```bash
 cargo test --workspace
 ```
 
-Os testes de `crates/olaria/tests` abrem a janela inteira sem precisar de tela. Para salvar uma
-imagem de cada passo:
+The tests in `crates/olaria/tests` open the whole window without needing a screen. To save a
+screenshot of each step:
 
 ```bash
 OLARIA_SHOTS=/tmp/olaria cargo test -p olaria --test flow
 ```
 
-Os testes que usam o .NET de verdade só rodam com `cargo test -- --include-ignored`.
+Tests that use the real .NET SDK only run with `cargo test -- --include-ignored`.
 
-## Branches
+Branches, releases and how to send a change are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-O projeto segue o gitflow:
+## Origin
 
-- `main`: somente versões lançadas, marcadas com tag
-- `develop`: integração, e base das novas funcionalidades
-- `feature/<nome>`: sai de `develop` e volta para `develop`
-- `release/<versão>`: sai de `develop` e vai para `main` e `develop`
-- `hotfix/<versão>`: sai de `main` e vai para `main` e `develop`
+Olaria is an independent implementation, based on public documentation and observable
+behavior. It contains no Visual Studio code or visual assets, and it is not affiliated with
+Microsoft or Anthropic. Visual Studio is a trademark of Microsoft.
 
-## Lançamento
+The interface uses [GPUI Kit](https://github.com/longbridge/gpui-kit) (Apache-2.0), the
+[Fluent](https://github.com/microsoft/fluentui-system-icons) icons (MIT) and the Inter and
+Cascadia Code fonts (OFL). Their licenses sit next to the files in `crates/olaria/assets`.
 
-1. Em `release/<versão>`, atualizar `version` no `Cargo.toml` e o `CHANGELOG.md`
-2. Integrar em `main` e marcar com a tag `v<versão>`
-3. O GitHub Actions compila, testa a instalação e publica o `.deb` em Releases
-4. Integrar de volta em `develop`
+## License
 
-## Origem
-
-A Olaria é uma implementação independente, baseada em documentação pública e no
-comportamento observável. Não contém código nem recursos visuais do Visual Studio, e
-não tem vínculo com a Microsoft ou a Anthropic. Visual Studio é marca da Microsoft.
-
-A interface usa o [GPUI Kit](https://github.com/longbridge/gpui-kit) (Apache-2.0), os ícones
-[Fluent](https://github.com/microsoft/fluentui-system-icons) (MIT) e as fontes Inter e Cascadia Code
-(OFL). As licenças estão ao lado dos arquivos em `crates/olaria/assets`.
+Olaria is licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your
+option. Unless you say otherwise, any contribution you submit is licensed the same way, with no
+additional terms. To report a security problem, see [SECURITY.md](SECURITY.md).

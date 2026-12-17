@@ -1,4 +1,4 @@
-//! Ícones e fontes embutidos no executável.
+//! Icons and fonts embedded in the executable.
 
 use std::borrow::Cow;
 
@@ -6,7 +6,7 @@ use gpui_kit::{App, AssetSource, Result, SharedString, component::IconNamed};
 
 macro_rules! app_icons {
     ($($name:ident => $file:literal,)*) => {
-        /// Ícones Fluent da Olaria. A cor vem do texto ao redor.
+        /// Olaria's Fluent icons. The color comes from the surrounding text.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum AppIcon { $($name,)* }
 
@@ -99,7 +99,7 @@ app_icons! {
     Warning => "warning",
 }
 
-/// Os ícones da Olaria e, na falta deles, os que os componentes do kit usam.
+/// Olaria's icons and, where they are missing, the ones the kit's components use.
 pub struct Assets;
 
 impl AssetSource for Assets {
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn every_icon_has_something_to_paint() {
         for (name, bytes) in ICONS {
-            // Na raiz, `fill="none"` deixa invisível todo traço sem cor própria.
+            // At the root, `fill="none"` makes invisible every stroke without its own color.
             let root = String::from_utf8_lossy(bytes).split('>').next().unwrap_or("").to_owned();
             assert!(!root.contains(r#"fill="none""#), "{name}");
         }

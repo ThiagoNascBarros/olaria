@@ -1,4 +1,4 @@
-//! Painel do Git, histórico de commits e a aba de diferenças.
+//! Git panel, commit history and the diff tab.
 
 use std::path::PathBuf;
 
@@ -43,7 +43,7 @@ pub enum GitEvent {
     Push,
     ShowDiff(DiffSource),
     Open(PathBuf),
-    /// Grava o arquivo com os conflitos resolvidos e o prepara.
+    /// Writes the file with the conflicts resolved and stages it.
     Resolve {
         path: PathBuf,
         original: String,
@@ -52,12 +52,12 @@ pub enum GitEvent {
     CloseDiff,
 }
 
-/// De onde vêm as diferenças mostradas.
+/// Where the displayed differences come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiffSource {
     Change(Change, bool),
     Commit(Commit),
-    /// O disco e o que está em edição.
+    /// The disk and what is being edited.
     Disk(PathBuf),
 }
 
@@ -69,9 +69,9 @@ enum Section {
 }
 
 pub struct GitPanel {
-    /// `None` fora de um repositório.
+    /// `None` outside a repository.
     status: Option<Status>,
-    /// Por que o repositório não pôde ser lido.
+    /// Why the repository could not be read.
     problem: Option<SharedString>,
     branches: Vec<Branch>,
     busy: Option<&'static str>,
@@ -91,7 +91,7 @@ fn change_color(kind: ChangeKind, cx: &App) -> Hsla {
     }
 }
 
-/// Um arquivo renomeado é, para o Git, a remoção de um nome e a criação de outro.
+/// To Git, a renamed file is the removal of one name and the creation of another.
 fn both_names(change: &Change) -> Vec<PathBuf> {
     change.original.iter().chain([&change.path]).cloned().collect()
 }
@@ -494,7 +494,7 @@ impl Render for GitPanel {
     }
 }
 
-/// Painel "Histórico", com os commits da branch atual.
+/// "Histórico" panel, with the commits of the current branch.
 pub struct HistoryPanel {
     commits: Vec<Commit>,
     selected: Option<String>,
@@ -614,13 +614,13 @@ impl Render for HistoryPanel {
     }
 }
 
-/// Aba com as diferenças de um arquivo ou de um commit.
+/// Tab with the differences of a file or a commit.
 pub struct DiffPanel {
     source: DiffSource,
-    /// Texto que gerou o que está na tela, para não refazer à toa.
+    /// Text that produced what is on screen, to avoid redoing it needlessly.
     patch: String,
     state: Entity<DiffState>,
-    /// O que mostrar no lugar, como em um arquivo binário.
+    /// What to show instead, as for a binary file.
     notice: Option<SharedString>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -653,7 +653,7 @@ impl DiffPanel {
         &self.source
     }
 
-    /// Quantidade de arquivos na tela, para os testes.
+    /// Number of files on screen, for tests.
     pub fn file_count(&self, cx: &App) -> usize {
         self.state.read(cx).files().len()
     }
@@ -662,7 +662,7 @@ impl DiffPanel {
         matches!(&self.source, DiffSource::Change(change, _) if change.kind == ChangeKind::Conflicted)
     }
 
-    /// Mostra outra coisa. `text` é um patch, ou o arquivo inteiro quando há conflitos.
+    /// Shows something else. `text` is a patch, or the whole file when there are conflicts.
     pub fn show(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
         if source == self.source && text == self.patch {
             return;

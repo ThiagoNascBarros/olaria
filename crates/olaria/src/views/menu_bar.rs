@@ -1,6 +1,6 @@
-//! Barra de menus, com um ícone em cada opção.
+//! Menu bar, with an icon on each item.
 //!
-//! A do kit não aceita ícones, então esta refaz só a barra; os menus em si são os dele.
+//! The kit's bar takes no icons, so this one redoes only the bar; the menus are still the kit's.
 
 use std::rc::Rc;
 
@@ -21,7 +21,7 @@ use gpui_kit::{
 
 use crate::assets::AppIcon;
 
-/// Uma linha de um menu.
+/// A row of a menu.
 pub enum Entry {
     Separator,
     Item {
@@ -55,10 +55,10 @@ struct OpenMenu {
 
 pub struct MenuBar {
     names: Vec<&'static str>,
-    /// Monta os menus na hora de abrir, para as marcas e o que está desligado serem os de agora.
+    /// Builds the menus when opening, so check marks and disabled items reflect the current state.
     definitions: Box<Definitions>,
     open: Option<OpenMenu>,
-    /// Quem tinha o foco antes: é quem recebe a ação escolhida.
+    /// Who had focus before: it receives the chosen action.
     previous_focus: Option<FocusHandle>,
 }
 
@@ -86,7 +86,7 @@ impl MenuBar {
         });
         let subscription =
             cx.subscribe_in(&menu, window, |this, menu, _: &DismissEvent, window, cx| {
-                // Ao passar de um menu para outro, o aviso do anterior chega depois.
+                // When moving from one menu to another, the previous one's notice arrives later.
                 if this.open.as_ref().is_some_and(|open| open.menu == *menu) {
                     this.close(window, cx);
                 }
@@ -111,7 +111,7 @@ impl MenuBar {
         }
     }
 
-    /// As setas passam para o menu ao lado quando o atual não as usa para um submenu.
+    /// Arrow keys move to the adjacent menu when the current one does not use them for a submenu.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = &self.open else { return };
         let count = self.names.len();
@@ -131,7 +131,7 @@ fn fill(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    // À esquerda, a marca tomaria o lugar do ícone.
+    // On the left, the check mark would take the icon's place.
     menu = menu.check_side(Side::Right);
     for entry in entries {
         menu = match entry {
@@ -179,13 +179,13 @@ impl Render for MenuBar {
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, window, cx| {
-                                    // Sem isto, o clique começa a arrastar a janela.
+                                    // Without this, clicking starts dragging the window.
                                     window.prevent_default();
                                     cx.stop_propagation();
                                     this.toggle(index, window, cx);
                                 }),
                             )
-                            // O mouse já abriu ao apertar; isto atende ao teclado.
+                            // The mouse already opened it on press; this handles the keyboard.
                             .on_click(cx.listener(move |this, event, window, cx| {
                                 if !matches!(event, gpui_kit::ClickEvent::Mouse(_)) {
                                     this.toggle(index, window, cx);

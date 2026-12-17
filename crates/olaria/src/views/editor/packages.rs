@@ -1,4 +1,4 @@
-//! Aba "Pacotes NuGet": procurar, instalar, atualizar e remover.
+//! "NuGet Packages" tab: search, install, update and remove.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -54,7 +54,7 @@ pub struct PackagesPanel {
     message: Option<SharedString>,
     searching: Option<Task<()>>,
     listing: Option<Task<()>>,
-    /// Pacote sendo instalado ou removido.
+    /// Package being installed or removed.
     changing: Option<(String, Task<()>)>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -108,7 +108,7 @@ impl PackagesPanel {
             return cx.notify();
         }
         let dotnet = self.dotnet.clone();
-        // Trocar a tarefa descarta a busca anterior, inclusive a espera dela.
+        // Replacing the task discards the previous search, including its wait.
         self.searching = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(400)).await;
             let search =
@@ -147,7 +147,7 @@ impl PackagesPanel {
         cx.notify();
     }
 
-    /// Instala `version` do pacote, ou o remove quando ela é `None`.
+    /// Installs `version` of the package, or removes it when it is `None`.
     fn change(&mut self, id: String, version: Option<String>, cx: &mut Context<Self>) {
         let Some(project) = self.projects.get(self.project) else { return };
         if self.changing.is_some() {
@@ -307,7 +307,7 @@ impl Panel for PackagesPanel {
                     .xsmall()
                     .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                     .accessibility_label("Fechar Pacotes NuGet")
-                    // Reabrir a aba permitiria uma segunda alteração no mesmo projeto.
+                    // Reopening the tab would allow a second change to the same project.
                     .disabled(self.changing.is_some())
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();

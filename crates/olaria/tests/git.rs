@@ -1,4 +1,4 @@
-//! Git pela janela, com repositórios de verdade.
+//! Git through the window, with real repositories.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
@@ -21,7 +21,7 @@ fn git(folder: &Path, arguments: &[&str]) {
     assert!(output.status.success(), "{arguments:?}: {output:?}");
 }
 
-/// Solução com um commit, aberta com `Program.cs` em uma aba.
+/// Solution with one commit, opened with `Program.cs` in a tab.
 fn open_repository() -> Ui {
     let mut ui = Ui::new();
     let home = ui.home.clone();
@@ -98,7 +98,7 @@ fn reviews_stages_commits_and_discards() {
     ui.click("Commit: Cumprimenta");
     ui.shot("61-historico");
 
-    // Um arquivo alterado por outro programa aparece e pode ser descartado, inclusive na aba.
+    // A file changed by another program shows up and can be discarded, including in its tab.
     fs::write(ui.home.join("Program.cs"), "quebrado\n").unwrap();
     ui.wait_until("notar a mudança de fora", |ui| {
         let workspace = ui.workspace.clone();

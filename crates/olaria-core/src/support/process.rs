@@ -1,4 +1,4 @@
-//! Processos que podem ser interrompidos junto com tudo que eles abriram.
+//! Processes that can be interrupted along with everything they spawned.
 
 use std::{
     process::Command,
@@ -7,7 +7,7 @@ use std::{
 
 use rustix::process::{Pid, Signal, kill_process_group};
 
-/// Interrompe um processo em andamento. Os clones controlam o mesmo.
+/// Interrupts a running process. Clones control the same one.
 #[derive(Debug, Clone, Default)]
 pub struct Cancel(Arc<Mutex<State>>);
 
@@ -20,11 +20,11 @@ enum State {
 }
 
 impl Cancel {
-    /// Encerra o processo. Se ele ainda não começou, não chega a começar.
+    /// Ends the process. If it has not started yet, it never starts.
     pub fn cancel(&self) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let State::Running(group) = *state {
-            // O `dotnet build` abre outros processos; o sinal vai para o grupo inteiro.
+            // `dotnet build` spawns other processes; the signal goes to the whole group.
             kill_process_group(group, Signal::TERM).ok();
         }
         *state = State::Cancelled;
@@ -34,13 +34,13 @@ impl Cancel {
         matches!(*self.0.lock().unwrap_or_else(PoisonError::into_inner), State::Cancelled)
     }
 
-    /// Prepara `command` para ser líder de um grupo próprio, que é o que `cancel` encerra.
+    /// Prepares `command` to lead its own group, which is what `cancel` ends.
     pub(crate) fn isolate(command: &mut Command) {
         use std::os::unix::process::CommandExt as _;
         command.process_group(0);
     }
 
-    /// Registra o processo iniciado. `false` se o cancelamento chegou antes.
+    /// Records the started process. `false` if the cancellation arrived first.
     pub(crate) fn started(&self, id: u32) -> bool {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(group) = i32::try_from(id).ok().and_then(Pid::from_raw) else { return true };
@@ -52,7 +52,7 @@ impl Cancel {
         true
     }
 
-    /// Depois que o processo termina, o número dele pode ser de outro programa.
+    /// After the process ends, its number may belong to another program.
     pub(crate) fn finished(&self) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if matches!(*state, State::Running(_)) {

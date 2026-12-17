@@ -1,4 +1,4 @@
-//! Servidor de linguagem do C#: instalação, início e parâmetros.
+//! C# language server: installation, startup and parameters.
 
 use std::{
     io,
@@ -13,11 +13,11 @@ use crate::{
     solution::{Solution, SolutionKind},
 };
 
-/// Versão testada com a Olaria. O pacote só publica versões de prévia.
+/// Version tested with Olaria. The package only publishes preview versions.
 const VERSION: &str = "5.13.0-1.26514.10";
 const PACKAGE: &str = "roslyn-language-server";
 
-/// Onde o servidor fica instalado, para cada versão.
+/// Where the server is installed, for each version.
 #[derive(Debug, Clone)]
 pub struct RoslynServer {
     dir: PathBuf,
@@ -36,7 +36,7 @@ impl RoslynServer {
         self.program().is_file()
     }
 
-    /// Baixa o servidor do NuGet.
+    /// Downloads the server from NuGet.
     pub fn install(
         &self,
         dotnet: &Dotnet,
@@ -69,7 +69,7 @@ pub fn initialize_params(root: &Path) -> Value {
                 "configuration": true,
                 "diagnostics": {"refreshSupport": true},
                 "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]},
-                // Sem registro dinâmico, o próprio servidor vigia os arquivos do projeto.
+                // Without dynamic registration, the server itself watches the project files.
                 "didChangeWatchedFiles": {"dynamicRegistration": false},
             },
             "textDocument": {
@@ -91,7 +91,7 @@ pub fn initialize_params(root: &Path) -> Value {
     })
 }
 
-/// Notificação que faz o servidor carregar a solução: método e parâmetros.
+/// Notification that makes the server load the solution: method and parameters.
 pub fn open_notification(solution: &Solution) -> Option<(&'static str, Value)> {
     match solution.kind {
         SolutionKind::Solution => {
@@ -100,7 +100,7 @@ pub fn open_notification(solution: &Solution) -> Option<(&'static str, Value)> {
         SolutionKind::Project => {
             Some(("project/open", json!({"projects": [path_to_uri(&solution.path)]})))
         }
-        // O servidor só entende projetos; os de uma pasta precisam ser procurados antes.
+        // The server only understands projects; those in a folder must be found first.
         SolutionKind::Folder => {
             let projects: Vec<_> = crate::search::list_files(std::slice::from_ref(&solution.root))
                 .into_iter()
@@ -112,7 +112,7 @@ pub fn open_notification(solution: &Solution) -> Option<(&'static str, Value)> {
     }
 }
 
-/// `/a b/ç.cs` vira `file:///a%20b/%C3%A7.cs`.
+/// `/a b/ç.cs` becomes `file:///a%20b/%C3%A7.cs`.
 pub fn path_to_uri(path: &Path) -> String {
     use std::{fmt::Write as _, os::unix::ffi::OsStrExt as _};
     let mut uri = String::from("file://");
@@ -121,7 +121,7 @@ pub fn path_to_uri(path: &Path) -> String {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'.' | b'_' | b'~' => {
                 uri.push(char::from(*byte));
             }
-            // Escrever em uma String não falha.
+            // Writing to a String does not fail.
             _ => write!(uri, "%{byte:02X}").unwrap_or_default(),
         }
     }
@@ -144,7 +144,7 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(OsString::from_vec(bytes))).filter(|path| path.is_absolute())
 }
 
-/// Pasta de registros do servidor, recriada se preciso.
+/// Server log folder, recreated if needed.
 pub fn log_dir(state: &Path) -> io::Result<PathBuf> {
     let dir = state.join("logs");
     std::fs::create_dir_all(&dir)?;

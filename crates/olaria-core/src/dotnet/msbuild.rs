@@ -1,4 +1,4 @@
-//! O que a Olaria precisa saber de um projeto e da saída de uma compilação.
+//! What Olaria needs to know about a project and about build output.
 
 use std::{
     collections::HashMap,
@@ -23,10 +23,10 @@ pub struct ProjectTraits {
     pub is_test: bool,
 }
 
-/// Lê do `.csproj` o que o projeto é.
+/// Reads from the `.csproj` what the project is.
 ///
-/// shortcut: olha só o próprio arquivo; propriedades vindas de `Directory.Build.props` exigiriam
-/// avaliar o projeto com o MSBuild.
+/// shortcut: only looks at the file itself; properties coming from `Directory.Build.props` would require
+/// evaluating the project with MSBuild.
 pub fn project_traits(file: &Path) -> ProjectTraits {
     let text = fs::read_to_string(file).unwrap_or_default();
     let Ok(document) = roxmltree::Document::parse(text.trim_start_matches('\u{feff}')) else {
@@ -53,7 +53,7 @@ pub fn project_traits(file: &Path) -> ProjectTraits {
     ProjectTraits { is_executable: is_executable && !is_test, is_web, is_test }
 }
 
-/// Projetos que podem ser iniciados.
+/// Projects that can be started.
 pub fn startup_projects(solution: &Solution) -> Vec<Project> {
     let runnable =
         |project: &&Project| project.exists && project_traits(&project.file).is_executable;
@@ -66,14 +66,14 @@ fn launch_settings(folder: &Path) -> Value {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap_or_default()
 }
 
-/// O que um perfil do `launchSettings.json` acrescenta ao programa.
+/// What a `launchSettings.json` profile adds to the program.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchProfile {
     pub arguments: Vec<String>,
     pub environment: HashMap<String, String>,
 }
 
-/// Lê um perfil para iniciar o programa sem o `dotnet run`, como faz o depurador.
+/// Reads a profile to start the program without `dotnet run`, as the debugger does.
 pub fn launch_profile(project: &Path, name: &str) -> LaunchProfile {
     let settings = launch_settings(project.parent().unwrap_or(project));
     let profile = &settings["profiles"][name];
@@ -88,7 +88,7 @@ pub fn launch_profile(project: &Path, name: &str) -> LaunchProfile {
     LaunchProfile { arguments, environment }
 }
 
-/// Separa por espaços, menos entre aspas.
+/// Splits on spaces, except inside quotes.
 fn split_arguments(text: &str) -> Vec<String> {
     let (mut arguments, mut current, mut quoted) = (Vec::new(), None::<String>, false);
     for letter in text.chars() {
@@ -105,7 +105,7 @@ fn split_arguments(text: &str) -> Vec<String> {
     arguments
 }
 
-/// Caminho do programa que a compilação do projeto gera.
+/// Path of the program that the project's build produces.
 pub fn target_path(dotnet: &Dotnet, project: &Path, release: bool) -> Result<PathBuf, DotnetError> {
     let configuration = if release { "Release" } else { "Debug" };
     let file = project.to_string_lossy();
@@ -115,7 +115,7 @@ pub fn target_path(dotnet: &Dotnet, project: &Path, release: bool) -> Result<Pat
     Ok(PathBuf::from(path.trim()))
 }
 
-/// Perfis do `launchSettings.json` que o `dotnet run` entende.
+/// `launchSettings.json` profiles that `dotnet run` understands.
 pub fn launch_profiles(project: &Project) -> Vec<String> {
     let settings = launch_settings(project.dir());
     let profiles = settings["profiles"].as_object().into_iter().flatten();
@@ -130,7 +130,7 @@ static DIAGNOSTIC: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(pattern).ok()
 });
 
-/// Interpreta uma linha no formato `arquivo(linha,coluna): error CS0000: texto [projeto]`.
+/// Parses a line in the format `file(line,column): error CS0000: text [project]`.
 pub fn parse_diagnostic(line: &str) -> Option<Problem> {
     let found = DIAGNOSTIC.as_ref()?.captures(line)?;
     let number = |name: &str| {
@@ -139,7 +139,7 @@ pub fn parse_diagnostic(line: &str) -> Option<Problem> {
     };
     let mut path = Path::new(found["path"].trim()).to_path_buf();
     if !path.is_absolute() {
-        // Erros sem arquivo, como "MSBUILD : error", levam ao projeto.
+        // Errors without a file, like "MSBUILD : error", point to the project.
         path = Path::new(found.name("project")?.as_str()).to_path_buf();
     }
     Some(Problem {

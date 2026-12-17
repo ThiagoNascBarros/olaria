@@ -4,9 +4,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [features]
-# Controla a janela real por script. Veja "Desenvolvimento" no README.
+# Drives the real window from a script. See "Development" in the README.
 driver = ["gpui-kit/driver"]
 
 [dependencies]

@@ -1,4 +1,4 @@
-//! Salvamento automático.
+//! Autosave.
 
 use std::{collections::HashMap, time::Duration};
 
@@ -14,10 +14,10 @@ use olaria_core::{
 use super::{Workspace, notify_error};
 use crate::views::editor::{ConflictChoice, DiffSource, DocumentPanel, SaveProblem};
 
-/// Espera depois da última tecla.
+/// Wait after the last keystroke.
 const DELAY: Duration = Duration::from_secs(1);
 
-/// Esperas em andamento, por aba.
+/// Pending waits, per tab.
 pub(super) type Scheduled = HashMap<EntityId, Task<()>>;
 
 impl Workspace {
@@ -32,13 +32,13 @@ impl Workspace {
         }
         let document = panel.clone();
         let timer = cx.background_executor().timer(DELAY);
-        // Trocar a tarefa recomeça a espera.
+        // Replacing the task restarts the wait.
         self.auto_saves.insert(
             panel.entity_id(),
             cx.spawn_in(window, async move |this, cx| {
                 timer.await;
-                // À parte, porque a próxima tecla descarta esta tarefa, e uma gravação
-                // interrompida pela metade pareceria obra de outro programa.
+                // Detached, because the next keystroke drops this task, and a save
+                // interrupted halfway would look like another program's doing.
                 this.update_in(cx, |this, window, cx| {
                     this.auto_save_now(vec![document], window, cx);
                 })
@@ -47,7 +47,7 @@ impl Workspace {
         );
     }
 
-    /// O usuário foi para outra aba ou janela. Grava já, sem esperar.
+    /// The user switched to another tab or window. Saves right away, without waiting.
     pub(super) fn auto_save_now(
         &mut self,
         panels: Vec<Entity<DocumentPanel>>,
@@ -65,7 +65,7 @@ impl Workspace {
         }
     }
 
-    /// Grava sem perguntar nada. Um problema aparece na própria aba.
+    /// Saves without asking anything. A problem shows up in the tab itself.
     pub(super) async fn auto_save(
         this: &WeakEntity<Self>,
         panel: &Entity<DocumentPanel>,
@@ -77,20 +77,20 @@ impl Workspace {
         if !can_save {
             return;
         }
-        // Recriar um arquivo que alguém apagou é uma decisão do usuário.
+        // Recreating a file someone deleted is the user's decision.
         let path = panel.read_with(cx, |panel, _| panel.document().path().to_path_buf());
         if !cx.background_spawn(async move { path.exists() }).await {
             let problem = SaveProblem::Failed("o arquivo não está mais no disco.".into());
             return panel.update(cx, |panel, cx| panel.set_problem(Some(problem), cx));
         }
-        // Sem as regras do `.editorconfig`: apagar um espaço que acabou de ser digitado
-        // atrapalharia. Elas valem no Ctrl+S.
+        // Without the `.editorconfig` rules: removing a space that was just typed
+        // would get in the way. They apply on Ctrl+S.
         if let Err(error) = Self::write_document(this, panel, IfChanged::Fail, false, cx).await {
             panel.update(cx, |panel, cx| panel.set_problem(Some(describe(error)), cx));
         }
     }
 
-    /// Com o salvamento automático, fechar uma aba não precisa perguntar.
+    /// With autosave on, closing a tab does not need to ask.
     pub(super) async fn auto_save_before_closing(
         this: &WeakEntity<Self>,
         panels: &[Entity<DocumentPanel>],
@@ -155,7 +155,7 @@ impl Workspace {
                     }
                 }
                 ConflictChoice::KeepMine => {
-                    // Só sobrescreve quem viu o aviso de que o arquivo mudou.
+                    // Only overwrites if the user saw the warning that the file changed.
                     let is_conflict = panel.read_with(cx, |panel, _| {
                         panel.problem() == Some(&SaveProblem::ChangedOnDisk)
                     });

@@ -1,4 +1,4 @@
-//! Terminal integrado: o shell do usuário ou um programa em execução.
+//! Integrated terminal: the user's shell or a running program.
 
 use std::{
     collections::HashMap,
@@ -42,15 +42,15 @@ use crate::{
     theme::{editor_background, ui},
 };
 
-/// Altura da linha em relação à fonte.
+/// Line height relative to the font.
 const LINE_HEIGHT: f32 = 19. / 13.;
 
-/// O que rodar no terminal.
+/// What to run in the terminal.
 #[derive(Debug, Clone, Default)]
 pub struct TerminalCommand {
     pub title: SharedString,
     pub folder: PathBuf,
-    /// Programa e argumentos. `None` abre o shell do usuário.
+    /// Program and arguments. `None` opens the user's shell.
     pub program: Option<(String, Vec<String>)>,
     pub environment: HashMap<String, String>,
 }
@@ -90,13 +90,13 @@ impl Dimensions for GridSize {
     }
 }
 
-/// Texto de uma linha e os trechos com estilo.
+/// Text of a line and its styled spans.
 type StyledLine = (String, Vec<(Range<usize>, HighlightStyle)>);
 
 pub struct TerminalPanel {
     command: TerminalCommand,
     terminal: Arc<FairMutex<Term<Proxy>>>,
-    /// `None` se o programa não pôde ser iniciado.
+    /// `None` if the program could not be started.
     sender: Option<EventLoopSender>,
     device: Option<PathBuf>,
     exit: Option<SharedString>,
@@ -125,7 +125,7 @@ impl TerminalPanel {
         let task = cx.spawn(async move |this, cx| {
             while let Ok(event) = received.recv().await {
                 let mut events = vec![event];
-                // Um programa falante gera milhares de avisos por segundo; um quadro basta.
+                // A chatty program produces thousands of notifications per second; one frame is enough.
                 cx.background_executor().timer(Duration::from_millis(8)).await;
                 while let Ok(event) = received.try_recv() {
                     events.push(event);
@@ -160,15 +160,15 @@ impl TerminalPanel {
         self.exit.is_none()
     }
 
-    /// Encerra o programa como se a janela do terminal tivesse sido fechada.
+    /// Ends the program as if the terminal window had been closed.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         self.finish("Interrompido".into(), cx);
     }
 
-    /// Encerra o terminal com uma mensagem no rodapé.
+    /// Ends the terminal with a message at the bottom.
     pub fn finish(&mut self, message: SharedString, cx: &mut Context<Self>) {
         if let Some(sender) = self.sender.take() {
-            // O que o programa escreveu por último ainda pode estar a caminho da tela.
+            // What the program wrote last may still be on its way to the screen.
             let timer = cx.background_executor().timer(Duration::from_millis(200));
             cx.background_spawn(async move {
                 timer.await;
@@ -183,12 +183,12 @@ impl TerminalPanel {
         cx.notify();
     }
 
-    /// Terminal do sistema, como `/dev/pts/3`, para outro processo usar. `None` se não abriu.
+    /// System terminal, such as `/dev/pts/3`, for another process to use. `None` if it did not open.
     pub fn device(&self) -> Option<&Path> {
         self.device.as_deref()
     }
 
-    /// Tudo que está na tela e no histórico.
+    /// Everything on screen and in the scrollback.
     pub fn contents(&self) -> String {
         let terminal = self.terminal.lock();
         let start = Point::new(terminal.topmost_line(), Column(0));
@@ -226,7 +226,7 @@ impl TerminalPanel {
     fn paste(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else { return };
         let bracketed = self.terminal.lock().mode().contains(TermMode::BRACKETED_PASTE);
-        // O fim do trecho colado não pode vir de dentro dele, ou o resto seria executado.
+        // The end of the pasted text cannot come from inside it, or the rest would be executed.
         let text = text.replace('\x1b', "").replace("\r\n", "\r").replace('\n', "\r");
         self.write(match bracketed {
             true => format!("\x1b[200~{text}\x1b[201~").into_bytes(),
@@ -271,7 +271,7 @@ impl TerminalPanel {
         let lines = if delta > 0. { delta.ceil() } else { delta.floor() } as i32;
         let mode = *self.terminal.lock().mode();
         if mode.contains(TermMode::ALT_SCREEN) {
-            // Programas de tela cheia, como o less, não usam o histórico: rolam com as setas.
+            // Full-screen programs, such as less, do not use the scrollback: they scroll with the arrow keys.
             let arrow = if lines > 0 { "up" } else { "down" };
             let keystroke = Keystroke { key: arrow.into(), ..Keystroke::default() };
             if let Some(bytes) = key_bytes(&keystroke, mode.contains(TermMode::APP_CURSOR)) {
@@ -283,7 +283,7 @@ impl TerminalPanel {
         cx.notify();
     }
 
-    /// Célula sob o ponteiro e o lado dela.
+    /// Cell under the pointer and which side of it.
     fn point_at(&self, position: gpui_kit::Point<Pixels>) -> (Point, Side) {
         let x = ((position.x - self.bounds.origin.x) / self.cell_width).max(0.);
         let y = ((position.y - self.bounds.origin.y) / self.line_height).max(0.);
@@ -355,7 +355,7 @@ impl TerminalPanel {
         cx.notify();
     }
 
-    /// Cada linha visível com o texto e os trechos coloridos.
+    /// Each visible line with its text and colored spans.
     fn lines(&self, focused: bool, cx: &App) -> Vec<StyledLine> {
         let terminal = self.terminal.lock();
         let content = terminal.renderable_content();
@@ -456,7 +456,7 @@ fn window_size(size: GridSize, cell_width: Pixels, line_height: Pixels) -> Windo
     }
 }
 
-/// Cor do terminal na paleta do tema.
+/// Terminal color in the theme palette.
 fn resolve(color: Color, cx: &App) -> Hsla {
     let theme = cx.theme();
     let basic = |index: u8| match index % 8 {
@@ -478,7 +478,7 @@ fn resolve(color: Color, cx: &App) -> Hsla {
         Color::Spec(color) => rgb(color.r, color.g, color.b),
         Color::Indexed(index @ 0..=15) => basic(index),
         Color::Indexed(index @ 16..=231) => {
-            // Cubo de 6x6x6 cores do padrão xterm.
+            // 6x6x6 color cube of the xterm standard.
             let level = |step: u8| if step == 0 { 0 } else { 55 + step * 40 };
             let index = index - 16;
             rgb(level(index / 36), level(index / 6 % 6), level(index % 6))
@@ -500,7 +500,7 @@ fn resolve(color: Color, cx: &App) -> Hsla {
     }
 }
 
-/// Endereço web escrito na coluna, contada em letras.
+/// Web address written at the column, counted in characters.
 fn url_at(line: &str, column: usize) -> Option<&str> {
     let (offset, _) = line.char_indices().nth(column)?;
     let start = line[..offset].rfind(char::is_whitespace).map_or(0, |start| start + 1);
@@ -510,13 +510,13 @@ fn url_at(line: &str, column: usize) -> Option<&str> {
     Some(url.trim_end_matches(['.', ',', ';', ')', ']', '>', '"', '\'']))
 }
 
-/// Bytes que um terminal espera para uma tecla. `None` deixa a tecla para a janela.
+/// Bytes a terminal expects for a key. `None` leaves the key to the window.
 fn key_bytes(keystroke: &Keystroke, app_cursor: bool) -> Option<Vec<u8>> {
     let modifiers = keystroke.modifiers;
     if modifiers.platform {
         return None;
     }
-    // Código do xterm para Shift, Alt e Ctrl combinados com teclas especiais.
+    // xterm code for Shift, Alt and Ctrl combined with special keys.
     let code = 1
         + u8::from(modifiers.shift)
         + 2 * u8::from(modifiers.alt)

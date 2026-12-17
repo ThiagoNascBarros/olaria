@@ -1,8 +1,8 @@
-//! Busca aproximada por nome, como em "Ir para arquivo".
+//! Fuzzy search by name, as in "Ir para arquivo" (Go to file).
 
-/// Nota de `text` para `query`, maior é melhor. `None` se as letras não aparecem na ordem.
+/// Score of `text` for `query`, higher is better. `None` if the letters do not appear in order.
 ///
-/// Valoriza letras seguidas, começo de palavra e o nome do arquivo em relação ao da pasta.
+/// Favors consecutive letters, word starts and the file name over the folder name.
 pub fn score(query: &str, text: &str) -> Option<i32> {
     let name_start = text.rfind('/').map_or(0, |slash| slash + 1);
     let name = &text[name_start..];
@@ -15,7 +15,7 @@ fn match_in(query: &str, text: &str) -> Option<i32> {
     let mut wanted = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase);
     let first = wanted.next()?;
     let rest: Vec<char> = wanted.collect();
-    // A primeira letra pode aparecer várias vezes; cada começo dá uma leitura diferente.
+    // The first letter may appear several times; each start gives a different reading.
     for start in (0..chars.len()).filter(|&at| is_same(chars[at], first)) {
         let mut score = bonus(&chars, start);
         let (mut at, mut found) = (start, 0);
@@ -48,7 +48,7 @@ fn bonus(chars: &[char], at: usize) -> i32 {
     }
 }
 
-/// Os `limit` melhores itens, do mais para o menos parecido.
+/// The `limit` best items, from most to least similar.
 pub fn rank<'a, T>(
     query: &str,
     items: &'a [T],

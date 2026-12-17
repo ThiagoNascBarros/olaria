@@ -1,4 +1,4 @@
-//! Painel "Lista de erros".
+//! "Error List" panel.
 
 use std::{path::PathBuf, rc::Rc};
 
@@ -109,7 +109,7 @@ impl ProblemsPanel {
         let name = problem.path.strip_prefix(&self.root).unwrap_or(&problem.path);
         let name = name.display().to_string();
         let line = problem.position.0 + 1;
-        // Uma mensagem com várias linhas quebraria a altura fixa da lista.
+        // A multi-line message would break the list's fixed row height.
         let message = problem.message.lines().next().unwrap_or_default().to_owned();
         let open = OpenProblem(problem.path.clone(), problem.position);
         Button::new(("problem", index))

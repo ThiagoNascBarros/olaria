@@ -1,4 +1,4 @@
-//! Liga o editor ao servidor do C#: sugestões, navegação, erros e refatoração.
+//! Connects the editor to the C# server: completions, navigation, errors and refactoring.
 
 use std::{
     collections::HashMap,
@@ -56,7 +56,7 @@ pub enum LanguageEvent {
 struct OpenDocument {
     panel: WeakEntity<DocumentPanel>,
     version: i32,
-    /// Último texto que o servidor recebeu.
+    /// Last text the server received.
     sent: SharedString,
     problems: Vec<Problem>,
     refresh: Task<()>,
@@ -73,7 +73,7 @@ pub struct CSharp {
 impl EventEmitter<LanguageEvent> for CSharp {}
 
 impl CSharp {
-    /// Instala o servidor, se preciso, e carrega a solução nele.
+    /// Installs the server if needed and loads the solution into it.
     pub fn new(solution: Solution, dotnet: Dotnet, dirs: &AppDirs, cx: &mut Context<Self>) -> Self {
         let server = RoslynServer::new(&dirs.tools_dir());
         let installed = server.is_installed();
@@ -148,14 +148,14 @@ impl CSharp {
         self.documents.values().flat_map(|document| &document.problems)
     }
 
-    /// Texto atual dos arquivos acompanhados, para conferir antes de aplicar uma resposta.
+    /// Current text of the tracked files, to check before applying a response.
     pub fn open_texts(&self, cx: &App) -> OpenTexts {
         let panels =
             self.documents.iter().filter_map(|(path, open)| Some((path, open.panel.upgrade()?)));
         panels.map(|(path, panel)| (path.clone(), panel.read(cx).text(cx))).collect()
     }
 
-    /// Se os erros deste arquivo já vêm do servidor, ao vivo.
+    /// Whether this file's errors already come live from the server.
     pub fn covers(&self, path: &Path) -> bool {
         self.status == LanguageStatus::Ready && self.documents.contains_key(path)
     }
@@ -182,7 +182,7 @@ impl CSharp {
             Incoming::Notification { method, params } => self.on_notification(&method, &params, cx),
             Incoming::Request { id, method, params } => {
                 let result = match method.as_str() {
-                    // Sem preferência para nenhum dos itens: vale o padrão do servidor.
+                    // No preference for any of the items: the server's default applies.
                     "workspace/configuration" => {
                         let items = params["items"].as_array().map_or(0, Vec::len);
                         json!(vec![Value::Null; items])
@@ -207,7 +207,7 @@ impl CSharp {
         match method {
             "workspace/projectInitializationComplete" => {
                 self.status = LanguageStatus::Ready;
-                // Também é este pedido que faz o servidor dar sugestões completas.
+                // This request is also what makes the server return full completions.
                 self.refresh_all(cx);
                 cx.notify();
             }
@@ -220,7 +220,7 @@ impl CSharp {
         }
     }
 
-    /// Passa a acompanhar um arquivo C# aberto no editor.
+    /// Starts tracking a C# file open in the editor.
     pub fn attach(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
         let path = panel.read(cx).document().path().to_path_buf();
         if path.extension().is_none_or(|extension| extension != "cs") {
@@ -298,7 +298,7 @@ impl CSharp {
         self.schedule_refresh(path, Duration::ZERO, cx);
     }
 
-    /// Garante que o servidor conhece este texto. Precisa vir antes de qualquer pedido sobre ele.
+    /// Makes sure the server knows this text. Must come before any request about it.
     fn sync(&mut self, path: &Path, text: &str) {
         let Some(document) = self.documents.get_mut(path) else { return };
         if *document.sent == *text {
@@ -307,8 +307,8 @@ impl CSharp {
         document.version += 1;
         document.sent = text.to_owned().into();
         if let Some(client) = &self.client {
-            // shortcut: manda o texto inteiro a cada mudança; trocar por mudanças parciais se
-            // arquivos de muitos megabytes ficarem lentos.
+            // shortcut: sends the whole text on every change; switch to partial changes if
+            // files of many megabytes become slow.
             client.notify(
                 "textDocument/didChange",
                 json!({
@@ -330,7 +330,7 @@ impl CSharp {
         }
     }
 
-    /// Pede os erros do arquivo depois de `delay`. Um pedido novo cancela o anterior.
+    /// Requests the file's errors after `delay`. A new request cancels the previous one.
     fn schedule_refresh(&mut self, path: &Path, delay: Duration, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else { return };
         let Some(document) = self.documents.get_mut(path) else { return };
@@ -361,7 +361,7 @@ impl CSharp {
         if document.version != version {
             return;
         }
-        // Dicas, como "pode ser simplificado", viram ações rápidas e não entram na lista.
+        // Hints, such as "can be simplified", become quick actions and stay out of the list.
         items.retain(|item| {
             item.severity
                 .is_some_and(|severity| severity <= lsp_types::DiagnosticSeverity::INFORMATION)
@@ -373,7 +373,7 @@ impl CSharp {
         cx.emit(LanguageEvent::Problems);
     }
 
-    /// Faz um pedido sobre a posição do cursor. `None` se o servidor não estiver disponível.
+    /// Makes a request about the cursor position. `None` if the server is not available.
     fn at_cursor(
         &self,
         method: &'static str,
@@ -391,7 +391,7 @@ impl CSharp {
         Some(request(client, method, params))
     }
 
-    /// Muda o nome do símbolo no cursor em toda a solução. Devolve as trocas por arquivo.
+    /// Renames the symbol under the cursor across the whole solution. Returns the edits per file.
     pub fn rename(
         &self,
         panel: &Entity<DocumentPanel>,
@@ -446,8 +446,8 @@ impl CSharp {
 
 pub type FileEdits = Vec<(PathBuf, Vec<PositionEdit>)>;
 
-/// Texto de cada arquivo aberto quando um pedido foi feito. As posições da resposta só valem
-/// para ele.
+/// Text of each open file when a request was made. The response positions are only valid
+/// for it.
 pub type OpenTexts = HashMap<PathBuf, SharedString>;
 
 fn request(
@@ -469,7 +469,7 @@ fn position_params(path: &Path, text: &Rope, offset: usize) -> Value {
     })
 }
 
-/// O editor conta colunas em caracteres, e o servidor em unidades UTF-16.
+/// The editor counts columns in characters, and the server in UTF-16 units.
 fn utf16_position(text: &Rope, offset: usize) -> lsp_types::Position {
     let position = text.offset_to_position(offset);
     let line = text.slice_line(position.line as usize).to_string();
@@ -504,9 +504,9 @@ fn to_position_edit(edit: TextEdit) -> PositionEdit {
     }
 }
 
-/// Trocas por arquivo. Um arquivo que ainda não existe deve ser criado com elas.
+/// Edits per file. A file that does not exist yet must be created with them.
 ///
-/// Recusa o que não sabe fazer por inteiro: aplicar só uma parte poderia apagar código.
+/// Rejects what it cannot do in full: applying only part of it could delete code.
 fn file_edits(edit: WorkspaceEdit) -> Result<FileEdits> {
     use lsp_types::{DocumentChangeOperation, DocumentChanges, OneOf, ResourceOp};
     let mut files: FileEdits = Vec::new();
@@ -547,7 +547,7 @@ fn file_edits(edit: WorkspaceEdit) -> Result<FileEdits> {
     Ok(files)
 }
 
-/// Começo da palavra que termina em `offset`.
+/// Start of the word that ends at `offset`.
 fn word_start(text: &str, offset: usize) -> usize {
     let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '@';
     offset
@@ -559,7 +559,7 @@ fn word_start(text: &str, offset: usize) -> usize {
             .sum::<usize>()
 }
 
-/// Filtra pelo que foi digitado e deixa cada item pronto para o editor inserir.
+/// Filters by what was typed and gets each item ready for the editor to insert.
 fn prepare_completions(
     items: Vec<CompletionItem>,
     typed: &str,
@@ -585,7 +585,7 @@ fn prepare_completions(
     };
     items.truncate(MAX_COMPLETIONS);
     for item in &mut items {
-        // Sem um trecho explícito, o editor trocaria também o ponto que abriu a lista.
+        // Without an explicit range, the editor would also replace the character that opened the list.
         if item.text_edit.is_none() {
             let new_text = item.insert_text.clone().unwrap_or_else(|| item.label.clone());
             item.text_edit = Some(TextEdit { range, new_text }.into());
@@ -600,8 +600,8 @@ struct Provider {
 }
 
 impl Provider {
-    /// O servidor, já com o texto atual do arquivo. O editor faz pedidos antes de avisar que o
-    /// texto mudou, e a resposta seria sobre o texto anterior.
+    /// The server, already holding the file's current text. The editor makes requests before announcing
+    /// that the text changed, and the response would be about the previous text.
     fn client(&self, text: &Rope, cx: &mut App) -> Option<Arc<LspClient>> {
         let text = text.to_string();
         self.service
@@ -642,8 +642,8 @@ impl CompletionProvider for Provider {
         let Some(client) = self.client(text, cx) else { return Task::ready(empty()) };
         let params = position_params(&self.path, text, end);
         cx.spawn(async move |cx| {
-            // Logo depois de carregar, o servidor responde vazio até terminar a primeira análise.
-            // Digitar outra letra descarta esta tarefa, então insistir não acumula pedidos.
+            // Right after loading, the server responds empty until it finishes the first analysis.
+            // Typing another letter discards this task, so retrying does not pile up requests.
             let mut response = None;
             for _ in 0..12 {
                 let pending = request(&client, "textDocument/completion", params.clone());
@@ -659,7 +659,7 @@ impl CompletionProvider for Provider {
                 None => return empty(),
             };
             let mut items = prepare_completions(items, &typed, range);
-            // A documentação vem só sob demanda; a do primeiro item é a que aparece ao abrir.
+            // Documentation comes only on demand; the first item's is the one shown on opening.
             if let Some(first) = items.first_mut()
                 && first.data.is_some()
                 && let Ok(params) = serde_json::to_value(&*first)
@@ -676,7 +676,7 @@ impl CompletionProvider for Provider {
     }
 
     fn is_completion_trigger(&self, _: usize, new_text: &str, _: &mut App) -> bool {
-        // Colar um trecho não abre sugestões; digitar, sim.
+        // Pasting a snippet does not open completions; typing does.
         let mut chars = new_text.chars();
         matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic() || c == '_' || c == '.')
     }
@@ -747,7 +747,7 @@ impl CodeActionProvider for Provider {
             let actions = request(&client, "textDocument/codeAction", params).await?;
             let mut actions: Vec<CodeAction> =
                 serde_json::from_value::<Option<_>>(actions)?.unwrap_or_default();
-            // Ações com submenu só funcionam escolhendo um dos itens internos.
+            // Actions with a submenu only work by choosing one of the inner items.
             actions.retain(|action| !has_nested(action));
             Ok(actions)
         })
@@ -763,8 +763,8 @@ impl CodeActionProvider for Provider {
     ) -> Task<Result<()>> {
         let window = window.window_handle();
         let provider = Self { service: self.service.clone(), path: self.path.clone() };
-        // O kit chama isto de dentro de uma alteração do editor, e lê-lo aqui derrubaria o
-        // aplicativo. Dentro da tarefa, a alteração já terminou.
+        // The kit calls this from inside an editor update, and reading it here would crash the
+        // app. Inside the task, the update has already finished.
         cx.spawn(async move |cx| {
             let Self { service, path } = &provider;
             let (client, before) = cx.update(|cx| {
@@ -798,7 +798,7 @@ impl CodeActionProvider for Provider {
     }
 }
 
-/// Pede ao servidor as trocas de uma ação escolhida.
+/// Asks the server for the edits of a chosen action.
 async fn resolve(client: &LspClient, action: CodeAction) -> Result<FileEdits> {
     let edit = match action.edit {
         Some(edit) => Some(edit),
@@ -808,8 +808,8 @@ async fn resolve(client: &LspClient, action: CodeAction) -> Result<FileEdits> {
             let mut params = serde_json::to_value(&action)?;
             let method = match is_fix_all {
                 true => {
-                    // shortcut: "Corrigir Tudo" vale para o arquivo; projeto e solução pediriam
-                    // uma tela para escolher.
+                    // shortcut: "Fix All" applies to the file; project and solution scopes would need
+                    // a screen to choose from.
                     params["scope"] = "Document".into();
                     "codeAction/resolveFixAll"
                 }

@@ -1,4 +1,4 @@
-//! Leitura da saída do `git` (texto → tipos). Sem IO.
+//! Parsing of `git` output (text → types). No IO.
 
 use std::{ffi::OsString, os::unix::ffi::OsStringExt as _, path::PathBuf};
 
@@ -12,7 +12,7 @@ pub(super) fn parse_status(output: &[u8]) -> Status {
     let path = |bytes: &[u8]| PathBuf::from(OsString::from_vec(bytes.to_vec()));
     while let Some(record) = records.next() {
         let states = record.split(|byte| *byte == b' ').nth(1);
-        // O caminho vem depois de uma quantidade fixa de campos e pode ter espaços.
+        // The path comes after a fixed number of fields and may contain spaces.
         let after = |fields: usize| record.splitn(fields + 1, |byte| *byte == b' ').nth(fields);
         match record.first() {
             Some(b'#') => parse_header(&String::from_utf8_lossy(record), &mut status),
@@ -60,7 +60,7 @@ fn parse_header(line: &str, status: &mut Status) {
     }
 }
 
-/// `states` são duas letras: a situação do que está preparado e a do que não está.
+/// `states` is two letters: the status of what is staged and of what is not.
 fn add_change(status: &mut Status, states: &[u8], path: PathBuf, original: Option<PathBuf>) {
     let kind = |state: u8| match state {
         b'.' => None,
@@ -93,7 +93,7 @@ pub(super) fn parse_branches(text: &str) -> Vec<Branch> {
             branches.push(Branch { name: name.to_owned(), is_current, is_remote: false });
         } else if let Some((_, name)) =
             name.strip_prefix("refs/remotes/").and_then(|name| name.split_once('/'))
-            // `origin/HEAD` é só um apelido para outra.
+            // `origin/HEAD` is just an alias for another one.
             && symref.is_empty()
             && !branches.iter().any(|branch| branch.name == name)
         {

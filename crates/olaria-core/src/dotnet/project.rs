@@ -1,4 +1,4 @@
-//! Criação de projeto: validação, estrutura prevista e geração com o `dotnet`.
+//! Project creation: validation, expected layout and generation with `dotnet`.
 
 use std::{
     ffi::OsString,
@@ -34,7 +34,7 @@ pub enum LocationError {
     NotADirectory,
 }
 
-/// Valida o nome de um projeto ou solução.
+/// Validates the name of a project or solution.
 pub fn validate_name(name: &str) -> Result<(), NameError> {
     if name.trim().is_empty() {
         return Err(NameError::Empty);
@@ -55,7 +55,7 @@ pub fn validate_name(name: &str) -> Result<(), NameError> {
     Ok(())
 }
 
-/// Converte o texto do campo "Local" em um caminho absoluto, expandindo `~`.
+/// Converts the text of the "Local" field into an absolute path, expanding `~`.
 pub fn parse_location(text: &str, home: &Path) -> Result<PathBuf, LocationError> {
     let text = text.trim();
     let path = if text == "~" {
@@ -68,25 +68,25 @@ pub fn parse_location(text: &str, home: &Path) -> Result<PathBuf, LocationError>
     if !path.is_absolute() {
         return Err(LocationError::NotAbsolute);
     }
-    // O ancestral mais próximo que existe precisa ser uma pasta para o resto poder ser criado.
+    // The nearest existing ancestor must be a folder so the rest can be created.
     match path.ancestors().find_map(|p| fs::metadata(p).ok()) {
         Some(metadata) if !metadata.is_dir() => Err(LocationError::NotADirectory),
         _ => Ok(path),
     }
 }
 
-/// O que o usuário pediu na tela "Criar um projeto".
+/// What the user asked for on the "Criar um projeto" screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewProject {
     pub name: String,
     pub location: PathBuf,
-    /// `None` coloca a solução e o projeto na mesma pasta, com o nome do projeto.
+    /// `None` puts the solution and the project in the same folder, named after the project.
     pub solution: Option<String>,
     pub use_program_main: bool,
     pub aot: bool,
 }
 
-/// Caminhos que serão criados.
+/// Paths that will be created.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub root: PathBuf,
@@ -129,10 +129,10 @@ impl NewProject {
         }
     }
 
-    /// Gera a solução e o projeto e devolve os caminhos criados.
+    /// Generates the solution and the project and returns the created paths.
     ///
-    /// Tudo é montado em uma pasta temporária ao lado do destino e renomeado no fim. Se algo
-    /// falhar no meio, não sobra nada no disco.
+    /// Everything is built in a temporary folder next to the destination and renamed at the end.
+    /// If something fails midway, nothing is left on disk.
     pub fn create(
         &self,
         dotnet: &Dotnet,
@@ -149,7 +149,7 @@ impl NewProject {
         if fs::symlink_metadata(&target.root).is_ok() {
             return Err(CreateError::AlreadyExists(target.root));
         }
-        // Antes de criar qualquer pasta: sem SDK não há o que fazer.
+        // Before creating any folder: without the SDK there is nothing to do.
         let existing = self.location.ancestors().find(|path| path.is_dir());
         let framework = dotnet.sdk_version(existing.unwrap_or(Path::new("/")))?.framework();
 
@@ -161,7 +161,7 @@ impl NewProject {
         let temp = self.layout_in(&staging.path().join(self.solution_name()));
         fs::create_dir(&temp.root).map_err(io_error(&temp.root))?;
 
-        // Caminhos relativos à pasta temporária: a saída mostrada ao usuário não cita o nome dela.
+        // Paths relative to the temporary folder: the output shown to the user omits its name.
         let project_dir = if self.solution.is_some() { self.name.as_str() } else { "." };
 
         let mut new_solution = args(&["new", "sln", "--format", "slnx", "--name"]);
@@ -187,8 +187,8 @@ impl NewProject {
         add.push(PathBuf::from(project_dir).join(format!("{}.csproj", self.name)).into());
         dotnet.run(&add, &temp.root, on_line)?;
 
-        // `rename` aceitaria uma pasta vazia criada por outro programa neste meio-tempo, o que é
-        // inofensivo; com conteúdo, ele falha e nada é sobrescrito.
+        // `rename` would accept an empty folder created by another program in the meantime, which
+        // is harmless; with contents, it fails and nothing is overwritten.
         fs::rename(&temp.root, &target.root).map_err(io_error(&target.root))?;
         Ok(target)
     }

@@ -1,4 +1,4 @@
-//! O que estava aberto em cada solução, inclusive o texto que ainda não tinha sido salvo.
+//! What was open in each solution, including text that had not been saved yet.
 
 use std::{
     io,
@@ -22,21 +22,21 @@ pub struct Session {
     pub breakpoints: Vec<Breakpoint>,
 }
 
-/// O que o botão Iniciar executa.
+/// What the Start button runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RunChoice {
     pub project: Option<PathBuf>,
     pub profile: Option<String>,
     pub release: bool,
-    /// Em uma janela do terminal do sistema, e não em uma aba.
+    /// In a system terminal window, rather than in a tab.
     pub outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenDocument {
     pub path: PathBuf,
-    /// Linha e coluna do cursor, a partir de 0.
+    /// Cursor line and column, starting at 0.
     pub cursor: (u32, u32),
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<Unsaved>,
@@ -45,7 +45,7 @@ pub struct OpenDocument {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unsaved {
     pub text: String,
-    /// Versão do arquivo sobre a qual a edição foi feita. Veja `Document::disk_hash`.
+    /// Version of the file the edit was based on. See `Document::disk_hash`.
     pub disk_hash: u64,
 }
 
@@ -60,11 +60,11 @@ impl SessionStore {
     }
 
     fn file(&self, solution: &Path) -> PathBuf {
-        // O caminho com as barras trocadas: legível e sem colisão, já que `%` também é trocado.
+        // The path with its slashes replaced: readable and collision-free, as `%` is replaced too.
         let name = solution.to_string_lossy().replace('%', "%25").replace('/', "%2F");
-        // Nomes de arquivo têm limite de 255 bytes; o fim é a parte que distingue projetos.
+        // File names are limited to 255 bytes; the end is the part that tells projects apart.
         let start = name.ceil_char_boundary(name.len().saturating_sub(200));
-        // O começo cortado ainda precisa distinguir duas cópias do mesmo projeto.
+        // The truncated start still has to tell two copies of the same project apart.
         let prefix = match start {
             0 => String::new(),
             _ => format!("{:016x}-", hash(solution.as_os_str().as_encoded_bytes())),
@@ -76,13 +76,13 @@ impl SessionStore {
         read_json(&self.file(solution))
     }
 
-    /// Guarda em outro lugar o texto não salvo de um documento que não abre mais.
+    /// Stores elsewhere the unsaved text of a document that no longer opens.
     pub fn recover(&self, document: &OpenDocument) -> Option<PathBuf> {
         let text = &document.unsaved.as_ref()?.text;
         let dir = self.dir.with_file_name("recovered");
         std::fs::create_dir_all(&dir).ok()?;
         let name = document.path.file_name()?.to_string_lossy();
-        // O conteúdo no nome: o mesmo texto não se repete, e textos diferentes não se sobrepõem.
+        // Content in the name: the same text is not repeated, and different texts do not collide.
         let file = dir.join(format!("{:016x}-{name}", hash(text.as_bytes())));
         write_atomic(&file, text.as_bytes()).ok()?;
         Some(file)
