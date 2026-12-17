@@ -3,6 +3,7 @@
 mod autosave;
 mod closing;
 mod debug;
+mod delete;
 mod documents;
 mod files;
 mod git;

@@ -44,8 +44,9 @@ fn right_click_on_a_file_selects_it_and_offers_open() {
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
     assert!(ui.shows("Abrir"));
     // Commands not ready yet stay hidden.
-    assert!(!ui.shows("Excluir"));
+    assert!(!ui.shows("Copiar"));
     assert!(ui.shows("Renomear"));
+    assert!(ui.shows("Excluir"));
 
     ui.click("Abrir");
     assert_eq!(ui.open_tabs(), 1);
@@ -90,7 +91,7 @@ fn shortcuts_of_unready_commands_do_nothing() {
     ui.project_without_tabs();
     ui.click("Program.cs");
 
-    for keys in ["delete", "ctrl-c", "ctrl-x", "ctrl-v", "ctrl-shift-a"] {
+    for keys in ["ctrl-c", "ctrl-x", "ctrl-v", "ctrl-shift-a"] {
         ui.press(keys);
         assert_eq!(ui.open_tabs(), 0, "{keys}");
         assert!(ui.home.join("projetos/Loja/Loja.Cli/Program.cs").exists(), "{keys}");
@@ -304,4 +305,64 @@ fn rename_file_selects_the_stem_and_refuses_an_existing_name() {
     assert!(project.join("Inicio.cs").exists());
     assert!(!project.join("Program.cs").exists());
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Inicio.cs"));
+}
+
+#[test]
+fn delete_sends_the_open_file_to_the_trash() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let program = ui.home.join("projetos/Loja/Loja.Cli/Program.cs");
+    ui.double_click("Program.cs");
+    ui.type_text("// não salvo ");
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.toggle_breakpoint(&program, 0, cx));
+    });
+
+    ui.right_click("Program.cs");
+    ui.click("Excluir");
+    assert!(ui.shows("Excluir Program.cs"));
+    ui.shot("98-excluir");
+    ui.click("Excluir");
+    // The tab had unsaved text: a second question.
+    assert!(ui.shows("Alterações não salvas"));
+    ui.shot("99-excluir-nao-salvo");
+    ui.click("Excluir");
+
+    assert!(!program.exists());
+    let trash = ui.home.parent().unwrap().join("Trash");
+    assert!(trash.join("files/Program.cs").is_file());
+    let info = std::fs::read_to_string(trash.join("info/Program.cs.trashinfo")).unwrap();
+    assert!(info.contains("/projetos/Loja/Loja.Cli/Program.cs\n"), "{info}");
+    assert_eq!(ui.open_tabs(), 0);
+    let points = ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().read(cx);
+        editor.debugger().read(cx).breakpoints().len()
+    });
+    assert_eq!(points, 0);
+    assert!(!ui.shows("Program.cs"));
+    ui.shot("100-excluido");
+}
+
+#[test]
+fn cancel_keeps_the_folder() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let folder = ui.home.join("projetos/Loja/Loja.Cli/Modelos");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("Pedido.cs"), "").unwrap();
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+    });
+    ui.settle();
+
+    ui.click("Modelos");
+    ui.press("delete");
+    assert!(ui.shows("Excluir Modelos"));
+    ui.click("Cancelar");
+    assert!(folder.join("Pedido.cs").exists());
+    assert!(!ui.shows("Excluir Modelos"));
 }
