@@ -24,16 +24,18 @@ use gpui_kit::{
 use jiff::Zoned;
 use lsp_types::{Position, Range as LspRange, TextEdit};
 use olaria_core::{
-    document::Document,
-    editorconfig::EditorStyle,
-    edits::{self, PositionEdit},
+    editing::{
+        document::Document,
+        editorconfig::EditorStyle,
+        edits::{self, PositionEdit},
+    },
     http,
 };
 
 use super::response::SendMarks;
 use crate::{
     assets::AppIcon,
-    language::{FileEdits, OpenTexts},
+    integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
 };
 

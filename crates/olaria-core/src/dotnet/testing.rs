@@ -12,7 +12,7 @@ use ignore::WalkBuilder;
 use regex::Regex;
 use tree_sitter::{Node, Parser};
 
-use crate::{msbuild::project_traits, solution::Solution};
+use crate::dotnet::{msbuild::project_traits, solution::Solution};
 
 /// Attributes that mark a test in xUnit, NUnit and MSTest.
 const ATTRIBUTES: [&str; 8] = [

@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, uniform_list,
 };
-use olaria_core::problem::{Problem, Severity};
+use olaria_core::language::problem::{Problem, Severity};
 
 use crate::{
     assets::AppIcon,

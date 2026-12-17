@@ -1,0 +1,274 @@
+//! Dock panels: output, problems, debugging, git, tests, packages, terminals and find.
+
+use std::path::Path;
+
+use gpui_kit::{
+    AppContext as _, Context, Entity, Focusable as _, Render, Window,
+    component::dock::{DockPlacement, PanelId, panel_handle},
+};
+use olaria_core::{
+    dotnet::Dotnet,
+    editing::search::SearchResults,
+    vcs::git::{Branch, Commit, Status},
+};
+
+use super::{
+    DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent,
+    OpenBreakpoint, PackagesEvent, PackagesPanel, ResponsePanel, TerminalCommand, TerminalEvent,
+    TerminalPanel,
+};
+
+impl EditorView {
+    /// Adds the debugging panels, or removes them.
+    pub fn set_debugging(&mut self, debugging: bool, window: &mut Window, cx: &mut Context<Self>) {
+        for (panel, _) in std::mem::take(&mut self.debug_panels) {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+        for kind in DebugPanelKind::ALL.into_iter().filter(|_| debugging) {
+            let panel = cx.new(|cx| DebugPanel::new(kind, self.debugger.clone(), window, cx));
+            let subscription =
+                cx.subscribe(&panel, |_, _, OpenBreakpoint(path, line): &OpenBreakpoint, cx| {
+                    let line = u32::try_from(*line).unwrap_or_default();
+                    cx.emit(EditorEvent::OpenAt(path.clone(), (line, 0)));
+                });
+            self.dock.update(cx, |dock, cx| {
+                let handle = panel_handle(panel.clone());
+                dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+            });
+            self.debug_panels.push((panel, subscription));
+        }
+        cx.notify();
+    }
+
+    pub fn show_debug_panel(
+        &mut self,
+        kind: DebugPanelKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut panels = self.debug_panels.iter();
+        if let Some((panel, _)) = panels.find(|(panel, _)| panel.read(cx).kind() == kind) {
+            self.show_panel(&panel.clone(), DockPlacement::Bottom, window, cx);
+        }
+    }
+
+    pub fn set_git(
+        &mut self,
+        status: Option<Status>,
+        branches: Vec<Branch>,
+        commits: Vec<Commit>,
+        cx: &mut Context<Self>,
+    ) {
+        self.git.update(cx, |git, cx| git.set(status, branches, cx));
+        self.history.update(cx, |history, cx| history.set(commits, cx));
+        // The branch also shows in the status bar.
+        cx.notify();
+    }
+
+    /// Shows the diffs in their tab, which is always the same one.
+    pub fn show_diff(
+        &mut self,
+        source: DiffSource,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = match self.diff() {
+            Some(panel) => panel.clone(),
+            None => {
+                let panel = cx.new(|cx| DiffPanel::new(source.clone(), cx));
+                let subscription = cx.subscribe(&panel, |_, _, event: &GitEvent, cx| {
+                    cx.emit(EditorEvent::Git(event.clone()));
+                });
+                self.diff = Some((panel.clone(), subscription));
+                self.dock.update(cx, |dock, cx| {
+                    let handle = panel_handle(panel.clone());
+                    dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+                });
+                panel
+            }
+        };
+        panel.update(cx, |panel, cx| panel.show(source, text, cx));
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// Updates the diffs, if the tab still shows the same ones.
+    pub fn update_diff(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
+        if let Some(panel) = self.diff() {
+            panel.clone().update(cx, |panel, cx| {
+                if *panel.source() == source {
+                    panel.show(source, text, cx);
+                }
+            });
+        }
+    }
+
+    pub fn close_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = self.diff.take() {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+    }
+
+    pub fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.git.clone(), DockPlacement::Right, window, cx);
+    }
+
+    pub fn show_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.history.clone(), DockPlacement::Bottom, window, cx);
+    }
+
+    pub fn show_response(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<ResponsePanel> {
+        let panel = match &self.response {
+            Some(panel) => panel.clone(),
+            None => {
+                let panel = cx.new(|cx| ResponsePanel::new(window, cx));
+                self.dock.update(cx, |dock, cx| {
+                    let handle = panel_handle(panel.clone());
+                    dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+                });
+                self.response = Some(panel.clone());
+                panel
+            }
+        };
+        self.show_panel(&panel, DockPlacement::Bottom, window, cx);
+        panel
+    }
+
+    pub fn show_tests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.tests.clone(), DockPlacement::Right, window, cx);
+    }
+
+    pub fn show_test_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.test_result.clone(), DockPlacement::Bottom, window, cx);
+    }
+
+    pub fn add_terminal(
+        &mut self,
+        command: TerminalCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TerminalPanel> {
+        let panel = cx.new(|cx| TerminalPanel::new(command, cx));
+        let subscription = cx.subscribe(&panel, |_, panel, event: &TerminalEvent, cx| {
+            cx.emit(EditorEvent::Terminal(panel, event.clone()));
+        });
+        self.terminals.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Bottom, window, cx);
+        let focus = panel.focus_handle(cx);
+        focus.focus(window, cx);
+        panel
+    }
+
+    pub fn remove_terminal(
+        &mut self,
+        panel: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminals.retain(|(terminal, _)| terminal != panel);
+        self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+        cx.notify();
+    }
+
+    pub fn show_packages(&mut self, dotnet: Dotnet, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = &self.packages {
+            return self.show_panel(&panel.clone(), DockPlacement::Center, window, cx);
+        }
+        let projects = self.solution.projects().into_iter().filter(|project| project.exists);
+        let projects = projects.cloned().collect();
+        let panel = cx.new(|cx| PackagesPanel::new(dotnet, projects, window, cx));
+        let subscription =
+            cx.subscribe_in(&panel, window, |this, panel, event, window, cx| match event {
+                PackagesEvent::Log(line) => cx.emit(EditorEvent::Log(line.clone())),
+                PackagesEvent::CloseRequested => {
+                    this.packages = None;
+                    this.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+                }
+            });
+        self.packages = Some((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// Only C# files have breakpoints.
+    pub fn toggle_breakpoint(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
+        if path.extension().is_some_and(|extension| extension == "cs") {
+            self.debugger.update(cx, |debugger, cx| debugger.toggle_breakpoint(path, line, cx));
+        }
+    }
+
+    pub fn show_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.output.clone(), DockPlacement::Bottom, window, cx);
+    }
+
+    pub fn show_problems(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.problems.clone(), DockPlacement::Bottom, window, cx);
+    }
+
+    /// Shows the search panel with a ready-made list, such as references.
+    pub fn show_locations(
+        &mut self,
+        title: &str,
+        results: SearchResults,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find.update(cx, |find, cx| find.show_locations(title, results, cx));
+    }
+
+    /// Shows the search panel with the text selected in the editor, if any.
+    pub fn show_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected =
+            self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find.update(cx, |find, cx| find.start(selected.unwrap_or_default(), window, cx));
+    }
+
+    pub(super) fn show_panel<P: Render>(
+        &mut self,
+        panel: &Entity<P>,
+        placement: DockPlacement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = PanelId::from(panel.entity_id());
+        self.dock.update(cx, |dock, cx| {
+            if placement != DockPlacement::Center && !dock.is_dock_open(placement) {
+                dock.toggle_dock(placement, window, cx);
+            }
+            dock.select_panel(id, window, cx);
+        });
+    }
+
+    pub fn toggle_dock(
+        &mut self,
+        placement: DockPlacement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock.update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
+    }
+
+    /// Keeps the side panels' proportions when the scale changes.
+    pub fn scale_docks(&mut self, ratio: f32, window: &mut Window, cx: &mut Context<Self>) {
+        self.dock.update(cx, |dock, cx| {
+            for placement in [DockPlacement::Right, DockPlacement::Bottom] {
+                if let Some(size) = dock.dock_size(placement) {
+                    dock.set_dock_size(placement, size * ratio, window, cx);
+                }
+            }
+        });
+    }
+}

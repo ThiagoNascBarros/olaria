@@ -7,8 +7,8 @@ mod common;
 use std::{fs, process::Command};
 
 use common::Ui;
-use olaria::{actions::ShowTests, debugger::Debugger, views::editor::TestsPanel};
-use olaria_core::{dotnet::Dotnet, testing::Outcome};
+use olaria::{actions::ShowTests, integrations::debugger::Debugger, views::editor::TestsPanel};
+use olaria_core::dotnet::{Dotnet, testing::Outcome};
 
 const TESTS: &str = "namespace Loja.Testes;
 

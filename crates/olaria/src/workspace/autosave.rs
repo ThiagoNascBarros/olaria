@@ -6,9 +6,9 @@ use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, EntityId, Task, WeakEntity, Window,
 };
 use olaria_core::{
-    document::{Document, DocumentError, IfChanged},
-    git,
-    settings::AutoSave,
+    config::settings::AutoSave,
+    editing::document::{Document, DocumentError, IfChanged},
+    vcs::git,
 };
 
 use super::{Workspace, notify_error};

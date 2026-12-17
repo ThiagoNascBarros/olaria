@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::fsutil::write_atomic;
+use crate::support::fs::write_atomic;
 
 /// shortcut: 20 MB limit; raise it when large files can be edited on demand.
 pub(crate) const MAX_BYTES: u64 = 20 * 1024 * 1024;

@@ -22,8 +22,8 @@ use gpui_kit::{
 };
 use olaria::{assets::Assets, workspace::Workspace};
 use olaria_core::{
+    config::settings::{AppDirs, AutoSave, Settings},
     dotnet::Dotnet,
-    settings::{AppDirs, AutoSave, Settings},
     terminal::SystemTerminal,
 };
 

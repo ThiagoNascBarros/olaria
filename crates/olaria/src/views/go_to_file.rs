@@ -17,7 +17,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use olaria_core::fuzzy;
+use olaria_core::support::fuzzy;
 
 use crate::{
     assets::AppIcon,

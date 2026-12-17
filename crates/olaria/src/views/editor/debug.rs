@@ -20,7 +20,7 @@ use gpui_kit::{
 
 use crate::{
     assets::AppIcon,
-    debugger::{Debugger, VariableRow},
+    integrations::debugger::{Debugger, VariableRow},
     theme::{accents, editor_background, ui},
 };
 
@@ -160,7 +160,7 @@ impl DebugPanel {
     fn render_stack(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(stopped) = self.debugger.read(cx).stopped() else { return Vec::new() };
         let (frames, current) = (stopped.frames.clone(), stopped.frame);
-        let render = |(index, frame): (usize, crate::debugger::Frame)| {
+        let render = |(index, frame): (usize, crate::integrations::debugger::Frame)| {
             let place = frame.source.as_ref().map(|(path, line)| {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name}, linha {}", line + 1)
@@ -210,7 +210,7 @@ impl DebugPanel {
 
     fn render_breakpoints(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let points = self.debugger.read(cx).breakpoints().to_vec();
-        let render = |(index, point): (usize, olaria_core::breakpoint::Breakpoint)| {
+        let render = |(index, point): (usize, olaria_core::debug::breakpoint::Breakpoint)| {
             let name = point.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let label = format!("{name}, linha {}", point.line + 1);
             let open = OpenBreakpoint(point.path.clone(), point.line);

@@ -10,7 +10,7 @@ use std::{fs, path::PathBuf, process::Command};
 
 use common::Ui;
 use gpui_kit::{component::input, test::TestWindowExt as _};
-use olaria::language::LanguageStatus;
+use olaria::integrations::language::LanguageStatus;
 use olaria_core::dotnet::Dotnet;
 
 const PEDIDO: &str = "namespace Loja;\n\n/// <summary>Um pedido.</summary>\npublic class Pedido\n{\n    \

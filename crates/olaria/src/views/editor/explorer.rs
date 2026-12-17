@@ -23,7 +23,7 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::solution::{DirEntry, Solution, SolutionItem, SolutionKind};
+use olaria_core::dotnet::solution::{DirEntry, Solution, SolutionItem, SolutionKind};
 
 use crate::{
     assets::AppIcon,

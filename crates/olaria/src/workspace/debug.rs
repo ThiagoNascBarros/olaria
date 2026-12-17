@@ -7,15 +7,15 @@ use std::{
 
 use gpui_kit::{AppContext as _, AsyncWindowContext, Context, Entity, WeakEntity, Window};
 use olaria_core::{
-    dap::Launch,
-    msbuild::{self, LaunchProfile},
-    session::RunChoice,
+    config::session::RunChoice,
+    debug::dap::Launch,
+    dotnet::msbuild::{self, LaunchProfile},
 };
 
 use super::{Workspace, notify_error, run::BuildKind};
 use crate::{
-    debugger::{Debugger, DebuggerEvent},
     dialogs::ask_text,
+    integrations::debugger::{Debugger, DebuggerEvent},
     views::editor::{DebugPanelKind, TerminalCommand},
 };
 

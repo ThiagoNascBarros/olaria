@@ -5,7 +5,7 @@ use gpui_kit::{
     component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry},
     px, rems,
 };
-use olaria_core::settings::{Settings, ThemeChoice};
+use olaria_core::config::settings::{Settings, ThemeChoice};
 
 const THEMES: &str = include_str!("../assets/themes/olaria.json");
 

@@ -17,7 +17,7 @@ use olaria::{
     actions::{Debug, ResetScale, Run, RunOutside, SetAutoSave, SetEditorZoom},
     theme::code_size,
 };
-use olaria_core::settings::{AutoSave, Settings};
+use olaria_core::config::settings::{AutoSave, Settings};
 
 impl Ui {
     /// A project with two files and the first one open.

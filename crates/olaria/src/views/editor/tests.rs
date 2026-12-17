@@ -23,7 +23,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, uniform_list,
 };
-use olaria_core::testing::{Outcome, TestId, TestMethod, TestResult, stack_location};
+use olaria_core::dotnet::testing::{Outcome, TestId, TestMethod, TestResult, stack_location};
 
 use crate::{
     assets::AppIcon,

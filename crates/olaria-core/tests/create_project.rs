@@ -6,10 +6,12 @@ use std::{
 };
 
 use olaria_core::{
-    dotnet::{Dotnet, DotnetError},
-    process::Cancel,
-    project::{CreateError, NewProject},
-    solution::Solution,
+    dotnet::{
+        Dotnet, DotnetError,
+        project::{CreateError, NewProject},
+        solution::Solution,
+    },
+    support::process::Cancel,
 };
 
 fn request(location: &Path, solution: Option<&str>) -> NewProject {

@@ -5,5 +5,5 @@ pub mod solution;
 pub mod testing;
 pub mod toolchain;
 
-// Keeps `olaria_core::dotnet::Dotnet` and friends in the same place as before.
+// `Dotnet` and its types are the entry point of the domain: `olaria_core::dotnet::Dotnet`.
 pub use toolchain::*;

@@ -9,7 +9,7 @@ use std::{
     thread,
 };
 
-use crate::process::Cancel;
+use crate::support::process::Cancel;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DotnetError {

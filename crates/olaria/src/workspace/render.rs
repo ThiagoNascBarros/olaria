@@ -1,0 +1,266 @@
+//! Window drawing: title bar, docks and the current screen.
+
+use gpui_kit::{
+    Context, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    SharedString, Styled as _, Window,
+    component::{
+        ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar,
+        button::{Button, ButtonVariants as _},
+        dock::DockPlacement,
+        h_flex, v_flex,
+    },
+    div,
+    prelude::FluentBuilder as _,
+};
+use olaria_core::config::settings::{AutoSave, ThemeChoice};
+
+use super::{Screen, Workspace, run::BuildKind};
+use crate::{
+    actions::{
+        Build, Clean, CloseDocument, CloseSolution, Debug, DecreaseScale, EditCondition,
+        FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages,
+        NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol,
+        ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
+        SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto,
+        StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme,
+        UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
+    },
+    assets::AppIcon,
+    theme::ui,
+    views::logo,
+};
+
+impl Workspace {
+    pub(super) fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let is_dark = cx.theme().is_dark();
+        let (icon, label, next) = match is_dark {
+            true => (AppIcon::Sun, "Mudar para o tema claro", ThemeChoice::Light),
+            false => (AppIcon::Moon, "Mudar para o tema escuro", ThemeChoice::Dark),
+        };
+        let solution = self
+            .editor()
+            .filter(|_| self.screen == Screen::Editor)
+            .map(|editor| SharedString::from(editor.read(cx).solution().name.clone()));
+        TitleBar::new()
+            .on_close_window(cx.listener(|this, _, window, cx| this.request_close(window, cx)))
+            .child(h_flex().gap_2().child(logo(18., cx)).child(self.menu_bar.clone()).when_some(
+                solution,
+                |bar, name| {
+                    bar.child(
+                        div()
+                            .flex_none()
+                            .max_w(ui(280.))
+                            .truncate()
+                            .px_2()
+                            .rounded(cx.theme().radius)
+                            .bg(cx.theme().muted)
+                            .text_sm()
+                            .font_semibold()
+                            .child(name),
+                    )
+                },
+            ))
+            .child(
+                h_flex()
+                    .px_2()
+                    // Without this, clicking the buttons starts dragging the window.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        Button::new("toggle-theme")
+                            .ghost()
+                            .small()
+                            .icon(Icon::new(icon))
+                            .tooltip(label)
+                            .accessibility_label(label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_theme(next, window, cx);
+                            })),
+                    ),
+            )
+    }
+
+    pub(super) fn toggle_dock(
+        &self,
+        placement: DockPlacement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(editor) = self.editor().cloned() {
+            editor.update(cx, |editor, cx| editor.toggle_dock(placement, window, cx));
+        }
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.screen {
+            Screen::Start => self.start.clone().into_any_element(),
+            Screen::NewProject => {
+                div().size_full().children(self.new_project().cloned()).into_any_element()
+            }
+            Screen::Editor => div().size_full().children(self.editor().cloned()).into_any_element(),
+        };
+        v_flex()
+            .id("workspace")
+            .key_context("Workspace")
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .text_size(ui(13.))
+            .on_action(cx.listener(|this, _: &NewProject, window, cx| {
+                this.show_new_project(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenProject, window, cx| {
+                this.pick_and_open(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenFolder, window, cx| {
+                this.pick_and_open(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_close(window, cx)))
+            .on_action(cx.listener(|this, _: &UseSystemTheme, window, cx| {
+                this.set_theme(ThemeChoice::System, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &UseLightTheme, window, cx| {
+                this.set_theme(ThemeChoice::Light, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &UseDarkTheme, window, cx| {
+                this.set_theme(ThemeChoice::Dark, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetAppScale, window, cx| {
+                this.change_settings(|settings| settings.app_scale = action.0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &IncreaseScale, window, cx| {
+                this.step_scale(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DecreaseScale, window, cx| {
+                this.step_scale(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ResetScale, window, cx| {
+                this.change_settings(|settings| settings.app_scale = 100, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetEditorZoom, window, cx| {
+                this.change_settings(|settings| settings.editor_zoom = action.0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ZoomEditorIn, window, cx| {
+                this.step_zoom(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ZoomEditorOut, window, cx| {
+                this.step_zoom(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetAutoSave, window, cx| {
+                this.set_auto_save(action.0, window, cx);
+            }))
+            .when(self.screen == Screen::Editor, |root| {
+                root.on_action(cx.listener(|this, action: &RunOutside, _, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.set_outside(action.0, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &Save, window, cx| {
+                    let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
+                    // With autosave on, Ctrl+S still applies `.editorconfig`.
+                    let is_automatic = this.settings.auto_save != AutoSave::Off;
+                    let dirty = active.filter(|a| is_automatic || a.read(cx).is_dirty());
+                    this.save_all(dirty.into_iter().collect(), window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SaveAll, window, cx| {
+                    this.save_all(this.dirty(cx), window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &CloseDocument, window, cx| {
+                    let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
+                    if let Some(active) = active {
+                        this.close_document(active, window, cx);
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &CloseSolution, window, cx| {
+                    this.close_solution(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &FindInFiles, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_find(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_problems(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &Build, window, cx| {
+                    this.build_solution(BuildKind::Build, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Rebuild, window, cx| {
+                    this.build_solution(BuildKind::Rebuild, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Clean, window, cx| {
+                    this.build_solution(BuildKind::Clean, window, cx);
+                }))
+                .on_action(
+                    cx.listener(|this, _: &Run, window, cx| this.start_program(false, window, cx)),
+                )
+                .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
+                .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
+                .on_action(cx.listener(|this, _: &Watch, window, cx| {
+                    this.start_program(true, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SendRequest, window, cx| {
+                    this.send_request_at_cursor(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
+                .on_action(cx.listener(|this, _: &RunTests, window, cx| {
+                    this.run_all_tests(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ShowGit, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_git(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_history(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ShowTests, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_tests(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &StepOver, _, cx| this.step("next", cx)))
+                .on_action(cx.listener(|this, _: &StepInto, _, cx| this.step("stepIn", cx)))
+                .on_action(cx.listener(|this, _: &StepOut, _, cx| this.step("stepOut", cx)))
+                .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
+                    this.toggle_breakpoint(cx);
+                }))
+                .on_action(cx.listener(|this, _: &EditCondition, window, cx| {
+                    this.edit_condition(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
+                    this.open_shell(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ManagePackages, window, cx| {
+                    this.show_packages(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &RenameSymbol, window, cx| {
+                    this.rename_symbol(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &FindReferences, window, cx| {
+                    this.find_references(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &FormatDocument, window, cx| {
+                    this.format_document(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
+                    this.show_go_to_file(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ToggleExplorer, window, cx| {
+                    this.toggle_dock(DockPlacement::Right, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ToggleOutput, window, cx| {
+                    this.toggle_dock(DockPlacement::Bottom, window, cx);
+                }))
+            })
+            .child(self.render_title_bar(cx))
+            .child(div().flex_1().min_h_0().child(content))
+            .children(self.go_to_file.as_ref().map(|open| open.view.clone()))
+    }
+}

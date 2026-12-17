@@ -12,7 +12,7 @@ use olaria::{
     actions::{ShowGit, ShowHistory},
     views::editor::EditorView,
 };
-use olaria_core::git::{ChangeKind, Status};
+use olaria_core::vcs::git::{ChangeKind, Status};
 
 const PROGRAM: &str = "var total = 0;\nvar itens = 3;\nConsole.WriteLine(total);\n";
 

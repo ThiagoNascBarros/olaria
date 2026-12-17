@@ -1,0 +1,171 @@
+//! Editor drawing: toolbar, zoom and status bar.
+
+use gpui_kit::{
+    Action, App, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Window,
+    component::{
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        h_flex,
+        input::{Redo, Undo},
+        menu::{DropdownMenu as _, PopupMenuItem},
+        v_flex,
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px,
+};
+use olaria_core::config::settings::AutoSave;
+
+use super::EditorView;
+use crate::{
+    actions::{Save, SaveAll, SetEditorZoom},
+    assets::AppIcon,
+    theme::{EDITOR_ZOOMS, accents, ui},
+};
+
+impl EditorView {
+    pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let run = self.render_run_controls(cx);
+        let colors = accents(cx);
+        let has_document = self.active.is_some();
+        let is_dirty = self.active.as_ref().is_some_and(|active| active.read(cx).is_dirty());
+        let any_dirty = !self.dirty(cx).is_empty();
+        let button = |id: &'static str, icon: Icon, label: &'static str, action: &dyn Action| {
+            let action = action.boxed_clone();
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(icon)
+                .tooltip(label)
+                .accessibility_label(label)
+                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+        };
+        // Undo and redo act on whatever has focus, which clicking the button would have taken away.
+        let edit = |id: &'static str, icon: AppIcon, label: &'static str, action: &dyn Action| {
+            let (action, active) = (action.boxed_clone(), self.active.clone());
+            Button::new(id)
+                .ghost()
+                .small()
+                .icon(Icon::new(icon))
+                .tooltip(label)
+                .accessibility_label(label)
+                .disabled(!has_document)
+                .on_click(move |_, window, cx| {
+                    if let Some(active) = &active {
+                        active.update(cx, |active, cx| active.focus(window, cx));
+                        window.dispatch_action(action.boxed_clone(), cx);
+                    }
+                })
+        };
+        let separator = || div().w(px(1.)).h(ui(18.)).mx_1().bg(cx.theme().border);
+        h_flex()
+            .px_2()
+            .pb_1()
+            .gap_0p5()
+            .child(
+                button(
+                    "tool-save",
+                    Icon::new(AppIcon::Save).when(is_dirty, |icon| icon.text_color(colors.blue)),
+                    "Salvar (Ctrl+S)",
+                    &Save,
+                )
+                .disabled(!is_dirty),
+            )
+            .child(
+                button(
+                    "tool-save-all",
+                    Icon::new(AppIcon::SaveAll)
+                        .when(any_dirty, |icon| icon.text_color(colors.blue)),
+                    "Salvar tudo (Ctrl+Shift+S)",
+                    &SaveAll,
+                )
+                .disabled(!any_dirty),
+            )
+            .child(separator())
+            .child(edit("tool-undo", AppIcon::Undo, "Desfazer (Ctrl+Z)", &Undo))
+            .child(edit("tool-redo", AppIcon::Redo, "Refazer (Ctrl+Y)", &Redo))
+            .child(separator())
+            .child(run)
+    }
+
+    pub(super) fn render_zoom(&self) -> impl IntoElement + use<> {
+        let current = self.settings.editor_zoom;
+        Button::new("editor-zoom")
+            .xsmall()
+            .ghost()
+            .label(format!("{current}%"))
+            .tooltip("Zoom do editor (Ctrl+roda do mouse)")
+            .accessibility_label(format!("Mudar o zoom do editor, em {current}%"))
+            .dropdown_menu(move |mut menu, _, _| {
+                for value in EDITOR_ZOOMS {
+                    let item = PopupMenuItem::new(format!("{value}%"))
+                        .checked(value == current)
+                        .action(Box::new(SetEditorZoom(value)));
+                    menu = menu.item(item);
+                }
+                menu
+            })
+    }
+
+    pub(super) fn render_status(&self, cx: &App) -> impl IntoElement + use<> {
+        let bar =
+            h_flex().h(ui(26.)).px_3().gap_4().text_xs().text_color(cx.theme().muted_foreground);
+        let language = self.language.clone();
+        let branch = self.git.read(cx).status().map(|status| {
+            let name = status.branch.clone().unwrap_or_else(|| "sem branch".into());
+            h_flex()
+                .gap_1()
+                .child(Icon::new(AppIcon::Branch).xsmall())
+                .child(name)
+                .when(status.ahead > 0, |label| label.child(format!("↑{}", status.ahead)))
+                .when(status.behind > 0, |label| label.child(format!("↓{}", status.behind)))
+        });
+        let Some(active) = self.active.as_ref().map(|active| active.read(cx)) else {
+            return bar
+                .child(self.busy.unwrap_or("Pronto"))
+                .child(div().flex_1())
+                .children(branch)
+                .child(language);
+        };
+        let (line, column) = active.cursor(cx);
+        let document = active.document();
+        // Until autosave kicks in, "unsaved" would only alarm the user.
+        let is_safe = !active.is_dirty() || self.settings.auto_save == AutoSave::AfterDelay;
+        let idle: SharedString = if active.problem().is_some() {
+            "Salvamento automático em pausa".into()
+        } else if self.running && self.debugger.read(cx).stopped().is_some() {
+            "Parado".into()
+        } else if self.running_outside {
+            "Em execução no terminal do Linux".into()
+        } else if self.running {
+            "Em execução".into()
+        } else if !is_safe {
+            "Alterações não salvas".into()
+        } else {
+            match active.saved_at() {
+                Some(time) => format!("Salvo às {}", time.strftime("%H:%M")).into(),
+                None => "Pronto".into(),
+            }
+        };
+        let idle = self.busy.map_or(idle, SharedString::from);
+        bar.child(idle)
+            .child(div().flex_1())
+            .children(branch)
+            .child(language)
+            .child(format!("Ln {line}, Col {column}"))
+            .child(self.render_zoom())
+            .child(document.line_ending().label())
+            .child(document.encoding().label())
+    }
+}
+
+impl Render for EditorView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .size_full()
+            .child(self.render_toolbar(cx))
+            .child(div().flex_1().min_h_0().px_2().child(self.dock.clone()))
+            .child(self.render_status(cx))
+    }
+}
