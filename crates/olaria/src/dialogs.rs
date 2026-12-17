@@ -75,6 +75,26 @@ pub async fn ask<T: Copy + 'static>(
     receiver.recv().await.ok()
 }
 
+/// After renaming `Pedido.cs`, whether to rename the type `Pedido` and its references too, as
+/// Visual Studio asks. `Some(true)` is "Sim", `Some(false)` "Não", `None` "Cancelar".
+pub async fn ask_rename_type(
+    type_name: &str,
+    references: usize,
+    cx: &mut AsyncWindowContext,
+) -> Option<bool> {
+    let what = match references {
+        0 => format!("Renomear também o tipo {type_name}?"),
+        1 => format!("Renomear também o tipo {type_name} e 1 referência?"),
+        count => format!("Renomear também o tipo {type_name} e {count} referências?"),
+    };
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, None),
+        Choice::new("Não", Tone::Neutral, Some(false)),
+        Choice::new("Sim", Tone::Primary, Some(true)),
+    ];
+    ask("Renomear arquivo", what, choices, cx).await.flatten()
+}
+
 /// Checks a name while it is typed: the error to show, or `None` if it is fine.
 pub type Validate = Rc<dyn Fn(&str) -> Option<String>>;
 
