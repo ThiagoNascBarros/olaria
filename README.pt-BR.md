@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/imagens/icone.png" alt="Ícone da Olaria: um pote de barro sorridente com chaves de código brilhando" width="160">
+</p>
+
 # Olaria
 
 IDE para C# e .NET feita para Linux, inspirada na experiência do Visual Studio 2026.

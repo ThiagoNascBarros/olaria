@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/imagens/icone.png" alt="Olaria icon: a smiling clay pot with glowing code braces" width="160">
+</p>
+
 # Olaria: a C# and .NET IDE for Linux
 
 Olaria is a native C# and .NET IDE for Linux, written in Rust with Wayland and Vulkan. It opens
