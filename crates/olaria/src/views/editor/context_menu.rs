@@ -23,7 +23,8 @@ pub enum TargetKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub kind: TargetKind,
-    /// File or folder of the node. For a project, the `.csproj`. For a solution folder, empty.
+    /// File or folder of the node. For a project, the `.csproj`. For a solution folder, the names of
+    /// the folders from the solution down, as a relative path (`Fontes/Testes`).
     pub path: PathBuf,
     /// Project that contains the node, if any. Used for the namespace and for "Adicionar".
     pub project: Option<PathBuf>,
@@ -156,7 +157,10 @@ impl Ready {
 
     /// What works in this version. Each feature adds its commands here in phase 3.
     pub fn shipped() -> Self {
-        Self::only_open().with(ExplorerCommand::NewItem)
+        Self::only_open()
+            .with(ExplorerCommand::NewItem)
+            .with(ExplorerCommand::NewFolder)
+            .with(ExplorerCommand::NewSolutionFolder)
     }
 
     pub fn all() -> Self {

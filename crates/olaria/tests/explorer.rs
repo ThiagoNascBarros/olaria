@@ -166,3 +166,45 @@ fn new_item_refuses_an_existing_name() {
     let program = ui.home.join("projetos/Loja/Loja.Cli/Program.cs");
     assert!(std::fs::read_to_string(program).unwrap().contains("Hello, World!"));
 }
+
+#[test]
+fn new_folder_creates_it_in_the_project_and_selects_it() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    ui.click("Adicionar");
+    ui.click("Nova pasta");
+    assert!(ui.shows("Criar"));
+    ui.shot("88-nova-pasta");
+    ui.press("enter");
+
+    assert!(ui.home.join("projetos/Loja/Loja.Cli/NovaPasta1").is_dir());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("NovaPasta1"));
+    ui.shot("89-nova-pasta-criada");
+}
+
+#[test]
+fn new_solution_folder_is_written_to_the_slnx() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    // As `dotnet new sln` writes it: one element per line.
+    let file = ui.home.join("projetos/Loja/Loja.slnx");
+    let before = "<Solution>\n  <Project Path=\"Loja.Cli/Loja.Cli.csproj\" />\n</Solution>\n";
+    std::fs::write(&file, before).unwrap();
+
+    ui.right_click("Solução Loja");
+    ui.click("Adicionar");
+    ui.click("Nova pasta de solução");
+    ui.fill("dialog-text", "Testes");
+    ui.shot("90-nova-pasta-de-solucao");
+    ui.press("enter");
+
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(
+        after,
+        "<Solution>\n  <Project Path=\"Loja.Cli/Loja.Cli.csproj\" />\n  <Folder Name=\"/Testes/\" />\n</Solution>\n"
+    );
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Testes"));
+    ui.shot("91-pasta-de-solucao-criada");
+}

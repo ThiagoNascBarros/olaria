@@ -192,15 +192,15 @@ impl ExplorerPanel {
             if selected {
                 self.revealing = None;
                 cx.notify();
+                return;
             }
-            return;
         }
         let closed: Vec<SharedString> = self
             .nodes
             .keys()
             .filter(|id| !self.expanded.contains(*id))
             .filter(|id| {
-                self.dir_of(id).is_some_and(|dir| target.starts_with(&dir) && dir != target)
+                self.holder_of(id).is_some_and(|dir| target.starts_with(&dir) && dir != target)
             })
             .cloned()
             .collect();
@@ -212,6 +212,23 @@ impl ExplorerPanel {
         for id in &closed {
             self.load(id, cx);
         }
+        // Solution folders need no reading: their children are already in the tree.
+        self.reveal_step(cx);
+    }
+
+    /// What a node holds: its folder on disk, or the names of a solution folder.
+    fn holder_of(&self, id: &SharedString) -> Option<PathBuf> {
+        match self.nodes.get(id)?.kind {
+            NodeKind::SolutionFolder => self.nodes.get(id).map(|node| node.path.clone()),
+            _ => self.dir_of(id),
+        }
+    }
+
+    /// Shows the solution read again, keeping the open nodes open.
+    pub fn set_solution(&mut self, solution: Solution, cx: &mut Context<Self>) {
+        self.solution = solution;
+        self.rebuild(cx);
+        self.reveal_step(cx);
     }
 
     /// Reads one folder again, if the tree shows it.
@@ -227,6 +244,7 @@ impl ExplorerPanel {
             expanded: &self.expanded,
             nodes: Nodes::default(),
             project: None,
+            folder: PathBuf::new(),
         };
         let solution = &self.solution;
         let label = match solution.kind {
@@ -342,6 +360,8 @@ struct Builder<'a> {
     nodes: Nodes,
     /// Project being built, for the nodes inside it.
     project: Option<PathBuf>,
+    /// Solution folder being built, as the relative path of its names.
+    folder: PathBuf,
 }
 
 impl Builder<'_> {
@@ -370,8 +390,11 @@ impl Builder<'_> {
         match item {
             SolutionItem::Folder { name, items } => {
                 let id = SharedString::from(format!("{parent}/pasta:{name}"));
+                let path = self.folder.join(name);
+                let outer = std::mem::replace(&mut self.folder, path.clone());
                 let children = items.iter().map(|item| self.solution_item(&id, item)).collect();
-                self.item(id, name.clone(), NodeKind::SolutionFolder, Path::new(""), children)
+                self.folder = outer;
+                self.item(id, name.clone(), NodeKind::SolutionFolder, &path, children)
             }
             SolutionItem::Project(project) => {
                 let id = SharedString::from(format!("{parent}/projeto:{}", project.file.display()));

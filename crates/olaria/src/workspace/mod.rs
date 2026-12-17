@@ -8,6 +8,7 @@ mod files;
 mod git;
 mod go_to_file;
 mod language;
+mod new_folder;
 mod new_item;
 mod new_project;
 mod preferences;

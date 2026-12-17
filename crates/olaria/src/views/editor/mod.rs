@@ -213,6 +213,12 @@ impl EditorView {
         &self.solution
     }
 
+    /// Takes the solution read again after a change to its file, such as a new solution folder.
+    pub fn set_solution(&mut self, solution: Solution, cx: &mut Context<Self>) {
+        self.solution = solution.clone();
+        self.explorer.update(cx, |explorer, cx| explorer.set_solution(solution, cx));
+    }
+
     pub fn explorer(&self) -> &Entity<ExplorerPanel> {
         &self.explorer
     }
