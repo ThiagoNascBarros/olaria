@@ -1,6 +1,6 @@
 //! Types declared in a C# file, read with tree-sitter.
 
-use std::path::Path;
+use std::{ffi::OsStr, path::Path};
 
 use tree_sitter::{Node, Parser};
 
@@ -60,7 +60,7 @@ fn collect(node: Node, source: &str, names: &mut Vec<(String, (usize, usize))>) 
 /// Whether the file declares a type with its own name (`Pedido.cs` and `class Pedido`), the case
 /// where renaming the file also offers to rename the type.
 pub fn primary_type_matches(file: &Path, source: &str) -> bool {
-    let Some(stem) = file.file_stem().map(|stem| stem.to_string_lossy()) else { return false };
+    let Some(stem) = file.file_stem().map(OsStr::to_string_lossy) else { return false };
     file.extension().is_some_and(|extension| extension == "cs")
         && top_level_types(source).iter().any(|name| *name == stem)
 }

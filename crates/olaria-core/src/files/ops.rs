@@ -1,6 +1,7 @@
 //! Creating, renaming, copying and moving files and folders of the tree.
 
 use std::{
+    ffi::OsStr,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -54,7 +55,7 @@ pub fn rename(from: &Path, new_name: &str) -> Result<PathBuf, FileOpError> {
     validate_file_name(new_name)?;
     let parent = from.parent().unwrap_or(Path::new(""));
     let to = parent.join(new_name);
-    let old_name = from.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+    let old_name = from.file_name().map(OsStr::to_string_lossy).unwrap_or_default();
     if old_name == new_name {
         return Ok(to);
     }
