@@ -59,7 +59,7 @@ fn right_click_on_a_file_selects_it_and_offers_open() {
 }
 
 #[test]
-fn project_menu_hides_commands_of_later_features() {
+fn project_menu_offers_build_remove_and_startup() {
     let mut ui = Ui::new();
     ui.project_without_tabs();
 
@@ -68,7 +68,7 @@ fn project_menu_hides_commands_of_later_features() {
     assert!(!ui.shows("Abrir"));
     assert!(ui.shows("Recompilar"));
     assert!(ui.shows("Remover da solução"));
-    assert!(!ui.shows("Definir como projeto de inicialização"));
+    assert!(ui.shows("Definir como projeto de inicialização"));
 }
 
 #[test]

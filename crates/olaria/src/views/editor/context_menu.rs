@@ -179,6 +179,8 @@ impl Ready {
             .with(ExplorerCommand::NewProject)
             .with(ExplorerCommand::ExistingProject)
             .with(ExplorerCommand::RemoveFromSolution)
+            .with(ExplorerCommand::SetAsStartup)
+            .with(ExplorerCommand::ConfigureStartup)
     }
 
     pub fn all() -> Self {

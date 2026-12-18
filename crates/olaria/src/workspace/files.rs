@@ -61,8 +61,8 @@ impl Workspace {
             ExplorerCommand::EditProjectFile => {
                 self.open_file(editor, target.path, None, window, cx)
             }
-            ExplorerCommand::SetAsStartup => {}     // OLARIA-020
-            ExplorerCommand::ConfigureStartup => {} // OLARIA-020
+            ExplorerCommand::SetAsStartup => self.set_as_startup(editor, target, cx),
+            ExplorerCommand::ConfigureStartup => self.configure_startup(editor, window, cx),
             ExplorerCommand::RemoveFromSolution => {
                 self.remove_from_solution(editor, target, window, cx)
             }

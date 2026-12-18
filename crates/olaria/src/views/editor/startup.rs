@@ -11,6 +11,10 @@ use olaria_core::{
 use super::EditorView;
 
 impl EditorView {
+    pub fn run_options(&self) -> &super::RunOptions {
+        &self.run_options
+    }
+
     /// "Definir como projeto de inicialização".
     pub fn set_startup_project(&mut self, project: &Path, cx: &mut Context<Self>) {
         let profiles = self.run_options.profiles.get(project).cloned().unwrap_or_default();

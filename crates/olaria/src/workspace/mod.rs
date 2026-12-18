@@ -22,6 +22,7 @@ mod run;
 mod session;
 mod solution_projects;
 mod start;
+mod startup;
 mod testing;
 
 use std::{
