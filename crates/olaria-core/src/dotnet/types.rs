@@ -57,6 +57,95 @@ fn collect(node: Node, source: &str, names: &mut Vec<(String, (usize, usize))>) 
     }
 }
 
+/// Whether `name` can be a C# identifier: a letter or `_`, then letters, digits or `_`, and not a
+/// keyword.
+pub fn is_identifier(name: &str) -> bool {
+    const KEYWORDS: &[&str] = &[
+        "abstract",
+        "as",
+        "base",
+        "bool",
+        "break",
+        "byte",
+        "case",
+        "catch",
+        "char",
+        "checked",
+        "class",
+        "const",
+        "continue",
+        "decimal",
+        "default",
+        "delegate",
+        "do",
+        "double",
+        "else",
+        "enum",
+        "event",
+        "explicit",
+        "extern",
+        "false",
+        "finally",
+        "fixed",
+        "float",
+        "for",
+        "foreach",
+        "goto",
+        "if",
+        "implicit",
+        "in",
+        "int",
+        "interface",
+        "internal",
+        "is",
+        "lock",
+        "long",
+        "namespace",
+        "new",
+        "null",
+        "object",
+        "operator",
+        "out",
+        "override",
+        "params",
+        "private",
+        "protected",
+        "public",
+        "readonly",
+        "ref",
+        "return",
+        "sbyte",
+        "sealed",
+        "short",
+        "sizeof",
+        "stackalloc",
+        "static",
+        "string",
+        "struct",
+        "switch",
+        "this",
+        "throw",
+        "true",
+        "try",
+        "typeof",
+        "uint",
+        "ulong",
+        "unchecked",
+        "unsafe",
+        "ushort",
+        "using",
+        "virtual",
+        "void",
+        "volatile",
+        "while",
+    ];
+    let mut letters = name.chars();
+    let starts = letters.next().is_some_and(|letter| letter.is_alphabetic() || letter == '_');
+    starts
+        && letters.all(|letter| letter.is_alphanumeric() || letter == '_')
+        && !KEYWORDS.contains(&name)
+}
+
 /// Whether the file declares a type with its own name (`Pedido.cs` and `class Pedido`), the case
 /// where renaming the file also offers to rename the type.
 pub fn primary_type_matches(file: &Path, source: &str) -> bool {
@@ -94,6 +183,18 @@ mod tests {
         assert_eq!(type_name_position(source, "Pedido"), Some((3, 13)));
         assert_eq!(type_name_position("/*é*/class Ação { }", "Ação"), Some((0, 11)));
         assert_eq!(type_name_position(source, "Cliente"), None);
+    }
+
+    #[test]
+    fn names_that_cannot_be_type_names_are_not_identifiers() {
+        assert!(is_identifier("Pedido"));
+        assert!(is_identifier("Ação"));
+        assert!(is_identifier("_privado2"));
+        assert!(!is_identifier("Meu Pedido"));
+        assert!(!is_identifier("2025"));
+        assert!(!is_identifier("class"));
+        assert!(!is_identifier(""));
+        assert!(!is_identifier("Pedido-v2"));
     }
 
     #[test]

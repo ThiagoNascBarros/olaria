@@ -13,7 +13,10 @@ use olaria_core::{
 };
 
 use super::{Workspace, notify_error};
-use crate::{dialogs::ask_move_conflict, views::editor::EditorView};
+use crate::{
+    dialogs::{ask_move_conflict, confirm_replace_losing_changes},
+    views::editor::EditorView,
+};
 
 const LISTED_BY_HAND: &str = "Este projeto lista os arquivos à mão; confira o .csproj.";
 
@@ -50,6 +53,20 @@ impl Workspace {
                     }
                 }
             };
+            // "Substituir" closes the tabs of the replaced item: ask first if they have changes.
+            if let (Some(ConflictChoice::Replace), Some(existing)) = (choice, &existing) {
+                let unsaved = editor
+                    .read_with(cx, |editor, cx| {
+                        editor
+                            .dirty(cx)
+                            .iter()
+                            .any(|panel| panel.read(cx).document().path().starts_with(existing))
+                    })
+                    .unwrap_or(false);
+                if unsaved && !confirm_replace_losing_changes(cx).await {
+                    return;
+                }
+            }
             let moving = cx.background_spawn({
                 let (source, dest) = (source.clone(), dest.clone());
                 async move {

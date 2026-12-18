@@ -75,34 +75,78 @@ fn move_with(
     };
     let name = target.file_name().map(|name| name.to_string_lossy().into_owned());
     let name = name.unwrap_or_default();
+    let mut replaced = None;
     if fs::symlink_metadata(&target).is_ok() {
         match choice {
             None => return Err(FileOpError::Exists(name)),
             Some(ConflictChoice::Replace) => {
-                if trash.put(&target)? == TrashOutcome::OtherFilesystem {
+                if !trash.same_disk(dest_dir) {
                     return Err(FileOpError::NoTrash(name));
                 }
+                replaced = Some(stage(&target, dest_dir)?);
             }
             Some(ConflictChoice::KeepBoth) => {
                 target = dest_dir.join(copy_name(dest_dir, &name, source.is_dir()));
             }
         }
     }
-    match rename(source, &target) {
-        Ok(()) => Ok(target),
-        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-            copy_as(source, &target)?;
-            let metadata = fs::symlink_metadata(source).map_err(FileOpError::io(source))?;
-            let removed = if metadata.is_dir() {
-                fs::remove_dir_all(source)
-            } else {
-                fs::remove_file(source)
-            };
-            removed.map_err(FileOpError::io(source))?;
-            Ok(target)
+    if let Err(error) = transfer(source, &target, &rename) {
+        // Nothing moved: the replaced item goes back to where it was.
+        if let Some((stage_dir, staged)) = &replaced {
+            fs::rename(staged, &target).ok();
+            fs::remove_dir(stage_dir).ok();
         }
-        Err(error) => Err(FileOpError::io(source)(error)),
+        return Err(error);
     }
+    if let Some((stage_dir, staged)) = replaced {
+        match trash.put(&staged)? {
+            TrashOutcome::Trashed(_) => {}
+            TrashOutcome::OtherFilesystem => return Err(FileOpError::NoTrash(name)),
+        }
+        fs::remove_dir(&stage_dir).map_err(FileOpError::io(&stage_dir))?;
+    }
+    Ok(target)
+}
+
+/// Moves the item at `from` to `to`, copying and deleting between file systems.
+fn transfer(
+    from: &Path,
+    to: &Path,
+    rename: &impl Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<(), FileOpError> {
+    match rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+            copy_as(from, to)?;
+            let metadata = fs::symlink_metadata(from).map_err(FileOpError::io(from))?;
+            let removed =
+                if metadata.is_dir() { fs::remove_dir_all(from) } else { fs::remove_file(from) };
+            removed.map_err(FileOpError::io(from))
+        }
+        Err(error) => Err(FileOpError::io(from)(error)),
+    }
+}
+
+/// Moves the item already at `target` into a new hidden folder in `dest_dir`, so it can come
+/// back if the move fails. Returns the folder and the staged item.
+fn stage(target: &Path, dest_dir: &Path) -> Result<(PathBuf, PathBuf), FileOpError> {
+    let name = target.file_name().unwrap_or_default();
+    for number in 0.. {
+        let stage_dir = dest_dir.join(format!(".olaria-substituir-{number}"));
+        match fs::create_dir(&stage_dir) {
+            Ok(()) => {
+                let staged = stage_dir.join(name);
+                if let Err(error) = fs::rename(target, &staged) {
+                    fs::remove_dir(&stage_dir).ok();
+                    return Err(FileOpError::io(target)(error));
+                }
+                return Ok((stage_dir, staged));
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(FileOpError::io(&stage_dir)(error)),
+        }
+    }
+    unreachable!("there is always a free name")
 }
 
 #[cfg(test)]
@@ -228,5 +272,24 @@ mod tests {
         assert!(move_with(&folder, &dest, None, &t.trash, cross_devices).is_err());
         assert!(folder.join("Pedido.cs").is_file());
         assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
+    }
+
+    fn denied(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
+
+    #[test]
+    fn a_failed_move_after_replace_gives_the_existing_item_back() {
+        let t = tree();
+        let file = t.root.join("Modelos/Pedido.cs");
+        let existing = t.root.join("Servicos/Pedido.cs");
+        fs::write(&existing, "outro").unwrap();
+        let replace = Some(ConflictChoice::Replace);
+        let dest = t.root.join("Servicos");
+        assert!(move_with(&file, &dest, replace, &t.trash, denied).is_err());
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "outro");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "class Pedido {}");
+        assert!(!t.trash.dir().join("files/Pedido.cs").exists());
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 1, "sem pasta de transição");
     }
 }

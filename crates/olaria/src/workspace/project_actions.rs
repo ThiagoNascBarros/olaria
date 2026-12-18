@@ -216,13 +216,23 @@ impl Workspace {
             Ok(new) => new,
             Err(error) => return notify_error(error.to_string(), window, cx),
         };
-        if let Err(error) = self.sessions.rename(&old, &new) {
-            eprintln!("Não foi possível mover a sessão: {error}");
-        }
         let solution = match Solution::open(&new) {
             Ok(solution) => solution,
-            Err(error) => return notify_error(error.to_string(), window, cx),
+            Err(error) => {
+                // The solution cannot be read under the new name: put the file back, so the disk,
+                // the tabs, the recents and the session keep pointing at the same path.
+                let old_name = old.file_name().map(|name| name.to_string_lossy().into_owned());
+                let undone = rename_solution(&new, &old_name.unwrap_or_default());
+                let message = match undone {
+                    Ok(_) => error.to_string(),
+                    Err(undo) => format!("{error}. O nome também não foi desfeito: {undo}"),
+                };
+                return notify_error(message, window, cx);
+            }
         };
+        if let Err(error) = self.sessions.rename(&old, &new) {
+            notify_error(format!("Não foi possível mover a sessão: {error}"), window, cx);
+        }
         editor.update(cx, |editor, cx| {
             editor.remap_paths(&old, &new, cx);
             editor.set_solution(solution, cx);

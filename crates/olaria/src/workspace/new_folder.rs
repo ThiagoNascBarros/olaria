@@ -8,7 +8,7 @@ use olaria_core::{
         solution::{Solution, SolutionItem},
         solution_edit::add_solution_folder,
     },
-    files::{create_folder, suggest_folder_name, validate_file_name},
+    files::{child_names, create_folder, suggest_folder_name_among, validate_file_name},
 };
 
 use super::{Workspace, new_item::folder_of, notify_error};
@@ -27,38 +27,57 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(parent) = folder_of(&target) else { return };
-        let suggested = suggest_folder_name(&parent);
-        let validate: Validate = Rc::new({
+        // Reads the folder once, off the interface thread, before the field opens; the checks
+        // while typing then work on that list and never touch the disk.
+        let reading = cx.background_spawn({
             let parent = parent.clone();
-            move |name| match validate_file_name(name) {
-                Err(error) => Some(error.to_string()),
-                Ok(()) if parent.join(name).exists() => Some(format!("Já existe {name} aqui.")),
-                Ok(()) => None,
+            async move {
+                let names = child_names(&parent);
+                (suggest_folder_name_among(&names), names)
             }
         });
         let weak = editor.downgrade();
-        let on_name: OnName = Box::new(move |name, window, cx| {
-            let creating = cx.background_spawn(async move { create_folder(&parent, &name) });
-            window
-                .spawn(cx, async move |cx| {
-                    let result = creating.await;
-                    cx.update(|window, cx| match result {
-                        Ok(path) => reveal_created(&weak, path, cx),
-                        Err(error) => notify_error(error.to_string(), window, cx),
-                    })
-                    .ok();
-                })
-                .detach();
-        });
-        let request = NameRequest {
-            place: NamePlace::NewChild,
-            initial: suggested,
-            select: None,
-            validate,
-            on_name,
-        };
         let explorer = editor.read(cx).explorer().clone();
-        explorer.update(cx, |explorer, cx| explorer.name_in_tree(&target, request, window, cx));
+        window
+            .spawn(cx, async move |cx| {
+                let (suggested, names) = reading.await;
+                cx.update(|window, cx| {
+                    let validate: Validate = Rc::new(move |name| match validate_file_name(name) {
+                        Err(error) => Some(error.to_string()),
+                        Ok(()) if names.contains(name) => Some(format!("Já existe {name} aqui.")),
+                        Ok(()) => None,
+                    });
+                    let on_name: OnName = Box::new({
+                        let parent = parent.clone();
+                        move |name, window, cx| {
+                            let creating =
+                                cx.background_spawn(async move { create_folder(&parent, &name) });
+                            window
+                                .spawn(cx, async move |cx| {
+                                    let result = creating.await;
+                                    cx.update(|window, cx| match result {
+                                        Ok(path) => reveal_created(&weak, path, cx),
+                                        Err(error) => notify_error(error.to_string(), window, cx),
+                                    })
+                                    .ok();
+                                })
+                                .detach();
+                        }
+                    });
+                    let request = NameRequest {
+                        place: NamePlace::NewChild,
+                        initial: suggested,
+                        select: None,
+                        validate,
+                        on_name,
+                    };
+                    explorer.update(cx, |explorer, cx| {
+                        explorer.name_in_tree(&target, request, window, cx)
+                    });
+                })
+                .ok();
+            })
+            .detach();
     }
 
     /// Adds a folder to the solution file, at its top or inside the solution folder clicked.

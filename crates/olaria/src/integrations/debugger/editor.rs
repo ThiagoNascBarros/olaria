@@ -13,28 +13,36 @@ use gpui_kit::{
 use lsp_types::{Hover, HoverContents, InlayHint, InlayHintLabel, MarkupContent, MarkupKind};
 
 use super::{Debugger, Stopped, Variable};
-use crate::{assets::AppIcon, theme::accents};
+use crate::{assets::AppIcon, theme::accents, views::editor::DocumentPanel};
+
+/// Path of the document now. It changes when the file is renamed or moved, so the decorations
+/// ask the tab instead of keeping the path from when it was opened.
+fn document_path(panel: &WeakEntity<DocumentPanel>, cx: &App) -> Option<PathBuf> {
+    let panel = panel.upgrade()?;
+    Some(panel.read(cx).document().path().to_path_buf())
+}
 
 /// Breakpoints and the current line in the editor gutter.
 pub(super) struct Marks {
     pub(super) debugger: WeakEntity<Debugger>,
-    pub(super) path: PathBuf,
+    pub(super) panel: WeakEntity<DocumentPanel>,
 }
 
 impl LineDecorationProvider for Marks {
     fn line_decorations(&self, rows: Range<usize>, cx: &App) -> Vec<LineDecoration> {
+        let Some(path) = document_path(&self.panel, cx) else { return Vec::new() };
         let Some(debugger) = self.debugger.upgrade() else { return Vec::new() };
         let debugger = debugger.read(cx);
         let current = debugger
             .stopped()
             .and_then(Stopped::location)
-            .filter(|(path, _)| *path == self.path)
+            .filter(|(at, _)| *at == path)
             .map(|(_, line)| *line as usize);
         let colors = accents(cx);
         let mut marks: Vec<_> = debugger
             .breakpoints
             .iter()
-            .filter(|point| point.path == self.path && rows.contains(&point.line))
+            .filter(|point| point.path == path && rows.contains(&point.line))
             .filter(|point| current != Some(point.line))
             .map(|point| {
                 LineDecoration::new(point.line)
@@ -60,7 +68,7 @@ impl LineDecorationProvider for Marks {
 /// Variable values inline in the code, while the program is stopped.
 pub(super) struct Values {
     pub(super) debugger: WeakEntity<Debugger>,
-    pub(super) path: PathBuf,
+    pub(super) panel: WeakEntity<DocumentPanel>,
     pub(super) inner: Option<Rc<dyn HoverProvider>>,
 }
 
@@ -72,9 +80,12 @@ impl InlayHintProvider for Values {
         _: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<InlayHint>>> {
+        let Some(path) = document_path(&self.panel, cx) else {
+            return Task::ready(Ok(Vec::new()));
+        };
         let Some(debugger) = self.debugger.upgrade() else { return Task::ready(Ok(Vec::new())) };
         let Some(stopped) = debugger.read(cx).stopped() else { return Task::ready(Ok(Vec::new())) };
-        let Some((_, line)) = stopped.location().filter(|(path, _)| *path == self.path) else {
+        let Some((_, line)) = stopped.location().filter(|(at, _)| *at == path) else {
             return Task::ready(Ok(Vec::new()));
         };
         let source = text.to_string();
