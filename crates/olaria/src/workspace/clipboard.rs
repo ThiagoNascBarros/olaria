@@ -1,9 +1,9 @@
 //! "Copiar" and "Colar" in the tree.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{AppContext as _, Context, Entity, Window};
-use olaria_core::files::copy_into;
+use olaria_core::files::{FileOpError, copy_into};
 
 use super::{Workspace, new_folder::reveal_created, new_item::folder_of, notify_error};
 use crate::views::editor::{Clip, EditorView, Target, TargetKind};
@@ -36,30 +36,50 @@ impl Workspace {
             TargetKind::Solution => target.path.parent().map(Path::to_path_buf),
             _ => folder_of(&target),
         };
-        let Some(dest) = dest.filter(|dest| dest.is_dir()) else { return };
         let explorer = editor.read(cx).explorer().clone();
         let Some(clip) = explorer.read(cx).clipboard().cloned() else { return };
-        if !clip.path().exists() {
-            explorer.update(cx, |explorer, cx| explorer.clear_clipboard(cx));
-            return notify_error("O item copiado não existe mais.", window, cx);
-        }
         let Clip::Copy(source) = clip else {
             // Moving arrives with OLARIA-017.
             return;
         };
-        let copying = cx.background_spawn(async move { copy_into(&source, &dest) });
+        // The folder and the copied item are checked in the background: the disk is not read here.
+        let copying = cx.background_spawn(async move {
+            match dest {
+                Some(dest) if dest.is_dir() => {
+                    if source.exists() {
+                        Paste::Done(copy_into(&source, &dest))
+                    } else {
+                        Paste::Gone
+                    }
+                }
+                _ => Paste::NotAFolder,
+            }
+        });
         let editor = editor.downgrade();
+        let explorer = explorer.downgrade();
         cx.spawn_in(window, async move |this, cx| {
             let result = copying.await;
             this.update_in(cx, |this, window, cx| match result {
-                Ok(path) => {
+                Paste::NotAFolder => {}
+                Paste::Gone => {
+                    explorer.update(cx, |explorer, cx| explorer.clear_clipboard(cx)).ok();
+                    notify_error("O item copiado não existe mais.", window, cx);
+                }
+                Paste::Done(Ok(path)) => {
                     this.notify_created(std::slice::from_ref(&path), cx);
                     reveal_created(&editor, path, cx);
                 }
-                Err(error) => notify_error(error.to_string(), window, cx),
+                Paste::Done(Err(error)) => notify_error(error.to_string(), window, cx),
             })
             .ok();
         })
         .detach();
     }
+}
+
+/// What a paste found and did, decided in the background.
+enum Paste {
+    NotAFolder,
+    Gone,
+    Done(Result<PathBuf, FileOpError>),
 }
