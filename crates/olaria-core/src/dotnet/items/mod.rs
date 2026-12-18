@@ -11,8 +11,8 @@ use std::{
 use thiserror::Error;
 
 pub use catalog::{
-    Category, ItemTemplate, Requirement, TemplateId, TestFramework, available, catalog,
-    suggest_name, template, test_framework,
+    Category, ItemTemplate, Requirement, TemplateId, TestFramework, available, catalog, groups,
+    in_group, suggest_name, template, test_framework,
 };
 pub use render::{RenderContext, render};
 

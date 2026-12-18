@@ -1,5 +1,6 @@
-//! "Adicionar novo item": categories on the left, models in the middle, preview on the right and
-//! the name below, like the "Add New Item" of Visual Studio. Only shows data and emits events.
+//! "Adicionar novo item" in the layout of the "Add New Item" of Visual Studio: the tree of
+//! template groups on the left, the models with their icons in the middle, search, description
+//! and preview on the right, and the name below. Only shows data and emits events.
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
@@ -17,7 +18,7 @@ use gpui_kit::{
     px,
 };
 use olaria_core::{
-    dotnet::items::{Category, ItemTemplate, TemplateId},
+    dotnet::items::{Category, ItemTemplate, TemplateId, groups, in_group},
     files::{names::WINDOWS_WARNING, windows_warning},
 };
 
@@ -49,7 +50,10 @@ pub struct Offer {
 
 pub struct NewItemView {
     offers: Vec<Offer>,
-    category: Category,
+    /// Node of the tree whose models are listed, such as `C#/Dados`.
+    group: &'static str,
+    /// Nodes with their children hidden.
+    collapsed: Vec<&'static str>,
     /// Indexes into `offers` of the models on screen.
     shown: Vec<usize>,
     /// Position in `shown`.
@@ -96,11 +100,10 @@ impl NewItemView {
             name.focus(window, cx);
             name.select_all(window, cx);
         });
-        let category =
-            offers.first().map(|offer| offer.template.category).unwrap_or(Category::Code);
         let mut this = Self {
             offers,
-            category,
+            group: "C#",
+            collapsed: Vec::new(),
             shown: Vec::new(),
             selected: 0,
             search,
@@ -141,18 +144,29 @@ impl NewItemView {
         self.shown.get(self.selected).map(|&index| &self.offers[index])
     }
 
-    /// Categories that have at least one model in this project.
-    fn categories(&self) -> Vec<Category> {
-        let offered =
-            |category: &Category| self.offers.iter().any(|o| o.template.category == *category);
-        Category::ALL.into_iter().filter(offered).collect()
+    /// Nodes of the tree with models in this project, without those inside a collapsed one.
+    fn visible_groups(&self) -> Vec<&'static str> {
+        let templates: Vec<_> = self.offers.iter().map(|offer| offer.template).collect();
+        let hidden = |group: &&str| {
+            self.collapsed
+                .iter()
+                .any(|closed| group.strip_prefix(closed).is_some_and(|rest| rest.starts_with('/')))
+        };
+        let all = groups(&templates);
+        all.iter().copied().filter(|group| !hidden(group)).collect()
+    }
+
+    fn has_children(&self, group: &str) -> bool {
+        let templates: Vec<_> = self.offers.iter().map(|offer| offer.template).collect();
+        let below = format!("{group}/");
+        groups(&templates).iter().any(|other| other.starts_with(&below))
     }
 
     /// A search looks at every model; without one, only the chosen category.
     fn filter(&mut self, cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().trim().to_lowercase();
         let keep = |offer: &Offer| match query.is_empty() {
-            true => offer.template.category == self.category,
+            true => in_group(offer.template, self.group),
             false => offer.template.label.to_lowercase().contains(&query),
         };
         let before = self.selected();
@@ -164,8 +178,16 @@ impl NewItemView {
         cx.notify();
     }
 
-    fn choose_category(&mut self, category: Category, window: &mut Window, cx: &mut Context<Self>) {
-        self.category = category;
+    /// Like the tree of Visual Studio: a click selects the node, and a click on the selected
+    /// node opens or closes it.
+    fn choose_group(&mut self, group: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if group == self.group && self.has_children(group) {
+            match self.collapsed.iter().position(|closed| *closed == group) {
+                Some(index) => drop(self.collapsed.remove(index)),
+                None => self.collapsed.push(group),
+            }
+        }
+        self.group = group;
         self.search.update(cx, |search, cx| search.set_value("", window, cx));
         self.filter(cx);
     }
@@ -225,42 +247,99 @@ impl NewItemView {
     }
 }
 
+/// The Fluent icon closest to the one Visual Studio shows for the model.
 fn icon_for(template: &ItemTemplate) -> AppIcon {
-    match template.category {
-        Category::Code | Category::Test => AppIcon::DocumentText,
-        Category::Data => AppIcon::Braces,
-        Category::Web => AppIcon::Globe,
-        Category::Config => AppIcon::Wrench,
+    match template.id {
+        TemplateId::Class
+        | TemplateId::Record
+        | TemplateId::Struct
+        | TemplateId::StaticClass
+        | TemplateId::ApiController
+        | TemplateId::MvcController => AppIcon::CodeCs,
+        TemplateId::Interface => AppIcon::PlugConnected,
+        TemplateId::Enum => AppIcon::NumberedList,
+        TemplateId::EmptyCode => AppIcon::DocumentCs,
+        TemplateId::Resources => AppIcon::DocumentTable,
+        TemplateId::Json | TemplateId::GlobalJson => AppIcon::Braces,
+        TemplateId::Xml => AppIcon::Code,
+        TemplateId::Text => AppIcon::DocumentText,
+        TemplateId::AppSettings | TemplateId::EditorConfig => AppIcon::DocumentSettings,
+        TemplateId::RazorComponent => AppIcon::Mention,
+        TemplateId::RazorPage | TemplateId::MvcView => AppIcon::DocumentMention,
+        TemplateId::Html => AppIcon::DocumentGlobe,
+        TemplateId::Css => AppIcon::DocumentCss,
+        TemplateId::JavaScript => AppIcon::DocumentJavaScript,
+        TemplateId::Http => AppIcon::GlobeArrow,
+        TemplateId::TestClass => AppIcon::Beaker,
+        TemplateId::GitIgnore => AppIcon::Branch,
+        TemplateId::NugetConfig => AppIcon::Cube,
+        TemplateId::BuildProps | TemplateId::BuildTargets => AppIcon::DocumentCode,
     }
 }
 
-impl Render for NewItemView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (border, muted) = (theme.border, theme.muted_foreground);
+impl NewItemView {
+    fn tree(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let searching = !self.search.read(cx).value().trim().is_empty();
-        let categories = self.categories().into_iter().map(|category| {
-            let current = category == self.category && !searching;
-            Button::new(SharedString::from(format!("category-{}", category.label())))
+        let muted = cx.theme().muted_foreground;
+        let rows = self.visible_groups().into_iter().map(|group| {
+            let depth = group.matches('/').count();
+            let label = group.rsplit('/').next().unwrap_or(group);
+            let current = group == self.group && !searching;
+            let chevron = self.has_children(group).then(|| match self.collapsed.contains(&group) {
+                true => IconName::ChevronRight,
+                false => IconName::ChevronDown,
+            });
+            Button::new(SharedString::from(format!("group-{group}")))
                 .ghost()
                 .w_full()
-                .h(ui(30.))
+                .h(ui(26.))
                 .justify_start()
-                .label(category.label())
-                .accessibility_label(category.label())
+                .accessibility_label(label)
                 .when(current, |button| button.selected(true).font_semibold())
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.choose_category(category, window, cx);
+                    this.choose_group(group, window, cx);
                 }))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_1()
+                        .pl(ui(16. * depth as f32))
+                        .child(div().w(ui(14.)).flex_none().children(
+                            chevron.map(|icon| Icon::new(icon).xsmall().text_color(muted)),
+                        ))
+                        .child(label),
+                )
         });
-        let teal = accents(cx).teal;
-        let models = self.shown.iter().enumerate().map(|(position, &index)| {
+        v_flex()
+            .id("new-item-groups")
+            .w(ui(210.))
+            .flex_none()
+            .h_full()
+            .p_1()
+            .gap_px()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .children(rows)
+            .overflow_y_scrollbar()
+    }
+
+    fn models(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = accents(cx);
+        let muted = cx.theme().muted_foreground;
+        let rows = self.shown.iter().enumerate().map(|(position, &index)| {
             let template = self.offers[index].template;
             let current = position == self.selected;
+            let color = match template.category {
+                _ if template.extension == ".cs" => colors.teal,
+                Category::Code | Category::Test => colors.teal,
+                Category::Web => colors.blue,
+                Category::Data => colors.olive,
+                Category::Config => muted,
+            };
             Button::new(("model", position))
                 .ghost()
                 .w_full()
-                .h(ui(32.))
+                .h(ui(40.))
                 .rounded(cx.theme().radius)
                 .accessibility_label(template.label)
                 .when(current, |button| {
@@ -270,166 +349,137 @@ impl Render for NewItemView {
                 .child(
                     h_flex()
                         .w_full()
-                        .gap_2()
-                        .child(Icon::new(icon_for(template)).small().text_color(
-                            match template.extension {
-                                ".cs" => teal,
-                                _ => muted,
-                            },
-                        ))
+                        .px_1()
+                        .gap_3()
+                        .child(Icon::new(icon_for(template)).size(ui(26.)).text_color(color))
                         .child(div().flex_1().min_w_0().truncate().child(template.label))
-                        .child(div().text_xs().text_color(muted).child(template.extension)),
+                        .child(div().text_color(muted).child("C#")),
                 )
         });
+        v_flex()
+            .id("new-item-models")
+            .flex_1()
+            .min_w(ui(240.))
+            .h_full()
+            .p_1()
+            .gap_px()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .children(rows)
+            .when(self.shown.is_empty(), |list| {
+                list.child(div().p_2().text_color(muted).child("Nenhum modelo corresponde."))
+            })
+            .overflow_y_scrollbar()
+    }
+
+    /// Search on top, then the type, the description and the preview, as in Visual Studio.
+    fn details(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (border, muted) = (theme.border, theme.muted_foreground);
+        let description = self.current().map(|offer| offer.template.description());
+        v_flex()
+            .flex_basis(ui(300.))
+            .flex_shrink(1.)
+            .min_w(ui(180.))
+            .h_full()
+            .p_3()
+            .gap_2()
+            .child(
+                Input::new(&self.search)
+                    .id("new-item-search")
+                    .aria_label("Buscar modelo")
+                    .suffix(Icon::new(IconName::Search).small().text_color(muted)),
+            )
+            .child(h_flex().gap_1().child(div().text_color(muted).child("Tipo:")).child("C#"))
+            .children(description.map(|text| div().whitespace_normal().child(text)))
+            .child(div().pt_1().text_xs().font_semibold().text_color(muted).child("Prévia"))
+            .child(
+                div()
+                    .id("new-item-preview")
+                    .flex_1()
+                    .w_full()
+                    .p_2()
+                    .bg(editor_background(cx))
+                    .border_1()
+                    .border_color(border)
+                    .rounded(cx.theme().radius)
+                    .font_family("Cascadia Code")
+                    .text_xs()
+                    .whitespace_normal()
+                    .child(match self.preview.is_empty() {
+                        true => SharedString::from("(arquivo vazio)"),
+                        false => self.preview.clone(),
+                    })
+                    .overflow_y_scrollbar(),
+            )
+    }
+
+    fn name_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
         let name = self.name(cx);
         let warning = windows_warning(name.rsplit('/').next().unwrap_or(&name));
+        let note = |text: SharedString, color| div().pl(ui(52.)).text_color(color).child(text);
+        let note = match (&self.error, warning) {
+            (Some(error), _) => note(error.clone(), cx.theme().danger),
+            (None, true) => note(WINDOWS_WARNING.into(), cx.theme().warning),
+            (None, false) => note("Dica: Modelos/Pedido.cs cria a pasta que faltar.".into(), muted),
+        };
+        h_flex()
+            .pt_3()
+            .gap_3()
+            .items_start()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().flex_none().font_semibold().child("Nome:"))
+                            .child(div().flex_1().child(
+                                Input::new(&self.name).id("new-item-name").aria_label("Nome"),
+                            )),
+                    )
+                    .child(note),
+            )
+            .child(
+                Button::new("new-item-create")
+                    .primary()
+                    .label("Adicionar")
+                    .min_w(px(0.))
+                    .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
+            )
+            .child(
+                Button::new("new-item-cancel")
+                    .outline()
+                    .label("Cancelar")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(NewItemEvent::Cancel))),
+            )
+    }
+}
+
+impl Render for NewItemView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
         v_flex()
             .id("new-item")
             .w_full()
             .capture_key_down(cx.listener(Self::on_key))
+            .child(div().pb_3().truncate().text_color(muted).child(self.location.clone()))
             .child(
                 h_flex()
-                    .gap_3()
-                    .pb_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(muted)
-                            .child(self.location.clone()),
-                    )
-                    .child(
-                        div().w(ui(240.)).child(
-                            Input::new(&self.search)
-                                .id("new-item-search")
-                                .aria_label("Buscar modelo")
-                                .prefix(Icon::new(IconName::Search).small()),
-                        ),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .h(ui(380.))
+                    .h(ui(440.))
                     .items_start()
                     .border_1()
                     .border_color(border)
                     .rounded(cx.theme().radius)
-                    .child(
-                        v_flex()
-                            .w(ui(150.))
-                            .h_full()
-                            .p_1()
-                            .gap_0p5()
-                            .border_r_1()
-                            .border_color(border)
-                            .children(categories),
-                    )
-                    .child(
-                        v_flex()
-                            .id("new-item-models")
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .p_1()
-                            .gap_0p5()
-                            .border_r_1()
-                            .border_color(border)
-                            .children(models)
-                            .when(self.shown.is_empty(), |list| {
-                                list.child(
-                                    div()
-                                        .p_2()
-                                        .text_color(muted)
-                                        .child("Nenhum modelo corresponde."),
-                                )
-                            })
-                            .overflow_y_scrollbar(),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .p_3()
-                            .gap_2()
-                            .child(
-                                div().text_xs().font_semibold().text_color(muted).child("Prévia"),
-                            )
-                            .child(
-                                div()
-                                    .id("new-item-preview")
-                                    .flex_1()
-                                    .w_full()
-                                    .p_2()
-                                    .bg(editor_background(cx))
-                                    .border_1()
-                                    .border_color(border)
-                                    .rounded(cx.theme().radius)
-                                    .font_family("Cascadia Code")
-                                    .text_xs()
-                                    .whitespace_normal()
-                                    .child(match self.preview.is_empty() {
-                                        true => SharedString::from("(arquivo vazio)"),
-                                        false => self.preview.clone(),
-                                    })
-                                    .overflow_y_scrollbar(),
-                            ),
-                    ),
+                    .child(self.tree(cx))
+                    .child(self.models(cx))
+                    .child(self.details(cx)),
             )
-            .child(
-                h_flex()
-                    .pt_3()
-                    .gap_3()
-                    .items_start()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                h_flex().gap_2().child(div().font_semibold().child("Nome")).child(
-                                    div().flex_1().child(
-                                        Input::new(&self.name)
-                                            .id("new-item-name")
-                                            .aria_label("Nome"),
-                                    ),
-                                ),
-                            )
-                            .children(self.error.clone().map(|error| {
-                                div().pl(ui(44.)).text_color(cx.theme().danger).child(error)
-                            }))
-                            .when(self.error.is_none() && warning, |column| {
-                                column.child(
-                                    div()
-                                        .pl(ui(44.))
-                                        .text_color(cx.theme().warning)
-                                        .child(WINDOWS_WARNING),
-                                )
-                            })
-                            .when(self.error.is_none() && !warning, |column| {
-                                column.child(
-                                    div()
-                                        .pl(ui(44.))
-                                        .text_color(muted)
-                                        .child("Dica: Modelos/Pedido.cs cria a pasta que faltar."),
-                                )
-                            }),
-                    )
-                    .child(
-                        Button::new("new-item-cancel")
-                            .outline()
-                            .label("Cancelar")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(NewItemEvent::Cancel))),
-                    )
-                    .child(
-                        Button::new("new-item-create")
-                            .primary()
-                            .label("Adicionar")
-                            .min_w(px(0.))
-                            .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
-                    ),
-            )
+            .child(self.name_row(cx))
     }
 }
 
@@ -439,11 +489,12 @@ mod tests {
     use olaria_core::dotnet::items::{catalog, template};
 
     #[test]
-    fn icons_follow_the_category() {
-        assert_eq!(icon_for(template(TemplateId::Class)), AppIcon::DocumentText);
-        assert_eq!(icon_for(template(TemplateId::Json)), AppIcon::Braces);
-        assert_eq!(icon_for(template(TemplateId::Html)), AppIcon::Globe);
-        assert_eq!(icon_for(template(TemplateId::GitIgnore)), AppIcon::Wrench);
+    fn icons_follow_visual_studio() {
+        assert_eq!(icon_for(template(TemplateId::Class)), AppIcon::CodeCs);
+        assert_eq!(icon_for(template(TemplateId::ApiController)), AppIcon::CodeCs);
+        assert_eq!(icon_for(template(TemplateId::Interface)), AppIcon::PlugConnected);
+        assert_eq!(icon_for(template(TemplateId::RazorComponent)), AppIcon::Mention);
+        assert_eq!(icon_for(template(TemplateId::EmptyCode)), AppIcon::DocumentCs);
         assert!(!catalog().is_empty());
     }
 }
