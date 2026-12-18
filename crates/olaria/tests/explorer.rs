@@ -1,3 +1,11 @@
+//! Right-click menu of the "Soluções" tree (OLARIA-011).
+#![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
+
+mod common;
+
+use common::Ui;
+use olaria::{actions::CloseDocument, views::editor::Ready};
+
 impl Ui {
     /// Adds `Modelos/Pedido.cs` and an empty `Servicos` to `Loja.Cli` and shows them in the tree.
     fn project_with_models(&mut self) -> std::path::PathBuf {
