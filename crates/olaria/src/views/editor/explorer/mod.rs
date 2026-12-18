@@ -54,6 +54,21 @@ pub enum ExplorerEvent {
     Command(ExplorerCommand, Target),
 }
 
+/// The tree's own clipboard: a file or folder kept by "Copiar" or "Recortar".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Clip {
+    Copy(PathBuf),
+    Cut(PathBuf),
+}
+
+impl Clip {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Copy(path) | Self::Cut(path) => path,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NodeKind {
     Solution,
@@ -91,6 +106,8 @@ pub struct ExplorerPanel {
     revealing: Option<PathBuf>,
     /// Name being typed in the tree.
     naming: Option<Naming>,
+    /// What "Copiar" or "Recortar" kept for "Colar".
+    clipboard: Option<Clip>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
 }
@@ -119,6 +136,7 @@ impl ExplorerPanel {
             ready: Ready::default(),
             revealing: None,
             naming: None,
+            clipboard: None,
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
         };
@@ -287,6 +305,20 @@ impl ExplorerPanel {
         cx.notify();
     }
 
+    pub fn clipboard(&self) -> Option<&Clip> {
+        self.clipboard.as_ref()
+    }
+
+    pub fn set_clipboard(&mut self, clip: Clip, cx: &mut Context<Self>) {
+        self.clipboard = Some(clip);
+        cx.notify();
+    }
+
+    pub fn clear_clipboard(&mut self, cx: &mut Context<Self>) {
+        self.clipboard = None;
+        cx.notify();
+    }
+
     pub fn set_ready(&mut self, ready: Ready, cx: &mut Context<Self>) {
         self.ready = ready;
         cx.notify();
@@ -325,8 +357,8 @@ impl ExplorerPanel {
     fn menu_context(&self) -> MenuContext {
         MenuContext {
             ready: self.ready,
-            // Copying and cutting arrive with OLARIA-016 and OLARIA-017.
-            has_clipboard: false,
+            // Something kept that is still there.
+            has_clipboard: self.clipboard.as_ref().is_some_and(|clip| clip.path().exists()),
             solution_kind: self.solution.kind,
             // The startup project arrives with OLARIA-020.
             is_startup: false,
