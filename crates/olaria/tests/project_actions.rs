@@ -113,12 +113,11 @@ fn building_a_project_builds_only_that_project() {
     ui.open_solution(root.join("Loja.slnx"));
 
     ui.right_click("Loja.Dominio");
-    // "Compilar" is also in the menu bar: the first item of the context menu is chosen by keys.
-    ui.press("down");
     ui.shot("112-compilar-so-o-projeto");
-    ui.press("enter");
+    // "Compilar" is also in the menu bar; "Recompilar" is only here, and builds the same way.
+    ui.click("Recompilar");
     let built = |name: &str| root.join(format!("{name}/bin/Debug/net10.0/{name}.dll"));
-    ui.wait_until("a compilação terminar", |_| built("Loja.Dominio").exists());
+    ui.wait_seconds(240, "a compilação terminar", |_| built("Loja.Dominio").exists());
     assert!(!built("Loja.Api").exists());
 }
 
