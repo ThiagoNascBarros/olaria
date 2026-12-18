@@ -2,6 +2,8 @@
 //! solution.
 
 use std::{
+    cell::RefCell,
+    collections::HashSet,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -14,7 +16,7 @@ use olaria_core::{
         solution::Solution,
         solution_edit::rename_solution,
     },
-    files::validate_file_name,
+    files::{child_names, validate_file_name},
     support::desktop::file_manager_command,
 };
 
@@ -158,12 +160,21 @@ impl Workspace {
         let old_name = old_name.unwrap_or_default();
         let extension = file.extension().map(|ext| ext.to_string_lossy().into_owned());
         let extension = extension.unwrap_or_default();
+        // The folder is listed once, in the background, so each key does no disk work.
+        let siblings: Rc<RefCell<HashSet<String>>> = Rc::default();
+        let folder = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let reading = cx.background_spawn(async move { child_names(&folder) });
+        cx.spawn({
+            let siblings = siblings.clone();
+            async move |_, _| *siblings.borrow_mut() = reading.await
+        })
+        .detach();
         let validate: Validate = Rc::new({
-            let (file, old_name) = (file.clone(), old_name.clone());
+            let old_name = old_name.clone();
             move |name| match validate_file_name(name) {
                 Err(error) => Some(error.to_string()),
                 Ok(()) if name == old_name => None,
-                Ok(()) if file.with_file_name(format!("{name}.{extension}")).exists() => {
+                Ok(()) if siblings.borrow().contains(&format!("{name}.{extension}")) => {
                     Some(format!("Já existe {name}.{extension} aqui."))
                 }
                 Ok(()) => None,
