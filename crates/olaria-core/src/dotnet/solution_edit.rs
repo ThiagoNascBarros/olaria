@@ -223,10 +223,10 @@ pub fn rename_solution(file: &Path, new_name: &str) -> Result<PathBuf, SolutionE
     let extension = file.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
     let suffix = format!(".{extension}");
     let stem = new_name.trim();
-    let stem = match stem.len() > suffix.len() && stem.to_lowercase().ends_with(&suffix) {
-        true => &stem[..stem.len() - suffix.len()],
-        false => stem,
-    };
+    let cut = stem.len().checked_sub(suffix.len()).filter(|&cut| cut > 0);
+    let stem = cut
+        .filter(|&cut| stem.get(cut..).is_some_and(|end| end.eq_ignore_ascii_case(&suffix)))
+        .map_or(stem, |cut| &stem[..cut]);
     let name = format!("{stem}{suffix}");
     validate_file_name(stem)?;
     let target = file.with_file_name(&name);
