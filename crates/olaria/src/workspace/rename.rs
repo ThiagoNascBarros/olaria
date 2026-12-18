@@ -1,6 +1,8 @@
 //! "Renomear" (F2) in the tree: the file or folder, and in C# the type with the file's name.
 
 use std::{
+    cell::RefCell,
+    collections::HashSet,
     ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
@@ -12,7 +14,7 @@ use gpui_kit::{
 };
 use olaria_core::{
     dotnet::types::{is_identifier, primary_type_matches},
-    files::{remap, rename, validate_file_name},
+    files::{child_names, remap, rename, validate_file_name},
 };
 
 use super::{Workspace, notify_error};
@@ -47,12 +49,25 @@ impl Workspace {
         let Some(parent) = from.parent().map(Path::to_path_buf) else { return };
         let old_name = name_of(&from);
         let select = (target.kind == TargetKind::File).then(|| stem_range(&old_name));
+        // The names of the folder are read once, in the background, so each key does no disk work.
+        let siblings: Rc<RefCell<HashSet<String>>> = Rc::default();
+        let reading = cx.background_spawn({
+            let parent = parent.clone();
+            async move { child_names(&parent) }
+        });
+        cx.spawn({
+            let siblings = siblings.clone();
+            async move |_, _| *siblings.borrow_mut() = reading.await
+        })
+        .detach();
         let validate: Validate = Rc::new({
-            let (parent, old_name) = (parent.clone(), old_name.clone());
+            let old_name = old_name.clone();
             move |name| match validate_file_name(name) {
                 Err(error) => Some(error.to_string()),
                 Ok(()) if name.to_lowercase() == old_name.to_lowercase() => None,
-                Ok(()) if parent.join(name).exists() => Some(format!("Já existe {name} aqui.")),
+                Ok(()) if siblings.borrow().contains(name) => {
+                    Some(format!("Já existe {name} aqui."))
+                }
                 Ok(()) => None,
             }
         });
