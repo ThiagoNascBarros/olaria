@@ -315,8 +315,10 @@ impl ExplorerPanel {
             }
             return self.rebuild(cx);
         }
+        // While a name is typed, its node is the selected one, as in Visual Studio.
+        let naming = self.naming_node();
         self.tree.update(cx, |tree, cx| {
-            let selected = tree.selected_item().map(|item| item.id.clone());
+            let selected = naming.or_else(|| tree.selected_item().map(|item| item.id.clone()));
             tree.set_items(vec![root], cx);
             let index = selected.and_then(|id| tree.index_of(&id));
             tree.set_selected_index(index, cx);
