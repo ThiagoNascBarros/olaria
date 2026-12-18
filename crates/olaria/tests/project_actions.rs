@@ -153,6 +153,40 @@ fn adds_a_new_project_to_the_open_solution() {
 }
 
 #[test]
+fn removing_a_project_asks_before_losing_unsaved_tabs() {
+    let (mut ui, root) = two_projects();
+    let program = root.join("Loja.Dominio/Program.cs");
+    ui.click("Loja.Dominio");
+    ui.press("right");
+    ui.double_click("Program.cs");
+    ui.type_text("// alteração");
+    ui.right_click("Loja.Dominio");
+    ui.click("Remover da solução");
+    ui.click("Remover");
+    ui.wait_until("perguntar sobre as alterações", |ui| ui.shows("Salvar as alterações?"));
+    ui.shot("116-remover-com-alteracoes");
+
+    ui.click("Cancelar");
+    ui.wait_until("manter o projeto", |ui| !ui.shows("Salvar as alterações?"));
+    assert!(ui.shows("Loja.Dominio"));
+    let workspace = ui.workspace.clone();
+    let tabs = ui.with(|_, cx| workspace.read(cx).editor().unwrap().read(cx).documents().count());
+    assert_eq!(tabs, 1);
+
+    ui.right_click("Loja.Dominio");
+    ui.click("Remover da solução");
+    ui.click("Remover");
+    ui.wait_until("perguntar sobre as alterações", |ui| ui.shows("Salvar as alterações?"));
+    ui.click("Não salvar");
+    ui.wait_until("o projeto sair da árvore", |ui| !ui.shows("Loja.Dominio"));
+
+    assert_eq!(projects_in(&root.join("Loja.slnx")), ["Loja.Api"]);
+    assert_eq!(fs::read_to_string(&program).unwrap(), "class P {}\n");
+    let tabs = ui.with(|_, cx| workspace.read(cx).editor().unwrap().read(cx).documents().count());
+    assert_eq!(tabs, 0);
+}
+
+#[test]
 fn removing_a_project_keeps_its_files_and_closes_its_tabs() {
     let (mut ui, root) = two_projects();
     ui.click("Loja.Dominio");

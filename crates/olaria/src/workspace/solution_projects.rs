@@ -24,6 +24,26 @@ fn folder_of(target: &Target) -> Option<String> {
     (target.kind == TargetKind::SolutionFolder && !folder.is_empty()).then_some(folder)
 }
 
+/// The project files of the solution, except `csproj`.
+fn other_projects(solution: &Solution, csproj: &Path) -> Vec<PathBuf> {
+    solution
+        .projects()
+        .into_iter()
+        .map(|project| project.file.clone())
+        .filter(|file| file != csproj)
+        .collect()
+}
+
+/// Whether `path` belongs to the project at `csproj`: it is in the project's folder, but not in
+/// the folder of another project of the solution that sits inside it.
+fn belongs_to_project(path: &Path, csproj: &Path, others: &[PathBuf]) -> bool {
+    let Some(dir) = csproj.parent() else { return false };
+    path.starts_with(dir)
+        && !others.iter().filter_map(|other| other.parent()).any(|other_dir| {
+            other_dir != dir && other_dir.starts_with(dir) && path.starts_with(other_dir)
+        })
+}
+
 impl Workspace {
     /// The "Criar um projeto" screen, adding to the open solution.
     pub(super) fn add_new_project(
@@ -177,9 +197,26 @@ impl Workspace {
         let csproj = target.path;
         let name = csproj.file_stem().map(|stem| stem.to_string_lossy().into_owned());
         let name = name.unwrap_or_default();
+        let others = other_projects(editor.read(cx).solution(), &csproj);
+        let editor = editor.downgrade();
         let dotnet = self.dotnet.clone();
         cx.spawn_in(window, async move |this, cx| {
             if !confirm_remove_project(&name, cx).await {
+                return;
+            }
+            let dirty = editor
+                .read_with(cx, |editor, cx| {
+                    editor
+                        .dirty(cx)
+                        .into_iter()
+                        .filter(|panel| {
+                            let path = panel.read(cx).document().path();
+                            belongs_to_project(path, &csproj, &others)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if !Self::confirm_discard(&this, dirty, cx).await {
                 return;
             }
             let (sender, lines) = async_channel::unbounded();
@@ -202,7 +239,7 @@ impl Workspace {
                 if let Err(error) = result {
                     return notify_error(error.to_string(), window, cx);
                 }
-                this.close_project_tabs(&csproj, window, cx);
+                this.close_project_tabs(&csproj, &others, window, cx);
                 this.after_solution_change(None, window, cx);
             })
             .ok();
@@ -210,13 +247,20 @@ impl Workspace {
         .detach();
     }
 
-    fn close_project_tabs(&mut self, csproj: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_project_tabs(
+        &mut self,
+        csproj: &Path,
+        others: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.editor().cloned() else { return };
-        let Some(dir) = csproj.parent() else { return };
         editor.update(cx, |editor, cx| {
             let gone: Vec<_> = editor
                 .documents()
-                .filter(|panel| panel.read(cx).document().path().starts_with(dir))
+                .filter(|panel| {
+                    belongs_to_project(panel.read(cx).document().path(), csproj, others)
+                })
                 .cloned()
                 .collect();
             for panel in &gone {
@@ -253,5 +297,21 @@ impl Workspace {
         let choice = editor.read(cx).run_choice().clone();
         self.load_run_options(&editor, choice, cx);
         self.schedule_session_save(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::belongs_to_project;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_nested_project_keeps_its_own_files() {
+        let api = PathBuf::from("/s/Api/Api.csproj");
+        let nested = PathBuf::from("/s/Api/Tests/Tests.csproj");
+        let others = [nested];
+        assert!(belongs_to_project(Path::new("/s/Api/Program.cs"), &api, &others));
+        assert!(!belongs_to_project(Path::new("/s/Api/Tests/Teste.cs"), &api, &others));
+        assert!(!belongs_to_project(Path::new("/s/Dominio/Entidade.cs"), &api, &others));
     }
 }

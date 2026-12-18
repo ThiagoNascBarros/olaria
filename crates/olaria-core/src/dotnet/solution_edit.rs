@@ -29,6 +29,8 @@ pub enum SolutionEditError {
     Exists(String),
     #[error("A pasta de solução {0} não existe.")]
     MissingParent(String),
+    #[error("O nome {0} tem aspas, que o arquivo .sln não aceita.")]
+    Quote(String),
     #[error("Só arquivos .sln e .slnx têm pastas de solução.")]
     Unsupported,
     #[error("Já existe {0} aqui.")]
@@ -62,6 +64,7 @@ pub fn add_solution_folder(
     let extension = solution_file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     let changed = match extension.as_str() {
         "slnx" => slnx_add_folder(&text, parent, name),
+        "sln" if name.contains('"') => return Err(SolutionEditError::Quote(name.to_owned())),
         "sln" => sln_add_folder(&text, parent, name, &new_guid())?,
         _ => return Err(SolutionEditError::Unsupported),
     };
@@ -333,6 +336,17 @@ EndGlobal\r\n";
         assert!(after.starts_with(&SLN[..SLN.find("Global\r\n").unwrap()]));
         let solution = Solution::open(&file).unwrap();
         assert_eq!(names(&solution.items), ["Docs/", "src/", "src/Testes/", "A"]);
+    }
+
+    #[test]
+    fn sln_refuses_a_quote_in_the_name_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Loja.sln");
+        fs::write(&file, SLN).unwrap();
+
+        let error = add_solution_folder(&file, &[], "Docs \"antigos\"").unwrap_err();
+        assert!(matches!(error, SolutionEditError::Quote(_)));
+        assert_eq!(fs::read_to_string(&file).unwrap(), SLN);
     }
 
     #[test]

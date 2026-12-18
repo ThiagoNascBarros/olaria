@@ -162,6 +162,16 @@ pub async fn confirm_losing_changes(cx: &mut AsyncWindowContext) -> bool {
     ask("Alterações não salvas", message, choices, cx).await == Some(true)
 }
 
+/// Second question, when "Substituir" would close tabs with unsaved changes.
+pub async fn confirm_replace_losing_changes(cx: &mut AsyncWindowContext) -> bool {
+    let message = "Há alterações não salvas no arquivo que será substituído. Elas serão perdidas.";
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Substituir", Tone::Danger, true),
+    ];
+    ask("Alterações não salvas", message, choices, cx).await == Some(true)
+}
+
 /// The trash is on another disk: deleting cannot be undone.
 pub async fn confirm_delete_permanently(name: &str, cx: &mut AsyncWindowContext) -> bool {
     let message =

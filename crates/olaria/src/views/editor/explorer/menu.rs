@@ -15,7 +15,7 @@ use crate::{
         ExplorerCopy, ExplorerCut, ExplorerDelete, ExplorerNewItem, ExplorerOpen, ExplorerPaste,
         ExplorerRename,
     },
-    views::editor::context_menu::{ExplorerCommand, MenuItem, Target},
+    views::editor::context_menu::{ExplorerCommand, MenuItem, Target, TargetKind},
 };
 
 /// Whether the menu (or one of its submenus) offers the command, enabled.
@@ -28,7 +28,10 @@ pub(super) fn offers(items: &[MenuItem], wanted: ExplorerCommand) -> bool {
 }
 
 /// The shortcut shown next to a command; the binding lives in `actions.rs`.
-fn shortcut_of(command: ExplorerCommand) -> Option<Box<dyn gpui_kit::Action>> {
+///
+/// Ctrl+Shift+B builds the whole solution, so only the solution's "Compilar" shows it. The project's
+/// "Compilar" builds just that project and shows no shortcut, as in Visual Studio.
+fn shortcut_of(command: ExplorerCommand, kind: TargetKind) -> Option<Box<dyn gpui_kit::Action>> {
     Some(match command {
         ExplorerCommand::Open => Box::new(ExplorerOpen),
         ExplorerCommand::NewItem => Box::new(ExplorerNewItem),
@@ -37,7 +40,7 @@ fn shortcut_of(command: ExplorerCommand) -> Option<Box<dyn gpui_kit::Action>> {
         ExplorerCommand::Copy => Box::new(ExplorerCopy),
         ExplorerCommand::Cut => Box::new(ExplorerCut),
         ExplorerCommand::Paste => Box::new(ExplorerPaste),
-        ExplorerCommand::Build => Box::new(crate::actions::Build),
+        ExplorerCommand::Build if kind == TargetKind::Solution => Box::new(crate::actions::Build),
         _ => return None,
     })
 }
@@ -59,7 +62,7 @@ pub(super) fn fill_menu(
                 let entry = PopupMenuItem::new(*label)
                     .icon(Icon::new(*icon))
                     .disabled(!enabled)
-                    .when_some(shortcut_of(command), PopupMenuItem::action)
+                    .when_some(shortcut_of(command, target.kind), PopupMenuItem::action)
                     .on_click(move |_, _, cx| {
                         let target = target.clone();
                         explorer.update(cx, |this, cx| this.run(command, target, cx)).ok();
@@ -79,4 +82,15 @@ pub(super) fn fill_menu(
         };
     }
     menu
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_shortcut_is_shown_only_on_the_solution() {
+        assert!(shortcut_of(ExplorerCommand::Build, TargetKind::Solution).is_some());
+        assert!(shortcut_of(ExplorerCommand::Build, TargetKind::Project).is_none());
+    }
 }
