@@ -11,7 +11,7 @@ use gpui_kit::{
     component::{WindowExt as _, notification::Notification},
 };
 use olaria_core::{
-    dotnet::types::primary_type_matches,
+    dotnet::types::{is_identifier, primary_type_matches},
     files::{remap, rename, validate_file_name},
 };
 
@@ -120,6 +120,11 @@ impl Workspace {
         if from.extension().is_none_or(|extension| extension != "cs") || from.is_dir() {
             return Some(Plan::default());
         }
+        // The new name is not a C# identifier, so there is no type to rename to it.
+        let new_stem = to.file_stem().unwrap_or_default().to_string_lossy();
+        if !is_identifier(&new_stem) {
+            return Some(Plan::default());
+        }
         let open = editor
             .read_with(cx, |editor, cx| Some(editor.find(from, cx)?.read(cx).text(cx)))
             .ok()
@@ -190,6 +195,7 @@ impl Workspace {
         }
         editor.update(cx, |editor, cx| {
             editor.explorer().update(cx, |explorer, cx| {
+                explorer.remap_expanded(from, to, cx);
                 if let Some(parent) = to.parent() {
                     explorer.reload_dir(parent, cx);
                 }
