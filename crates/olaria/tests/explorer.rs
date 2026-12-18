@@ -178,6 +178,7 @@ fn new_folder_is_named_in_the_tree_and_selected() {
     // No window: the field is in the tree, with the suggested name.
     assert!(ui.shows("Nome"));
     assert!(!ui.shows("Cancelar"));
+    ui.park_pointer();
     ui.shot("88-nova-pasta");
     ui.type_text("Modelos");
     ui.press("enter");
@@ -186,6 +187,22 @@ fn new_folder_is_named_in_the_tree_and_selected() {
     assert!(!ui.shows("Nome"));
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Modelos"));
     ui.shot("89-nova-pasta-criada");
+}
+
+#[test]
+fn windows_warning_shows_in_the_field_without_blocking_enter() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    ui.click("Adicionar");
+    ui.click("Nova pasta");
+    ui.type_text("CON");
+    ui.park_pointer();
+    ui.shot("93-nova-pasta-aviso-windows");
+    ui.press("enter");
+    assert!(ui.home.join("projetos/Loja/Loja.Cli/CON").is_dir());
+    assert!(!ui.shows("Nome"));
 }
 
 #[test]
