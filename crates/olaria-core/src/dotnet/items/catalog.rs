@@ -22,9 +22,38 @@ impl Category {
             Self::Data => "Dados",
             Self::Web => "Web",
             Self::Test => "Teste",
-            Self::Config => "Configuração",
+            Self::Config => "Geral",
         }
     }
+}
+
+/// Nodes of the template tree, as in the "Add New Item" of Visual Studio: a node lists the
+/// models of every node below it.
+const GROUPS: [&str; 9] = [
+    "C#",
+    "C#/Código",
+    "C#/Dados",
+    "C#/Geral",
+    "C#/Teste",
+    "C#/Web",
+    "C#/ASP.NET Core",
+    "C#/ASP.NET Core/Código",
+    "C#/ASP.NET Core/Web",
+];
+
+/// The nodes that have models among `templates`, parents before children.
+pub fn groups(templates: &[&ItemTemplate]) -> Vec<&'static str> {
+    let used = |group: &&str| {
+        let below = format!("{group}/");
+        templates.iter().any(|t| t.group() == *group || t.group().starts_with(&below))
+    };
+    GROUPS.into_iter().filter(used).collect()
+}
+
+/// `group` is the node or one of its ancestors.
+pub fn in_group(template: &ItemTemplate, group: &str) -> bool {
+    let own = template.group();
+    own == group || own.strip_prefix(group).is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Which projects offer the model.
@@ -117,7 +146,7 @@ static CATALOG: [ItemTemplate; 28] = [
     model(Id::Record, Code, "Record", "Record", ".cs"),
     model(Id::Struct, Code, "Struct", "Struct", ".cs"),
     model(Id::StaticClass, Code, "Classe estática", "Class", ".cs"),
-    model(Id::EmptyCode, Code, "Arquivo de código vazio", "CodeFile", ".cs"),
+    model(Id::EmptyCode, Code, "Arquivo de código", "CodeFile", ".cs"),
     model(Id::Resources, Data, "Arquivo de recursos", "Resource", ".resx"),
     model(Id::Json, Data, "Arquivo JSON", "JsonFile", ".json"),
     model(Id::Xml, Data, "Arquivo XML", "XmlFile", ".xml"),
@@ -155,6 +184,57 @@ static CATALOG: [ItemTemplate; 28] = [
         ".targets",
     )),
 ];
+
+impl ItemTemplate {
+    /// Node of the tree where the model is, such as `C#/ASP.NET Core/Web`.
+    pub fn group(&self) -> &'static str {
+        match (self.category, self.needs) {
+            (Category::Web, Requirement::Web) if self.extension == ".cs" => {
+                "C#/ASP.NET Core/Código"
+            }
+            (Category::Web, Requirement::Web) => "C#/ASP.NET Core/Web",
+            (Category::Code, _) => "C#/Código",
+            (Category::Data, _) => "C#/Dados",
+            (Category::Web, _) => "C#/Web",
+            (Category::Test, _) => "C#/Teste",
+            (Category::Config, _) => "C#/Geral",
+        }
+    }
+
+    /// What the model creates, for the side panel.
+    pub fn description(&self) -> &'static str {
+        match self.id {
+            Id::Class => "Uma definição de classe vazia.",
+            Id::Interface => "Uma definição de interface vazia.",
+            Id::Enum => "Uma enumeração vazia.",
+            Id::Record => "Um record vazio, com igualdade por valor.",
+            Id::Struct => "Uma struct vazia.",
+            Id::StaticClass => "Uma classe estática vazia, para métodos utilitários.",
+            Id::EmptyCode => "Um arquivo de código C# vazio.",
+            Id::Resources => "Um arquivo para textos e outros recursos do projeto.",
+            Id::Json => "Um arquivo JSON vazio.",
+            Id::Xml => "Um arquivo XML vazio.",
+            Id::Text => "Um arquivo de texto vazio.",
+            Id::AppSettings => "As configurações do aplicativo, lidas na inicialização.",
+            Id::RazorComponent => "Um componente Razor do Blazor.",
+            Id::RazorPage => "Uma Razor Page com o seu modelo de página.",
+            Id::ApiController => "Um controlador de API com o roteamento por atributo.",
+            Id::MvcController => "Um controlador MVC com a ação Index.",
+            Id::MvcView => "Uma exibição Razor do MVC.",
+            Id::Html => "Uma página HTML.",
+            Id::Css => "Uma folha de estilos CSS.",
+            Id::JavaScript => "Um arquivo JavaScript.",
+            Id::Http => "Requisições HTTP para testar a API pelo editor.",
+            Id::TestClass => "Uma classe de testes da biblioteca de testes do projeto.",
+            Id::EditorConfig => "Regras de estilo e formatação do código.",
+            Id::GitIgnore => "Os arquivos que o Git deve ignorar.",
+            Id::GlobalJson => "Fixa a versão do SDK do .NET usada na pasta.",
+            Id::NugetConfig => "As fontes de pacotes NuGet.",
+            Id::BuildProps => "Propriedades do MSBuild comuns aos projetos da pasta.",
+            Id::BuildTargets => "Destinos do MSBuild comuns aos projetos da pasta.",
+        }
+    }
+}
 
 /// Every model, in the order the dialog shows them.
 pub fn catalog() -> &'static [ItemTemplate] {

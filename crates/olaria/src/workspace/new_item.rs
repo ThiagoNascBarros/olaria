@@ -101,7 +101,7 @@ impl Workspace {
                 let content = view.clone();
                 window.open_dialog(cx, move |dialog, _, cx| {
                     dialog
-                        .w(ui_px(920., cx))
+                        .w(ui_px(1040., cx))
                         .overlay_closable(false)
                         // Enter belongs to the view: the dialog only closes once the file exists.
                         .on_ok(|_, _, _| false)
