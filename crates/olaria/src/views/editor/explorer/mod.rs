@@ -432,7 +432,7 @@ impl ExplorerPanel {
         MenuContext {
             ready: self.ready,
             // Something kept that is still there.
-            has_clipboard: self.clipboard.as_ref().is_some_and(|clip| clip.path().exists()),
+            has_clipboard: self.clipboard.is_some(),
             solution_kind: self.solution.kind,
             is_startup: self.startup.as_ref() == Some(&target.path),
             is_runnable: self.runnable.contains(&target.path),
