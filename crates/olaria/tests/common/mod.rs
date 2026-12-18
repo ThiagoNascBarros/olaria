@@ -228,8 +228,18 @@ impl Ui {
     }
 
     /// Waits for something that depends on another process. Fails after one minute.
-    pub fn wait_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
-        for _ in 0..600 {
+    pub fn wait_until(&mut self, what: &str, done: impl FnMut(&mut Self) -> bool) {
+        self.wait_seconds(60, what, done);
+    }
+
+    /// Like [`Ui::wait_until`], for slow work such as a first build on CI.
+    pub fn wait_seconds(
+        &mut self,
+        seconds: u64,
+        what: &str,
+        mut done: impl FnMut(&mut Self) -> bool,
+    ) {
+        for _ in 0..seconds * 10 {
             self.cx.run_until_parked();
             self.cx.advance_clock(Duration::from_millis(100));
             self.settle_once();
