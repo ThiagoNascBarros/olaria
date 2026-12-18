@@ -4,7 +4,38 @@
 mod common;
 
 use common::Ui;
-use olaria::{actions::CloseDocument, views::editor::Ready};
+use olaria::{
+    actions::CloseDocument,
+    views::editor::{Clip, Ready},
+};
+
+impl Ui {
+    /// Creates `Loja.Cli` through the UI and closes `Program.cs`, so its name is only in the tree.
+    fn project_without_tabs(&mut self) {
+        self.click("Criar um projeto");
+        self.fill("name", "Loja.Cli");
+        self.fill("solution", "Loja");
+        self.click("Criar projeto");
+        self.act(CloseDocument);
+        assert_eq!(self.open_tabs(), 0);
+    }
+
+    fn open_tabs(&mut self) -> usize {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| match workspace.read(cx).editor() {
+            Some(editor) => editor.read(cx).documents().count(),
+            None => 0,
+        })
+    }
+
+    fn selected_in_tree(&mut self) -> Option<String> {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor()?.read(cx);
+            editor.explorer().read(cx).selected_label(cx)
+        })
+    }
+}
 
 impl Ui {
     /// Adds `Modelos/Pedido.cs` and an empty `Servicos` to `Loja.Cli` and shows them in the tree.
