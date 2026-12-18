@@ -41,6 +41,25 @@ impl Trash {
         &self.dir
     }
 
+    /// Whether `dir` is on the same disk as the trash, so that a move into the trash is a rename.
+    #[cfg(unix)]
+    pub fn same_disk(&self, dir: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        if fs::create_dir_all(&self.dir).is_err() {
+            return false;
+        }
+        match (fs::metadata(&self.dir), fs::metadata(dir)) {
+            (Ok(trash), Ok(dir)) => trash.dev() == dir.dev(),
+            _ => false,
+        }
+    }
+
+    /// Whether `dir` is on the same disk as the trash. Off Unix, the move to the trash decides.
+    #[cfg(not(unix))]
+    pub fn same_disk(&self, _dir: &Path) -> bool {
+        true
+    }
+
     /// Moves a file or folder to the trash, with the `.trashinfo` that lets the file manager put
     /// it back. The info file is written first, as the specification asks.
     pub fn put(&self, path: &Path) -> Result<TrashOutcome, FileOpError> {

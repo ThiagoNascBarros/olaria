@@ -513,3 +513,47 @@ fn a_move_conflict_can_keep_both() {
     assert!(!project.join("Modelos/Pedido.cs").exists());
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Pedido - Cópia.cs"));
 }
+
+#[test]
+fn replace_asks_before_closing_a_tab_with_unsaved_changes() {
+    let mut ui = Ui::new();
+    let project = ui.project_with_models();
+    std::fs::write(project.join("Servicos/Pedido.cs"), "// outro\n").unwrap();
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+    });
+    ui.settle();
+    ui.click("Servicos");
+    ui.press("right");
+    ui.double_click("Pedido.cs");
+    ui.type_text("// não salvo ");
+    ui.click("Servicos");
+    ui.press("left");
+    ui.click("Modelos");
+    ui.press("right");
+    ui.click("Pedido.cs");
+    ui.press("ctrl-x");
+    ui.right_click("Servicos");
+    ui.click("Colar");
+    ui.click("Substituir");
+    // The replaced file has a tab with unsaved text: a second question, and "Cancelar" keeps all.
+    assert!(ui.shows("Alterações não salvas"));
+    ui.shot("107-substituir-alteracoes-nao-salvas");
+    ui.click("Cancelar");
+    assert!(project.join("Modelos/Pedido.cs").is_file());
+    assert_eq!(std::fs::read_to_string(project.join("Servicos/Pedido.cs")).unwrap(), "// outro\n");
+    assert_eq!(ui.open_tabs(), 1);
+
+    ui.right_click("Servicos");
+    ui.click("Colar");
+    ui.click("Substituir");
+    ui.click("Substituir");
+    assert!(!project.join("Modelos/Pedido.cs").exists());
+    assert_eq!(
+        std::fs::read_to_string(project.join("Servicos/Pedido.cs")).unwrap(),
+        "class Pedido\n{\n}\n"
+    );
+    assert_eq!(ui.open_tabs(), 0);
+}
