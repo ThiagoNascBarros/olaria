@@ -550,6 +550,16 @@ impl Workspace {
         let terminals = editor.read(cx).terminals();
         terminals.map(|panel| panel.read(cx).contents()).collect::<Vec<_>>().join("\n")
     }
+
+    /// Text of the "Saída" panel, for tests.
+    pub fn output_text(&self, cx: &App) -> String {
+        self.editor().map(|editor| editor.read(cx).output().read(cx).text()).unwrap_or_default()
+    }
+
+    /// Whether a build, restore or test run is in progress, for tests.
+    pub fn is_building(&self) -> bool {
+        self.run.building.is_some()
+    }
 }
 
 #[cfg(test)]
