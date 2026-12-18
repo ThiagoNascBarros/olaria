@@ -80,3 +80,24 @@ fn a_move_conflict_has_three_answers() {
         assert!(!ui.shows("Manter os dois"));
     }
 }
+
+#[test]
+fn removing_a_project_asks_first() {
+    let mut ui = Ui::new();
+    for (button, expected) in [("Remover", true), ("Cancelar", false)] {
+        let answer = Rc::new(RefCell::new(None));
+        let slot = answer.clone();
+        ui.with(move |window, cx| {
+            window
+                .spawn(cx, async move |cx| {
+                    let confirmed = olaria::dialogs::confirm_remove_project("Loja.Api", cx).await;
+                    *slot.borrow_mut() = Some(confirmed);
+                })
+                .detach();
+        });
+        ui.settle();
+        assert!(ui.shows("Remover Loja.Api"));
+        ui.click(button);
+        assert_eq!(*answer.borrow(), Some(expected), "{button}");
+    }
+}

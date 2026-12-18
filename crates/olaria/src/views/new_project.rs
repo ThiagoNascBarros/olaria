@@ -39,6 +39,25 @@ pub enum NewProjectEvent {
     Create(NewProject),
 }
 
+/// "Adicionar > Novo projeto": the project goes into an open solution, next to its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddTo {
+    pub solution_file: PathBuf,
+    /// Solution folder to put it in (names from the root), if one was clicked.
+    pub folder: Option<String>,
+}
+
+impl AddTo {
+    fn solution_name(&self) -> String {
+        let stem = self.solution_file.file_stem().unwrap_or_default();
+        stem.to_string_lossy().into_owned()
+    }
+
+    fn root(&self) -> &std::path::Path {
+        self.solution_file.parent().unwrap_or(std::path::Path::new("/"))
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum CreateStatus {
     #[default]
@@ -68,6 +87,7 @@ pub struct NewProjectView {
     sdk: Option<Result<SdkVersion, SharedString>>,
     errors: Errors,
     status: CreateStatus,
+    adding: Option<AddTo>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -105,6 +125,7 @@ impl NewProjectView {
             sdk: None,
             errors: Errors::default(),
             status: CreateStatus::Idle,
+            adding: None,
             _subscriptions: subscriptions,
         }
     }
@@ -127,6 +148,18 @@ impl NewProjectView {
         let text = display_path(path, &self.home);
         self.location.update(cx, |location, cx| location.set_value(text, window, cx));
         self.validate(cx);
+    }
+
+    /// Switches to adding a project to an open solution: the solution fields go away and the
+    /// project goes next to the solution file.
+    pub fn set_adding_to(&mut self, adding: AddTo, window: &mut Window, cx: &mut Context<Self>) {
+        let root = adding.root().to_path_buf();
+        self.adding = Some(adding);
+        self.set_location(&root, window, cx);
+    }
+
+    pub fn adding_to(&self) -> Option<&AddTo> {
+        self.adding.as_ref()
     }
 
     pub fn set_status(&mut self, status: CreateStatus, cx: &mut Context<Self>) {
@@ -158,7 +191,7 @@ impl NewProjectView {
     fn validate(&mut self, cx: &mut Context<Self>) {
         let solution = self.solution.read(cx).value();
         // With the name mirrored, the error already shows in the project field.
-        let checks_solution = self.solution_edited && !self.same_folder;
+        let checks_solution = self.solution_edited && !self.same_folder && self.adding.is_none();
         self.errors = Errors {
             name: validate_name(&self.name.read(cx).value()).err(),
             location: parse_location(&self.location.read(cx).value(), &self.home).err(),
@@ -231,7 +264,14 @@ impl NewProjectView {
 
     fn render_preview(&self, cx: &App) -> impl IntoElement + use<> {
         let typed = self.location.read(cx).value();
-        let layout = self.request(PathBuf::from("/"), cx).layout();
+        let mut layout = self.request(PathBuf::from("/"), cx).layout();
+        if let Some(adding) = &self.adding {
+            let name = self.name.read(cx).value().to_string();
+            layout.root = adding.root().to_path_buf();
+            layout.solution_file = adding.solution_file.clone();
+            layout.project_dir = layout.root.join(&name);
+            layout.project_file = layout.project_dir.join(format!("{name}.csproj"));
+        }
         let name_of = |path: &std::path::Path| {
             path.file_name().unwrap_or_default().to_string_lossy().into_owned()
         };
@@ -285,16 +325,19 @@ impl NewProjectView {
                 )
                 .child(div().pl_6().text_xs().text_color(cx.theme().muted_foreground).child(hint))
         };
+        let adding = self.adding.is_some();
         v_flex()
             .gap_4()
-            .child(option(
-                "same-folder",
-                "Colocar a solução e o projeto na mesma pasta",
-                "A solução usa o nome do projeto",
-                self.same_folder,
-                |this, value| this.same_folder = value,
-                cx,
-            ))
+            .when(!adding, |options| {
+                options.child(option(
+                    "same-folder",
+                    "Colocar a solução e o projeto na mesma pasta",
+                    "A solução usa o nome do projeto",
+                    self.same_folder,
+                    |this, value| this.same_folder = value,
+                    cx,
+                ))
+            })
             .child(option(
                 "program-main",
                 "Criar a classe Program com o método Main",
@@ -379,6 +422,14 @@ impl Render for NewProjectView {
         let name_error = message(self.errors.name.map(|error| error.to_string()));
         let location_error = message(self.errors.location.map(|error| error.to_string()));
         let solution_error = message(self.errors.solution.map(|error| error.to_string()));
+        let adding = self.adding.as_ref().map(|adding| {
+            let place = display_path(adding.root(), &self.home);
+            let into = match &adding.folder {
+                Some(folder) => format!(", na pasta de solução {folder}"),
+                None => String::new(),
+            };
+            format!("Será adicionado à solução {}{into}, em {place}.", adding.solution_name())
+        });
 
         v_flex().size_full().overflow_y_scrollbar().child(
             v_flex()
@@ -407,7 +458,10 @@ impl Render for NewProjectView {
                                 .text_size(ui(26.))
                                 .line_height(relative(1.2))
                                 .font_semibold()
-                                .child("Criar um projeto"),
+                                .child(match adding {
+                                    Some(_) => "Adicionar um projeto",
+                                    None => "Criar um projeto",
+                                }),
                         ),
                 )
                 .child(
@@ -441,34 +495,46 @@ impl Render for NewProjectView {
                                     name_error,
                                     cx,
                                 ))
-                                .child(field(
-                                    "Local",
+                                .children(adding.clone().map(|text| {
                                     h_flex()
                                         .gap_2()
-                                        .child(div().flex_1().min_w_0().child(input(
-                                            "location",
-                                            "Local",
-                                            &self.location,
-                                            location_error.is_some(),
-                                        )))
+                                        .text_color(cx.theme().muted_foreground)
                                         .child(
-                                            Button::new("browse")
-                                                .outline()
-                                                .icon(
-                                                    Icon::new(AppIcon::FolderOpen)
-                                                        .text_color(accents(cx).amber),
-                                                )
-                                                .tooltip("Procurar pasta")
-                                                .accessibility_label("Procurar pasta")
-                                                .disabled(running)
-                                                .on_click(cx.listener(|_, _, _, cx| {
-                                                    cx.emit(NewProjectEvent::Browse);
-                                                })),
-                                        ),
-                                    location_error,
-                                    cx,
-                                ))
-                                .when(!self.same_folder, |form| {
+                                            Icon::new(AppIcon::Branches)
+                                                .text_color(accents(cx).clay),
+                                        )
+                                        .child(div().flex_1().min_w_0().child(text))
+                                }))
+                                .when(adding.is_none(), |form| {
+                                    form.child(field(
+                                        "Local",
+                                        h_flex()
+                                            .gap_2()
+                                            .child(div().flex_1().min_w_0().child(input(
+                                                "location",
+                                                "Local",
+                                                &self.location,
+                                                location_error.is_some(),
+                                            )))
+                                            .child(
+                                                Button::new("browse")
+                                                    .outline()
+                                                    .icon(
+                                                        Icon::new(AppIcon::FolderOpen)
+                                                            .text_color(accents(cx).amber),
+                                                    )
+                                                    .tooltip("Procurar pasta")
+                                                    .accessibility_label("Procurar pasta")
+                                                    .disabled(running)
+                                                    .on_click(cx.listener(|_, _, _, cx| {
+                                                        cx.emit(NewProjectEvent::Browse);
+                                                    })),
+                                            ),
+                                        location_error,
+                                        cx,
+                                    ))
+                                })
+                                .when(!self.same_folder && adding.is_none(), |form| {
                                     form.child(field(
                                         "Nome da solução",
                                         input(
@@ -500,10 +566,10 @@ impl Render for NewProjectView {
                                         .child(
                                             Button::new("create")
                                                 .primary()
-                                                .label(if running {
-                                                    "Criando..."
-                                                } else {
-                                                    "Criar projeto"
+                                                .label(match (running, adding.is_some()) {
+                                                    (true, _) => "Criando...",
+                                                    (false, true) => "Adicionar projeto",
+                                                    (false, false) => "Criar projeto",
                                                 })
                                                 .loading(running)
                                                 .disabled(!self.can_create())
