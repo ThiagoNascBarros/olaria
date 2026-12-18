@@ -97,6 +97,20 @@ app_icons! {
     PanelBottom => "panel-bottom",
     Layer => "layer",
     Warning => "warning",
+    CodeCs => "code-cs-rectangle",
+    DocumentCs => "document-cs",
+    PlugConnected => "plug-connected",
+    NumberedList => "text-number-list-ltr",
+    DocumentTable => "document-table",
+    Code => "code",
+    DocumentSettings => "document-settings",
+    Mention => "mention",
+    DocumentMention => "document-mention",
+    DocumentGlobe => "document-globe",
+    DocumentCss => "document-css",
+    DocumentJavaScript => "document-javascript",
+    GlobeArrow => "globe-arrow-forward",
+    DocumentCode => "document-code",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

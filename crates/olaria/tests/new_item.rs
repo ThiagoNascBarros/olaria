@@ -15,10 +15,17 @@ use olaria_core::dotnet::{
 
 /// The dialog alone, with made-up names, and the events it emits.
 fn dialog(ui: &mut Ui) -> (Entity<NewItemView>, Rc<RefCell<Vec<NewItemEvent>>>) {
+    dialog_for(ui, &ProjectTraits::default())
+}
+
+fn dialog_for(
+    ui: &mut Ui,
+    traits: &ProjectTraits,
+) -> (Entity<NewItemView>, Rc<RefCell<Vec<NewItemEvent>>>) {
     let events = Rc::new(RefCell::new(Vec::new()));
     let seen = events.clone();
     let view = ui.with(|window, cx| {
-        let offers = available(&ProjectTraits::default())
+        let offers = available(traits)
             .into_iter()
             .map(|template| Offer {
                 template,
@@ -32,7 +39,7 @@ fn dialog(ui: &mut Ui) -> (Entity<NewItemView>, Rc<RefCell<Vec<NewItemEvent>>>) 
         .detach();
         let content = view.clone();
         window.open_dialog(cx, move |dialog, _, _| {
-            dialog.title("Adicionar novo item").child(content.clone())
+            dialog.w(gpui_kit::px(1040.)).title("Adicionar novo item").child(content.clone())
         });
         view
     });
@@ -44,8 +51,10 @@ fn dialog(ui: &mut Ui) -> (Entity<NewItemView>, Rc<RefCell<Vec<NewItemEvent>>>) 
 fn search_arrows_and_enter_work_without_the_mouse() {
     let mut ui = Ui::new();
     let (view, events) = dialog(&mut ui);
-    assert!(ui.shows("Classe") && ui.shows("Arquivo de código vazio"));
-    assert!(!ui.shows("Arquivo JSON"), "só a categoria Código aparece no começo");
+    // As in Visual Studio, the "C#" node lists every model at first.
+    assert!(ui.shows("Classe") && ui.shows("Arquivo de código") && ui.shows("Arquivo JSON"));
+    ui.click("Código");
+    assert!(ui.shows("Classe") && !ui.shows("Arquivo JSON"));
 
     ui.fill("new-item-search", "inter");
     assert!(ui.shows("Interface"));
@@ -83,6 +92,13 @@ fn choosing_a_model_suggests_its_name_and_asks_for_the_preview() {
     ui.click("Dados");
     assert!(ui.shows("Arquivo de recursos") && !ui.shows("Classe"));
 
+    // A click on the selected node closes it, and another one opens it again.
+    ui.click("C#");
+    ui.click("C#");
+    assert!(!ui.shows("Dados"));
+    ui.click("C#");
+    assert!(ui.shows("Dados"));
+
     // A name typed by hand stays when the model changes.
     ui.fill("new-item-name", "Textos");
     ui.click("Arquivo JSON");
@@ -104,4 +120,17 @@ fn errors_show_under_the_name_and_cancel_is_emitted() {
 
     ui.click("Cancelar");
     assert_eq!(events.borrow().last(), Some(&NewItemEvent::Cancel));
+}
+
+#[test]
+fn web_projects_get_the_asp_net_core_node() {
+    let mut ui = Ui::new();
+    let traits = ProjectTraits { is_web: true, ..ProjectTraits::default() };
+    let (view, _) = dialog_for(&mut ui, &traits);
+    ui.click("ASP.NET Core");
+    assert!(ui.shows("Controlador de API") && ui.shows("Componente Razor"));
+    assert!(!ui.shows("Classe"));
+    ui.click("Controlador de API");
+    assert_eq!(ui.with(|_, cx| view.read(cx).selected()), Some(TemplateId::ApiController));
+    ui.shot("88-novo-item-aspnet-core");
 }
