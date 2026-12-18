@@ -118,7 +118,11 @@ fn building_a_project_builds_only_that_project() {
     ui.click("Recompilar");
     assert!(ui.is_building(), "a compilação não começou");
     ui.wait_seconds(300, "a compilação terminar", |ui| !ui.is_building());
-    let built = |name: &str| root.join(format!("{name}/bin/Debug/net10.0/{name}.dll"));
-    assert!(built("Loja.Dominio").exists(), "saída:\n{}", ui.output());
-    assert!(!built("Loja.Api").exists());
+    // Under `bin/Debug/<framework>/`, whichever framework the installed SDK targets.
+    let built = |name: &str| {
+        let frameworks = fs::read_dir(root.join(format!("{name}/bin/Debug"))).into_iter().flatten();
+        frameworks.flatten().any(|framework| framework.path().join(format!("{name}.dll")).exists())
+    };
+    assert!(built("Loja.Dominio"), "saída:\n{}", ui.output());
+    assert!(!built("Loja.Api"));
 }
