@@ -128,8 +128,7 @@ impl Workspace {
             Some(text) => text.to_string(),
             None => {
                 let path = from.to_path_buf();
-                let reading = cx.background_spawn(async move { std::fs::read_to_string(path) });
-                reading.await.unwrap_or_default()
+                cx.background_spawn(async move { read_text(&path) }).await
             }
         };
         if !primary_type_matches(from, &text) {
@@ -199,6 +198,11 @@ impl Workspace {
         });
         self.schedule_session_save(cx);
     }
+}
+
+/// The file's text, or nothing if it cannot be read. Runs on a background thread.
+fn read_text(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
 }
 
 fn name_of(path: &Path) -> String {
