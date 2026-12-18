@@ -14,7 +14,7 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::config::session::RunChoice;
+use olaria_core::config::session::{RunChoice, StartupMode};
 
 use super::{EditorView, RunOptions};
 use crate::{
@@ -37,6 +37,8 @@ impl EditorView {
         self.run_options = options;
         self.run_choice = choice;
         self.fix_run_choice();
+        self.follow_selection(cx);
+        self.sync_explorer_startup(cx);
         cx.notify();
     }
 
@@ -64,6 +66,8 @@ impl EditorView {
     ) {
         change(&mut self.run_choice);
         self.fix_run_choice();
+        self.follow_selection(cx);
+        self.sync_explorer_startup(cx);
         cx.notify();
     }
 
@@ -140,8 +144,12 @@ impl EditorView {
             item(name.into(), choice.release == release, RunChoice { release, ..choice.clone() })
         });
         let projects = self.run_options.projects.iter().map(|project| {
-            let change =
-                RunChoice { project: Some(project.file.clone()), profile: None, ..choice.clone() };
+            let change = RunChoice {
+                project: Some(project.file.clone()),
+                profile: None,
+                startup: StartupMode::Single,
+                ..choice.clone()
+            };
             item(project.name.clone(), choice.project.as_ref() == Some(&project.file), change)
         });
         let projects: Vec<_> = projects.collect();

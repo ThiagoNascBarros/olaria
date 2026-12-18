@@ -110,6 +110,9 @@ pub struct ExplorerPanel {
     clipboard: Option<Clip>,
     /// A build or a program is running.
     busy: bool,
+    /// The project Start runs, shown in bold, and the projects that can run.
+    startup: Option<PathBuf>,
+    runnable: Vec<PathBuf>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
 }
@@ -140,6 +143,8 @@ impl ExplorerPanel {
             naming: None,
             clipboard: None,
             busy: false,
+            startup: None,
+            runnable: Vec::new(),
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
         };
@@ -308,6 +313,28 @@ impl ExplorerPanel {
         cx.notify();
     }
 
+    /// The startup project, in bold, and the projects "Definir como projeto de inicialização"
+    /// is offered on.
+    pub fn set_startup(
+        &mut self,
+        startup: Option<PathBuf>,
+        runnable: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.startup != startup || self.runnable != runnable {
+            self.startup = startup;
+            self.runnable = runnable;
+            // The rows are drawn by the tree: it has to be told.
+            self.tree.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        }
+    }
+
+    /// The project shown in bold, for tests.
+    pub fn startup(&self) -> Option<&Path> {
+        self.startup.as_deref()
+    }
+
     pub fn set_busy(&mut self, busy: bool) {
         self.busy = busy;
     }
@@ -361,14 +388,14 @@ impl ExplorerPanel {
         Some(Target { kind, path: node.path.clone(), project: node.project.clone() })
     }
 
-    fn menu_context(&self) -> MenuContext {
+    fn menu_context(&self, target: &Target) -> MenuContext {
         MenuContext {
             ready: self.ready,
             // Something kept that is still there.
             has_clipboard: self.clipboard.as_ref().is_some_and(|clip| clip.path().exists()),
             solution_kind: self.solution.kind,
-            // The startup project arrives with OLARIA-020.
-            is_startup: false,
+            is_startup: self.startup.as_ref() == Some(&target.path),
+            is_runnable: self.runnable.contains(&target.path),
             is_busy: self.busy,
         }
     }
@@ -378,7 +405,7 @@ impl ExplorerPanel {
         let id = self.tree.read(cx).entry(index)?.item().id.clone();
         self.tree.update(cx, |tree, cx| tree.set_selected_index(Some(index), cx));
         let target = self.target_of(&id)?;
-        let items = menu_for(&target, &self.menu_context());
+        let items = menu_for(&target, &self.menu_context(&target));
         Some((target, items))
     }
 
@@ -387,7 +414,7 @@ impl ExplorerPanel {
         let Some(target) = self.selected_id(cx).and_then(|id| self.target_of(&id)) else {
             return;
         };
-        if offers(&menu_for(&target, &self.menu_context()), command) {
+        if offers(&menu_for(&target, &self.menu_context(&target)), command) {
             self.run(command, target, cx);
         }
     }
@@ -573,6 +600,7 @@ impl Render for ExplorerPanel {
         // The name field takes the place of one node's label.
         let editing = Rc::new(self.naming_field(cx));
         // A cut item, and what is inside it, is shown faded until it is pasted.
+        let startup = self.startup.clone();
         let cut = match &self.clipboard {
             Some(Clip::Cut(path)) => Some(path.clone()),
             _ => None,
@@ -616,7 +644,12 @@ impl Render for ExplorerPanel {
                         (true, true) => Some(gpui_kit::component::IconName::ChevronDown),
                         (true, false) => Some(gpui_kit::component::IconName::ChevronRight),
                     };
-                    let is_strong = matches!(node.kind, NodeKind::Solution | NodeKind::Project);
+                    // As in Visual Studio: the solution and the startup project in bold.
+                    let is_strong = match node.kind {
+                        NodeKind::Solution => true,
+                        NodeKind::Project => startup.as_ref() == Some(&node.path),
+                        _ => false,
+                    };
                     let is_cut = cut.as_ref().is_some_and(|cut| node.path.starts_with(cut));
                     let this = this.clone();
                     let editing = editing.clone();
