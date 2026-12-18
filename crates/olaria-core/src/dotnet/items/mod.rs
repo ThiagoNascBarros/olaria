@@ -67,7 +67,10 @@ impl NewItem {
         let folder = parts.iter().fold(self.folder.clone(), |folder, part| folder.join(part));
         let file_name = with_extension(typed, template);
         let stem = file_name.strip_suffix(template.extension).unwrap_or_else(|| {
-            Path::new(&file_name).file_stem().and_then(|s| s.to_str()).unwrap_or(&file_name)
+            Path::new(&file_name)
+                .file_stem()
+                .and_then(std::ffi::OsStr::to_str)
+                .unwrap_or(&file_name)
         });
         let type_name = to_identifier(stem);
         let is_code = template.extension == ".cs" || template.id == TemplateId::RazorPage;
