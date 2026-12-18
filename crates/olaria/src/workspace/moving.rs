@@ -30,19 +30,29 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let explorer = editor.read(cx).explorer().clone();
-        let existing = match plan_move(&source, &dest) {
-            // Pasting where it already is only takes the mark off.
-            MovePlan::Noop => {
-                return explorer.update(cx, |explorer, cx| explorer.clear_clipboard(cx));
-            }
-            MovePlan::Invalid(error) => return notify_error(error.to_string(), window, cx),
-            MovePlan::Move { .. } => None,
-            MovePlan::Conflict { existing } => Some(existing),
-        };
+        let explorer = editor.read(cx).explorer().downgrade();
         let trash = self.dirs.trash();
         let editor = editor.downgrade();
+        // The plan reads the disk, so it is made in the background, before the window is updated.
+        let planning = cx.background_spawn({
+            let (source, dest) = (source.clone(), dest.clone());
+            async move { plan_move(&source, &dest) }
+        });
         cx.spawn_in(window, async move |this, cx| {
+            let existing = match planning.await {
+                // Pasting where it already is only takes the mark off.
+                MovePlan::Noop => {
+                    explorer.update(cx, |explorer, cx| explorer.clear_clipboard(cx)).ok();
+                    return;
+                }
+                MovePlan::Invalid(error) => {
+                    this.update_in(cx, |_, window, cx| notify_error(error.to_string(), window, cx))
+                        .ok();
+                    return;
+                }
+                MovePlan::Move { .. } => None,
+                MovePlan::Conflict { existing } => Some(existing),
+            };
             let choice = match &existing {
                 None => None,
                 Some(existing) => {
