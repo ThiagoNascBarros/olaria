@@ -415,3 +415,24 @@ fn a_folder_is_not_pasted_inside_itself() {
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     ui.shot("103-colar-pasta-nela-mesma");
 }
+
+#[test]
+fn paste_on_the_solution_node_pastes_next_to_the_sln() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let solution_dir = ui.home.join("projetos/Loja");
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+    });
+    ui.settle();
+
+    ui.click("Program.cs");
+    ui.press("ctrl-c");
+    ui.right_click("Solução Loja");
+    assert!(ui.shows("Colar"));
+    ui.click("Colar");
+    assert!(solution_dir.join("Program.cs").is_file());
+    ui.shot("104-colar-na-solucao");
+}

@@ -1,5 +1,7 @@
 //! "Copiar" and "Colar" in the tree.
 
+use std::path::Path;
+
 use gpui_kit::{AppContext as _, Context, Entity, Window};
 use olaria_core::files::copy_into;
 
@@ -28,8 +30,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A `.sln` file is not a folder: nothing to paste into.
-        let Some(dest) = folder_of(&target).filter(|dest| dest.is_dir()) else { return };
+        // Solution pastes into the folder that holds the `.sln` (as in Visual Studio).
+        // The `.sln` file itself is not a folder, so `folder_of` cannot be used for it.
+        let dest = match target.kind {
+            TargetKind::Solution => target.path.parent().map(Path::to_path_buf),
+            _ => folder_of(&target),
+        };
+        let Some(dest) = dest.filter(|dest| dest.is_dir()) else { return };
         let explorer = editor.read(cx).explorer().clone();
         let Some(clip) = explorer.read(cx).clipboard().cloned() else { return };
         if !clip.path().exists() {
