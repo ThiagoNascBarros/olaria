@@ -39,7 +39,10 @@ case "$1 $2" in
   "new sln") echo "<Solution></Solution>" > "$out/$name.slnx"; echo "solução criada" ;;
   "new console") mkdir -p "$out"; echo "<Project/>" > "$out/$name.csproj"
     printf '\357\273\277Console.WriteLine("Hello, World!");\n' > "$out/Program.cs"; echo "projeto criado" ;;
-  sln*) echo "<Solution><Project Path=\"$4\" /></Solution>" > "$2"; echo "projeto adicionado" ;;
+  "sln "*) case "$3" in
+      add) sed -i "s#</Solution>#<Project Path=\"$4\" /></Solution>#" "$2"; echo "projeto adicionado" ;;
+      remove) sed -i "s#<Project Path=\"$4\" />##" "$2"; echo "projeto removido" ;;
+    esac ;;
   build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
 esac

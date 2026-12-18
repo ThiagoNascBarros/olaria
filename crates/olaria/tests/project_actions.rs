@@ -1,4 +1,4 @@
-//! Commands of the solution and project nodes in the tree (OLARIA-018).
+//! Commands of the solution and project nodes in the tree (OLARIA-018 and OLARIA-019).
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 
@@ -120,4 +120,49 @@ fn building_a_project_builds_only_that_project() {
     let built = |name: &str| root.join(format!("{name}/bin/Debug/net10.0/{name}.dll"));
     ui.wait_until("a compilação terminar", |_| built("Loja.Dominio").exists());
     assert!(!built("Loja.Api").exists());
+}
+
+fn projects_in(solution: &std::path::Path) -> Vec<String> {
+    let solution = olaria_core::dotnet::solution::Solution::open(solution).unwrap();
+    solution.projects().iter().map(|project| project.name.clone()).collect()
+}
+
+#[test]
+fn adds_a_new_project_to_the_open_solution() {
+    let (mut ui, root) = two_projects();
+    ui.right_click("Solução Loja");
+    ui.click("Adicionar");
+    ui.click("Novo projeto...");
+    assert!(ui.shows("Adicionar projeto"));
+    ui.fill("name", "Loja.Testes");
+    ui.shot("113-adicionar-projeto");
+    ui.click("Adicionar projeto");
+    ui.wait_until("o projeto entrar na solução", |ui| ui.shows("Loja.Testes"));
+
+    let csproj = root.join("Loja.Testes/Loja.Testes.csproj");
+    assert!(csproj.is_file());
+    assert_eq!(projects_in(&root.join("Loja.slnx")), ["Loja.Api", "Loja.Dominio", "Loja.Testes"]);
+    let hidden = fs::read_dir(&root).unwrap().flatten();
+    assert!(hidden.into_iter().all(|e| !e.file_name().to_string_lossy().starts_with('.')));
+    ui.shot("114-projeto-adicionado");
+}
+
+#[test]
+fn removing_a_project_keeps_its_files_and_closes_its_tabs() {
+    let (mut ui, root) = two_projects();
+    ui.click("Loja.Dominio");
+    ui.press("right");
+    ui.double_click("Program.cs");
+    ui.right_click("Loja.Dominio");
+    ui.click("Remover da solução");
+    assert!(ui.shows("Remover Loja.Dominio"));
+    ui.shot("115-remover-projeto");
+    ui.click("Remover");
+    ui.wait_until("o projeto sair da árvore", |ui| !ui.shows("Loja.Dominio"));
+
+    assert_eq!(projects_in(&root.join("Loja.slnx")), ["Loja.Api"]);
+    assert!(root.join("Loja.Dominio/Loja.Dominio.csproj").is_file());
+    let workspace = ui.workspace.clone();
+    let tabs = ui.with(|_, cx| workspace.read(cx).editor().unwrap().read(cx).documents().count());
+    assert_eq!(tabs, 0);
 }
