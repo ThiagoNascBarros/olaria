@@ -52,3 +52,31 @@ fn delete_asks_with_a_danger_button() {
         assert_eq!(*answer.borrow(), Some(expected), "{button}");
     }
 }
+
+#[test]
+fn a_move_conflict_has_three_answers() {
+    use olaria_core::files::ConflictChoice;
+    let mut ui = Ui::new();
+    let answers = [
+        ("Substituir", Some(ConflictChoice::Replace)),
+        ("Manter os dois", Some(ConflictChoice::KeepBoth)),
+        ("Cancelar", None),
+    ];
+    for (button, expected) in answers {
+        let answer = Rc::new(RefCell::new(None));
+        let slot = answer.clone();
+        ui.with(move |window, cx| {
+            window
+                .spawn(cx, async move |cx| {
+                    let choice = olaria::dialogs::ask_move_conflict("Pedido.cs", cx).await;
+                    *slot.borrow_mut() = Some(choice);
+                })
+                .detach();
+        });
+        ui.settle();
+        assert!(ui.shows("Mover Pedido.cs"));
+        ui.click(button);
+        assert_eq!(*answer.borrow(), Some(expected), "{button}");
+        assert!(!ui.shows("Manter os dois"));
+    }
+}

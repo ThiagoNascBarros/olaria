@@ -63,6 +63,7 @@ actions!([
     ExplorerCopy,
     ExplorerCut,
     ExplorerPaste,
+    ExplorerCancelCut,
 ]);
 
 /// Interface size, as a percentage.
@@ -135,6 +136,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-c", ExplorerCopy, Some("Explorer")),
         KeyBinding::new("ctrl-x", ExplorerCut, Some("Explorer")),
         KeyBinding::new("ctrl-v", ExplorerPaste, Some("Explorer")),
+        KeyBinding::new("escape", ExplorerCancelCut, Some("Explorer")),
         // The Menu key, next to the right Ctrl, does what Shift+F10 does.
         KeyBinding::new("menu", menu::ShowContextMenu, Some("Explorer")),
     ]);

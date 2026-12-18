@@ -38,8 +38,8 @@ use super::context_menu::{
 };
 use crate::{
     actions::{
-        ExplorerCopy, ExplorerCut, ExplorerDelete, ExplorerNewItem, ExplorerOpen, ExplorerPaste,
-        ExplorerRename,
+        ExplorerCancelCut, ExplorerCopy, ExplorerCut, ExplorerDelete, ExplorerNewItem,
+        ExplorerOpen, ExplorerPaste, ExplorerRename,
     },
     assets::AppIcon,
     theme::{accents, ui},
@@ -569,6 +569,11 @@ impl Render for ExplorerPanel {
         });
         let field = field.and_then(|id| Some((id.clone(), self.naming_field(&id, cx)?)));
         let field = Rc::new(std::cell::RefCell::new(field));
+        // A cut item, and what is inside it, is shown faded until it is pasted.
+        let cut = match &self.clipboard {
+            Some(Clip::Cut(path)) => Some(path.clone()),
+            _ => None,
+        };
         v_flex()
             .size_full()
             .py_1()
@@ -594,6 +599,10 @@ impl Render for ExplorerPanel {
             .on_action(cx.listener(|this, _: &ExplorerPaste, _, cx| {
                 this.run_on_selected(ExplorerCommand::Paste, cx);
             }))
+            .on_action(cx.listener(|this, _: &ExplorerCancelCut, _, cx| match this.clipboard {
+                Some(Clip::Cut(_)) => this.clear_clipboard(cx),
+                _ => cx.propagate(),
+            }))
             .child(
                 tree(&self.tree, move |index, entry, selected, _, cx| {
                     let id = entry.item().id.clone();
@@ -605,6 +614,7 @@ impl Render for ExplorerPanel {
                         (true, false) => Some(gpui_kit::component::IconName::ChevronRight),
                     };
                     let is_strong = matches!(node.kind, NodeKind::Solution | NodeKind::Project);
+                    let is_cut = cut.as_ref().is_some_and(|cut| node.path.starts_with(cut));
                     let this = this.clone();
                     let field = field.clone();
                     let shown = id.clone();
@@ -613,6 +623,7 @@ impl Render for ExplorerPanel {
                         .text_size(ui(13.))
                         .px_2()
                         .selected(selected)
+                        .when(is_cut, |row| row.opacity(0.5))
                         .on_click(move |event, _, cx| {
                             if event.click_count() == 2 {
                                 this.update(cx, |this, cx| this.open(&id, cx)).ok();
