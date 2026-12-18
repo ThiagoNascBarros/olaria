@@ -4,9 +4,9 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, SharedString, Styled as _, Subscription, Window,
-    anchored,
+    Anchor, AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, SharedString, Styled as _, Subscription,
+    WeakEntity, Window, anchored,
     component::{
         ActiveTheme as _, Sizable as _,
         input::{Input, InputEvent, InputState},
@@ -182,12 +182,13 @@ impl ExplorerPanel {
         self.naming.as_ref().map(Naming::shown_id)
     }
 
-    /// The field drawn in place of the label of the node `id`, if it is being named.
+    /// The field drawn in place of the label of the node `id`, if it is being named. It is built
+    /// again for each drawing (the list may draw a row more than once), so it only keeps data.
     pub(super) fn naming_field(
         &self,
         id: &SharedString,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<NameField> {
         let naming = self.naming.as_ref()?;
         if *id != naming.shown_id() {
             return None;
@@ -202,7 +203,30 @@ impl ExplorerPanel {
             (None, true) => (theme.warning, Some((WINDOWS_WARNING.into(), theme.warning))),
             (None, false) => (theme.ring, None),
         };
-        let note = note.map(|(text, color)| {
+        Some(NameField {
+            input: naming.input.clone(),
+            border,
+            note,
+            popover: theme.popover,
+            explorer: cx.weak_entity(),
+        })
+    }
+}
+
+/// The name field of the tree: the input, its border and the note under it.
+pub(super) struct NameField {
+    input: Entity<InputState>,
+    border: Hsla,
+    note: Option<(SharedString, Hsla)>,
+    popover: Hsla,
+    explorer: WeakEntity<ExplorerPanel>,
+}
+
+impl NameField {
+    pub(super) fn element(&self, cx: &App) -> AnyElement {
+        let _ = cx;
+        let explorer = self.explorer.clone();
+        let note = self.note.clone().map(|(text, color)| {
             deferred(
                 anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(4.)).child(
                     div()
@@ -212,7 +236,7 @@ impl ExplorerPanel {
                         .rounded(ui(4.))
                         .border_1()
                         .border_color(color)
-                        .bg(theme.popover)
+                        .bg(self.popover)
                         .text_color(color)
                         .text_size(ui(12.))
                         .child(text),
@@ -220,20 +244,20 @@ impl ExplorerPanel {
             )
             .with_priority(1)
         });
-        Some(
-            div()
-                .flex_1()
-                .min_w_0()
-                .capture_key_down(cx.listener(Self::on_naming_key))
-                .child(
-                    Input::new(&naming.input)
-                        .id("tree-name")
-                        .aria_label("Nome")
-                        .xsmall()
-                        .border_color(border),
-                )
-                .children(note)
-                .into_any_element(),
-        )
+        div()
+            .flex_1()
+            .min_w_0()
+            .capture_key_down(move |event, window, cx| {
+                explorer.update(cx, |this, cx| this.on_naming_key(event, window, cx)).ok();
+            })
+            .child(
+                Input::new(&self.input)
+                    .id("tree-name")
+                    .aria_label("Nome")
+                    .xsmall()
+                    .border_color(self.border),
+            )
+            .children(note)
+            .into_any_element()
     }
 }
