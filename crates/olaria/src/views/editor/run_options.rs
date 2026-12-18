@@ -70,7 +70,16 @@ impl EditorView {
     /// Status bar text during a long-running job.
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
         self.busy = busy;
+        if busy.is_some() {
+            self.note = None;
+        }
         self.sync_explorer_busy(cx);
+        cx.notify();
+    }
+
+    /// How the last job ended, in the status bar until the next one starts.
+    pub fn set_note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.note = Some(note.into());
         cx.notify();
     }
 

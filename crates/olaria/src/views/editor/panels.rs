@@ -178,6 +178,10 @@ impl EditorView {
         cx.notify();
     }
 
+    pub fn packages(&self) -> Option<&Entity<PackagesPanel>> {
+        self.packages.as_ref().map(|(panel, _)| panel)
+    }
+
     /// Shows the packages panel; with `project`, on that project.
     pub fn show_packages(
         &mut self,

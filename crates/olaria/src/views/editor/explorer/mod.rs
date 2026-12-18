@@ -571,12 +571,7 @@ impl Render for ExplorerPanel {
         let explorer = this.clone();
         let focus_handle = self.focus_handle.clone();
         // The name field takes the place of one node's label.
-        let field = self.naming.as_ref().map(|naming| match naming.place {
-            NamePlace::NewChild => pending_id(&naming.id),
-            NamePlace::Rename => naming.id.clone(),
-        });
-        let field = field.and_then(|id| Some((id.clone(), self.naming_field(&id, cx)?)));
-        let field = Rc::new(std::cell::RefCell::new(field));
+        let editing = Rc::new(self.naming_field(cx));
         // A cut item, and what is inside it, is shown faded until it is pasted.
         let cut = match &self.clipboard {
             Some(Clip::Cut(path)) => Some(path.clone()),
@@ -624,8 +619,12 @@ impl Render for ExplorerPanel {
                     let is_strong = matches!(node.kind, NodeKind::Solution | NodeKind::Project);
                     let is_cut = cut.as_ref().is_some_and(|cut| node.path.starts_with(cut));
                     let this = this.clone();
-                    let field = field.clone();
+                    let editing = editing.clone();
                     let shown = id.clone();
+                    let field = match editing.as_ref() {
+                        Some((editing, field)) if *editing == shown => Some(field.element(cx)),
+                        _ => None,
+                    };
                     ListItem::new(index)
                         .h(ui(26.))
                         .text_size(ui(13.))
@@ -648,17 +647,14 @@ impl Render for ExplorerPanel {
                                         .children(arrow.map(|arrow| Icon::new(arrow).xsmall())),
                                 )
                                 .child(Icon::new(icon).small().text_color(color))
-                                .map(|row| {
-                                    let mut field = field.borrow_mut();
-                                    match field.take_if(|(editing, _)| *editing == shown) {
-                                        Some((_, field)) => row.flex_1().child(field),
-                                        None => row.child(
-                                            div()
-                                                .truncate()
-                                                .when(is_strong, |label| label.font_semibold())
-                                                .child(entry.item().label.clone()),
-                                        ),
-                                    }
+                                .map(|row| match field {
+                                    Some(field) => row.flex_1().child(field),
+                                    None => row.child(
+                                        div()
+                                            .truncate()
+                                            .when(is_strong, |label| label.font_semibold())
+                                            .child(entry.item().label.clone()),
+                                    ),
                                 }),
                         )
                 })

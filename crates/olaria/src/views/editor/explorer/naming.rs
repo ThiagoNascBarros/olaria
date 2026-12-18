@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, SharedString, Styled as _, Subscription, Window,
-    anchored,
+    IntoElement, KeyDownEvent, ParentElement as _, SharedString, Styled as _, Subscription,
+    WeakEntity, Window, anchored,
     component::{
         ActiveTheme as _, Sizable as _,
         input::{Input, InputEvent, InputState},
@@ -137,6 +137,8 @@ impl ExplorerPanel {
         self.tree.update(cx, |tree, cx| {
             let index = tree.index_of(&shown);
             tree.set_selected_index(index, cx);
+            // The rows are the same when the node was already selected: draw the field anyway.
+            cx.notify();
         });
     }
 
@@ -174,26 +176,38 @@ impl ExplorerPanel {
         }
     }
 
-    /// The field drawn in place of the label of the node `id`, if it is being named.
-    pub(super) fn naming_field(
-        &self,
-        id: &SharedString,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    /// What the field needs to be drawn, and the id of the node it replaces.
+    pub(super) fn naming_field(&self, cx: &mut Context<Self>) -> Option<(SharedString, Field)> {
         let naming = self.naming.as_ref()?;
         let shown = match naming.place {
             NamePlace::NewChild => pending_id(&naming.id),
             NamePlace::Rename => naming.id.clone(),
         };
-        if *id != shown {
-            return None;
-        }
+        let field = Field {
+            input: naming.input.clone(),
+            error: naming.error.clone(),
+            explorer: cx.weak_entity(),
+        };
+        Some((shown, field))
+    }
+}
+
+/// The name field. The list may draw a row more than once (the first one is also measured), so
+/// the element is built again for each drawing.
+pub(super) struct Field {
+    input: Entity<InputState>,
+    error: Option<SharedString>,
+    explorer: WeakEntity<ExplorerPanel>,
+}
+
+impl Field {
+    pub(super) fn element(&self, cx: &App) -> AnyElement {
         let theme = cx.theme();
-        let border = match naming.error {
+        let border = match self.error {
             Some(_) => theme.danger,
             None => theme.ring,
         };
-        let error = naming.error.clone().map(|error| {
+        let error = self.error.clone().map(|error| {
             deferred(
                 anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(4.)).child(
                     div()
@@ -211,20 +225,21 @@ impl ExplorerPanel {
             )
             .with_priority(1)
         });
-        Some(
-            div()
-                .flex_1()
-                .min_w_0()
-                .capture_key_down(cx.listener(Self::on_naming_key))
-                .child(
-                    Input::new(&naming.input)
-                        .id("tree-name")
-                        .aria_label("Nome")
-                        .xsmall()
-                        .border_color(border),
-                )
-                .children(error)
-                .into_any_element(),
-        )
+        let explorer = self.explorer.clone();
+        div()
+            .flex_1()
+            .min_w_0()
+            .capture_key_down(move |event, window, cx| {
+                explorer.update(cx, |this, cx| this.on_naming_key(event, window, cx)).ok();
+            })
+            .child(
+                Input::new(&self.input)
+                    .id("tree-name")
+                    .aria_label("Nome")
+                    .xsmall()
+                    .border_color(border),
+            )
+            .children(error)
+            .into_any_element()
     }
 }

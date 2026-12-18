@@ -503,7 +503,7 @@ impl Workspace {
         self.open_terminal(command, window, cx);
     }
 
-    fn open_terminal(
+    pub(super) fn open_terminal(
         &mut self,
         command: TerminalCommand,
         window: &mut Window,
@@ -536,6 +536,12 @@ impl Workspace {
         let Some(editor) = self.editor().cloned() else { return };
         let dotnet = self.dotnet.clone();
         editor.update(cx, |editor, cx| editor.show_packages(dotnet, None, window, cx));
+    }
+
+    /// Paths in the recent list, from the disk, for tests.
+    pub fn recent_paths(&self) -> Vec<PathBuf> {
+        let entries = self.recents.list().unwrap_or_default();
+        entries.into_iter().map(|entry| entry.path).collect()
     }
 
     /// Text of the open terminals, for tests.

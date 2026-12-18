@@ -48,7 +48,7 @@ fn right_click_on_a_file_selects_it_and_offers_open() {
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
     assert!(ui.shows("Abrir"));
     // Commands not ready yet stay hidden.
-    assert!(!ui.shows("Copiar caminho completo"));
+    assert!(ui.shows("Copiar caminho completo"));
     assert!(ui.shows("Recortar"));
     assert!(ui.shows("Renomear"));
     assert!(ui.shows("Excluir"));
@@ -59,15 +59,16 @@ fn right_click_on_a_file_selects_it_and_offers_open() {
 }
 
 #[test]
-fn nodes_without_ready_commands_open_no_menu() {
+fn project_menu_hides_commands_of_later_features() {
     let mut ui = Ui::new();
     ui.project_without_tabs();
 
     ui.right_click("Loja.Cli");
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Loja.Cli"));
     assert!(!ui.shows("Abrir"));
+    assert!(ui.shows("Recompilar"));
     assert!(!ui.shows("Remover da solução"));
-    assert!(!ui.shows("Recompilar"));
+    assert!(!ui.shows("Definir como projeto de inicialização"));
 }
 
 #[test]

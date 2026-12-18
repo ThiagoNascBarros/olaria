@@ -166,6 +166,16 @@ impl Ready {
             .with(ExplorerCommand::Cut)
             .with(ExplorerCommand::Copy)
             .with(ExplorerCommand::Paste)
+            .with(ExplorerCommand::CopyFullPath)
+            .with(ExplorerCommand::OpenInFileManager)
+            .with(ExplorerCommand::OpenInTerminal)
+            .with(ExplorerCommand::Build)
+            .with(ExplorerCommand::Rebuild)
+            .with(ExplorerCommand::Clean)
+            .with(ExplorerCommand::RestorePackages)
+            .with(ExplorerCommand::ManagePackages)
+            .with(ExplorerCommand::EditProjectFile)
+            .with(ExplorerCommand::RenameSolution)
     }
 
     pub fn all() -> Self {

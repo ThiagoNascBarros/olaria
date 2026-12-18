@@ -1,0 +1,123 @@
+//! Commands of the solution and project nodes in the tree (OLARIA-018).
+#![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
+#![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
+
+mod common;
+
+use std::{fs, path::PathBuf};
+
+use common::Ui;
+
+const SOLUTION: &str = "<Solution>\n  <Project Path=\"Loja.Api/Loja.Api.csproj\" />\n  \
+                        <Project Path=\"Loja.Dominio/Loja.Dominio.csproj\" />\n</Solution>\n";
+const PROJECT: &str = "<Project Sdk=\"Microsoft.NET.Sdk\">\n</Project>\n";
+
+/// A solution with two projects, written by hand and opened.
+fn two_projects() -> (Ui, PathBuf) {
+    let mut ui = Ui::new();
+    let root = ui.home.join("projetos/Loja");
+    for name in ["Loja.Api", "Loja.Dominio"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+        fs::write(root.join(format!("{name}/{name}.csproj")), PROJECT).unwrap();
+        fs::write(root.join(format!("{name}/Program.cs")), "class P {}\n").unwrap();
+    }
+    fs::write(root.join("Loja.slnx"), SOLUTION).unwrap();
+    ui.open_solution(root.join("Loja.slnx"));
+    (ui, root)
+}
+
+fn clipboard(ui: &mut Ui) -> Option<String> {
+    ui.with(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+#[test]
+fn copy_full_path_and_edit_project_file() {
+    let (mut ui, root) = two_projects();
+    ui.right_click("Loja.Api");
+    ui.shot("107-menu-do-projeto");
+    ui.click("Copiar caminho completo");
+    let csproj = root.join("Loja.Api/Loja.Api.csproj");
+    assert_eq!(clipboard(&mut ui), Some(csproj.to_string_lossy().into_owned()));
+
+    ui.right_click("Loja.Dominio");
+    ui.click("Editar arquivo de projeto");
+    let workspace = ui.workspace.clone();
+    let open = ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().read(cx);
+        let active = editor.active().unwrap().read(cx);
+        active.document().path().to_path_buf()
+    });
+    assert_eq!(open, root.join("Loja.Dominio/Loja.Dominio.csproj"));
+    ui.shot("108-editar-arquivo-de-projeto");
+}
+
+#[test]
+fn manage_packages_opens_on_the_project_clicked() {
+    let (mut ui, root) = two_projects();
+    ui.right_click("Loja.Dominio");
+    ui.click("Gerenciar pacotes NuGet...");
+    let workspace = ui.workspace.clone();
+    let chosen = ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().read(cx);
+        editor.packages().unwrap().read(cx).project().map(PathBuf::from)
+    });
+    assert_eq!(chosen, Some(root.join("Loja.Dominio/Loja.Dominio.csproj")));
+    ui.shot("109-pacotes-do-projeto");
+}
+
+#[test]
+fn renaming_the_solution_keeps_tabs_and_recents() {
+    let (mut ui, root) = two_projects();
+    ui.click("Loja.Api");
+    ui.press("right");
+    ui.double_click("Program.cs");
+    ui.right_click("Solução Loja");
+    ui.click("Renomear");
+    assert!(ui.shows("Nome"));
+    ui.type_text("Mercado");
+    ui.shot("110-renomear-solucao");
+    ui.press("enter");
+
+    assert!(root.join("Mercado.slnx").is_file());
+    assert!(!root.join("Loja.slnx").exists());
+    assert!(ui.shows("Solução Mercado"));
+    let workspace = ui.workspace.clone();
+    let tabs = ui.with(|_, cx| workspace.read(cx).editor().unwrap().read(cx).documents().count());
+    assert_eq!(tabs, 1);
+    let renamed = root.join("Mercado.slnx");
+    ui.wait_until("o recente mudar", |ui| {
+        let workspace = ui.workspace.clone();
+        ui.with(|_, cx| workspace.read(cx).recent_paths()).contains(&renamed)
+    });
+    let recents = ui.with(|_, cx| workspace.read(cx).recent_paths());
+    assert!(!recents.contains(&root.join("Loja.slnx")), "{recents:?}");
+    ui.shot("111-solucao-renomeada");
+}
+
+#[test]
+#[ignore = "usa o SDK do .NET"]
+fn building_a_project_builds_only_that_project() {
+    let mut ui =
+        Ui::with_dotnet(|_| olaria_core::dotnet::Dotnet::locate(&std::env::home_dir().unwrap()));
+    let root = ui.home.join("Loja");
+    let dotnet = |arguments: &[&str]| {
+        let mut command = std::process::Command::new("dotnet");
+        let output = command.args(arguments).current_dir(&root).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    fs::create_dir_all(&root).unwrap();
+    dotnet(&["new", "sln", "--format", "slnx", "-n", "Loja"]);
+    dotnet(&["new", "classlib", "-n", "Loja.Api", "-o", "Loja.Api"]);
+    dotnet(&["new", "classlib", "-n", "Loja.Dominio", "-o", "Loja.Dominio"]);
+    dotnet(&["sln", "Loja.slnx", "add", "Loja.Api", "Loja.Dominio"]);
+    ui.open_solution(root.join("Loja.slnx"));
+
+    ui.right_click("Loja.Dominio");
+    // "Compilar" is also in the menu bar: the first item of the context menu is chosen by keys.
+    ui.press("down");
+    ui.shot("112-compilar-so-o-projeto");
+    ui.press("enter");
+    let built = |name: &str| root.join(format!("{name}/bin/Debug/net10.0/{name}.dll"));
+    ui.wait_until("a compilação terminar", |_| built("Loja.Dominio").exists());
+    assert!(!built("Loja.Api").exists());
+}
