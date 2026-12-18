@@ -56,12 +56,6 @@ pub async fn configure_startup(
                     }))
                     .child(Radio::new("current").label("Seleção atual"))
                     .child(Radio::new("single").label("Projeto de inicialização único"))
-                    .child(
-                        Radio::new("multiple")
-                            .label("Vários projetos de inicialização")
-                            .tooltip("Em breve")
-                            .disabled(true),
-                    )
                     .on_click(move |index, window, _| {
                         let mode = match index {
                             0 => StartupMode::CurrentSelection,
@@ -111,6 +105,13 @@ pub async fn configure_startup(
                         .gap_3()
                         .child(modes)
                         .child(div().pl(ui(24.)).child(list))
+                        // As in Visual Studio, after the single project and its list.
+                        .child(
+                            Radio::new("multiple")
+                                .label("Vários projetos de inicialização")
+                                .tooltip("Em breve")
+                                .disabled(true),
+                        )
                         .child(div().text_sm().text_color(cx.theme().muted_foreground).child(hint)),
                 )
                 .footer(DialogFooter::new().child(h_flex().gap_2().child(cancel).child(apply)))
