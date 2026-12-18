@@ -122,6 +122,16 @@ impl Ui {
         self.with(|_, cx| workspace.read(cx).terminal_text(cx))
     }
 
+    pub fn output(&mut self) -> String {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).output_text(cx))
+    }
+
+    pub fn is_building(&mut self) -> bool {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).is_building())
+    }
+
     pub fn errors(&mut self) -> Vec<String> {
         let workspace = self.workspace.clone();
         self.with(|_, cx| workspace.read(cx).problem_codes(cx))
