@@ -46,14 +46,21 @@ pub fn copy_into(source: &Path, dest_dir: &Path) -> Result<PathBuf, FileOpError>
     let original = source.file_name().map(|name| name.to_string_lossy().into_owned());
     let name = copy_name(dest_dir, &original.unwrap_or_default(), metadata.is_dir());
     let target = dest_dir.join(&name);
+    copy_as(source, &target)?;
+    Ok(target)
+}
+
+/// Copies `source` to `target`, putting it together in a hidden temporary folder next to it and
+/// renaming it at the end.
+pub(crate) fn copy_as(source: &Path, target: &Path) -> Result<(), FileOpError> {
+    let dest_dir = target.parent().unwrap_or(Path::new("."));
     let staging = tempfile::Builder::new()
         .prefix(".olaria-")
         .tempdir_in(dest_dir)
         .map_err(FileOpError::io(dest_dir))?;
-    let built = staging.path().join(&name);
+    let built = staging.path().join(target.file_name().unwrap_or_default());
     copy_entry(source, &built)?;
-    fs::rename(&built, &target).map_err(FileOpError::io(&target))?;
-    Ok(target)
+    fs::rename(&built, target).map_err(FileOpError::io(target))
 }
 
 fn copy_entry(source: &Path, target: &Path) -> Result<(), FileOpError> {

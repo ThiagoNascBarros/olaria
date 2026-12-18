@@ -18,6 +18,8 @@ pub enum FileOpError {
     Exists(String),
     #[error("Não é possível colar uma pasta dentro dela mesma.")]
     IntoItself,
+    #[error("A lixeira fica em outro disco: não foi possível substituir {0}.")]
+    NoTrash(String),
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
 }

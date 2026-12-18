@@ -55,6 +55,25 @@ pub fn project_traits(file: &Path) -> ProjectTraits {
     ProjectTraits { is_executable: is_executable && !is_test, is_web, is_test }
 }
 
+/// Whether the project lists its source files by hand: an old-style project (no `Sdk`) or one with
+/// `<Compile Include=…>`. Moving files then needs the `.csproj` edited too.
+pub fn lists_compile_items(csproj: &Path) -> bool {
+    let text = fs::read_to_string(csproj).unwrap_or_default();
+    let Ok(document) = roxmltree::Document::parse(text.trim_start_matches('\u{feff}')) else {
+        return false;
+    };
+    let root = document.root_element();
+    let has_sdk = root.attribute("Sdk").is_some()
+        || root.children().any(|node| node.has_tag_name("Sdk"))
+        || root
+            .children()
+            .any(|node| node.has_tag_name("Import") && node.attribute("Sdk").is_some());
+    !has_sdk
+        || document
+            .descendants()
+            .any(|node| node.has_tag_name("Compile") && node.attribute("Include").is_some())
+}
+
 /// Projects that can be started.
 pub fn startup_projects(solution: &Solution) -> Vec<Project> {
     let runnable =
@@ -205,6 +224,25 @@ mod tests {
         let file = dir.join("A.csproj");
         fs::write(&file, text).unwrap();
         Project { name: "A".into(), file, exists: true }
+    }
+
+    #[test]
+    fn tells_projects_that_list_their_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let check = |body: &str| {
+            let file = dir.path().join("Loja.csproj");
+            fs::write(&file, body).unwrap();
+            lists_compile_items(&file)
+        };
+        assert!(!check("<Project Sdk=\"Microsoft.NET.Sdk\" />"));
+        assert!(!check("<Project><Sdk Name=\"Microsoft.NET.Sdk\" /></Project>"));
+        let listed = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><Compile Include=\"A.cs\" /></ItemGroup></Project>";
+        assert!(check(listed));
+        let removed = "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><Compile Remove=\"A.cs\" /></ItemGroup></Project>";
+        assert!(!check(removed));
+        let old = "<Project ToolsVersion=\"15.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\"><ItemGroup><Compile Include=\"A.cs\" /></ItemGroup></Project>";
+        assert!(check(old));
+        assert!(!check("não é xml"));
     }
 
     #[test]
