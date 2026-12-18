@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use crate::{
     debug::breakpoint::Breakpoint,
     editing::document::hash,
-    files::remap,
     support::fs::{read_json, write_atomic, write_json},
 };
 
@@ -21,28 +20,6 @@ pub struct Session {
     pub active: Option<PathBuf>,
     pub run: RunChoice,
     pub breakpoints: Vec<Breakpoint>,
-}
-
-impl Session {
-    /// Points everything at `from`, or inside it, to the same place in `to`, after a rename.
-    pub fn remap_paths(&mut self, from: &Path, to: &Path) {
-        let moved = |path: &mut PathBuf| {
-            if let Some(new) = remap(path, from, to) {
-                *path = new;
-            }
-        };
-        self.documents.iter_mut().for_each(|document| moved(&mut document.path));
-        self.active.iter_mut().for_each(moved);
-        self.run.project.iter_mut().for_each(moved);
-        self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
-    }
-
-    /// Forgets everything at `path`, or inside it, after it was deleted.
-    pub fn forget_under(&mut self, path: &Path) {
-        self.documents.retain(|document| !document.path.starts_with(path));
-        self.active = self.active.take().filter(|active| !active.starts_with(path));
-        self.breakpoints.retain(|point| !point.path.starts_with(path));
-    }
 }
 
 /// What the Start button runs.
@@ -119,43 +96,6 @@ impl SessionStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn remap_paths_moves_documents_run_and_breakpoints() {
-        let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
-        let mut session = Session {
-            documents: vec![
-                OpenDocument { path: "/a/Mod/P.cs".into(), cursor: (0, 0), unsaved: None },
-                OpenDocument { path: "/a/Modelos/P.cs".into(), cursor: (0, 0), unsaved: None },
-            ],
-            active: Some("/a/Mod/P.cs".into()),
-            run: RunChoice { project: Some("/a/Mod/M.csproj".into()), ..Default::default() },
-            breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
-        };
-        session.remap_paths(Path::new("/a/Mod"), Path::new("/a/Dominio"));
-        let paths: Vec<_> = session.documents.iter().map(|d| d.path.clone()).collect();
-        assert_eq!(paths, [PathBuf::from("/a/Dominio/P.cs"), "/a/Modelos/P.cs".into()]);
-        assert_eq!(session.active, Some("/a/Dominio/P.cs".into()));
-        assert_eq!(session.run.project, Some("/a/Dominio/M.csproj".into()));
-        assert_eq!(session.breakpoints, [point("/a/Dominio/P.cs"), point("/a/Outro.cs")]);
-    }
-
-    #[test]
-    fn forget_under_drops_documents_and_breakpoints_inside() {
-        let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
-        let document =
-            |path: &str| OpenDocument { path: path.into(), cursor: (0, 0), unsaved: None };
-        let mut session = Session {
-            documents: vec![document("/a/Mod/P.cs"), document("/a/Modelos/P.cs")],
-            active: Some("/a/Mod/P.cs".into()),
-            run: RunChoice::default(),
-            breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
-        };
-        session.forget_under(Path::new("/a/Mod"));
-        assert_eq!(session.documents, [document("/a/Modelos/P.cs")]);
-        assert_eq!(session.active, None);
-        assert_eq!(session.breakpoints, [point("/a/Outro.cs")]);
-    }
 
     #[test]
     fn each_solution_has_its_own_session() {
