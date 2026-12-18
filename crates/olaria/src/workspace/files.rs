@@ -46,7 +46,7 @@ impl Workspace {
             ExplorerCommand::Rename => self.rename_item(editor, target, window, cx),
             ExplorerCommand::Delete => self.delete_item(editor, target, window, cx),
             ExplorerCommand::Copy => self.copy_item(editor, target, cx),
-            ExplorerCommand::Cut => {} // OLARIA-017
+            ExplorerCommand::Cut => self.cut_item(editor, target, cx),
             ExplorerCommand::Paste => self.paste_item(editor, target, window, cx),
             ExplorerCommand::CopyFullPath => {}      // OLARIA-018
             ExplorerCommand::OpenInFileManager => {} // OLARIA-018

@@ -1,10 +1,14 @@
 //! Right-click menu of the "Soluções" tree (OLARIA-011).
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
+#![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 
 mod common;
 
 use common::Ui;
-use olaria::{actions::CloseDocument, views::editor::Ready};
+use olaria::{
+    actions::CloseDocument,
+    views::editor::{Clip, Ready},
+};
 
 impl Ui {
     /// Creates `Loja.Cli` through the UI and closes `Program.cs`, so its name is only in the tree.
@@ -44,7 +48,8 @@ fn right_click_on_a_file_selects_it_and_offers_open() {
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
     assert!(ui.shows("Abrir"));
     // Commands not ready yet stay hidden.
-    assert!(!ui.shows("Recortar"));
+    assert!(!ui.shows("Copiar caminho completo"));
+    assert!(ui.shows("Recortar"));
     assert!(ui.shows("Renomear"));
     assert!(ui.shows("Excluir"));
 
@@ -91,12 +96,10 @@ fn shortcuts_of_unready_commands_do_nothing() {
     ui.project_without_tabs();
     ui.click("Program.cs");
 
-    for keys in ["ctrl-x", "ctrl-shift-a"] {
-        ui.press(keys);
-        assert_eq!(ui.open_tabs(), 0, "{keys}");
-        assert!(ui.home.join("projetos/Loja/Loja.Cli/Program.cs").exists(), "{keys}");
-        assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"), "{keys}");
-    }
+    ui.press("ctrl-shift-a");
+    assert_eq!(ui.open_tabs(), 0);
+    assert!(ui.home.join("projetos/Loja/Loja.Cli/Program.cs").exists());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
 }
 
 /// The final layout of each menu, with every command on, as the next features will leave it.
@@ -414,4 +417,99 @@ fn a_folder_is_not_pasted_inside_itself() {
     ui.press("ctrl-v");
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     ui.shot("103-colar-pasta-nela-mesma");
+}
+
+impl Ui {
+    /// Adds `Modelos/Pedido.cs` and an empty `Servicos` to `Loja.Cli` and shows them in the tree.
+    fn project_with_models(&mut self) -> std::path::PathBuf {
+        self.project_without_tabs();
+        let project = self.home.join("projetos/Loja/Loja.Cli");
+        std::fs::create_dir(project.join("Modelos")).unwrap();
+        std::fs::create_dir(project.join("Servicos")).unwrap();
+        std::fs::write(project.join("Modelos/Pedido.cs"), "class Pedido\n{\n}\n").unwrap();
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().clone();
+            editor
+                .update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+        });
+        self.settle();
+        project
+    }
+
+    fn is_cut(&mut self) -> bool {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().read(cx);
+            matches!(editor.explorer().read(cx).clipboard(), Some(Clip::Cut(_)))
+        })
+    }
+}
+
+#[test]
+fn cut_and_paste_moves_the_open_file_with_its_breakpoint() {
+    let mut ui = Ui::new();
+    let project = ui.project_with_models();
+    let workspace = ui.workspace.clone();
+    ui.click("Modelos");
+    ui.press("right");
+    ui.double_click("Pedido.cs");
+    let old = project.join("Modelos/Pedido.cs");
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.toggle_breakpoint(&old, 1, cx));
+    });
+
+    ui.right_click("Pedido.cs");
+    ui.click("Recortar");
+    assert!(ui.is_cut());
+    ui.shot("104-recortado-esmaecido");
+    // Pasting where it already is only takes the mark off.
+    ui.click("Pedido.cs");
+    assert!(ui.is_cut());
+    ui.press("ctrl-v");
+    assert!(old.is_file());
+    assert!(!ui.is_cut());
+    ui.press("ctrl-x");
+    ui.press("escape");
+    assert!(!ui.is_cut());
+
+    ui.press("ctrl-x");
+    ui.right_click("Servicos");
+    ui.click("Colar");
+    let new = project.join("Servicos/Pedido.cs");
+    assert!(new.is_file() && !old.exists());
+    assert!(!ui.is_cut());
+    let (path, points) = ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().read(cx);
+        let panel = editor.documents().next().unwrap().read(cx);
+        let points: Vec<_> =
+            editor.debugger().read(cx).breakpoints().iter().map(|p| p.path.clone()).collect();
+        (panel.document().path().to_path_buf(), points)
+    });
+    assert_eq!(path, new);
+    assert_eq!(points, std::slice::from_ref(&new));
+    assert_eq!(ui.open_tabs(), 1);
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Pedido.cs"));
+    ui.shot("105-movido-para-servicos");
+}
+
+#[test]
+fn a_move_conflict_can_keep_both() {
+    let mut ui = Ui::new();
+    let project = ui.project_with_models();
+    std::fs::write(project.join("Servicos/Pedido.cs"), "// outro\n").unwrap();
+    ui.click("Modelos");
+    ui.press("right");
+    ui.click("Pedido.cs");
+    ui.press("ctrl-x");
+    ui.right_click("Servicos");
+    ui.click("Colar");
+    assert!(ui.shows("Mover Pedido.cs"));
+    ui.shot("106-conflito-ao-mover");
+    ui.click("Manter os dois");
+    assert_eq!(std::fs::read_to_string(project.join("Servicos/Pedido.cs")).unwrap(), "// outro\n");
+    assert!(project.join("Servicos/Pedido - Cópia.cs").is_file());
+    assert!(!project.join("Modelos/Pedido.cs").exists());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Pedido - Cópia.cs"));
 }
