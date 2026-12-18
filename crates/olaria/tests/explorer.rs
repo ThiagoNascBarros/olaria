@@ -5,7 +5,10 @@
 mod common;
 
 use common::Ui;
-use olaria::{actions::CloseDocument, views::editor::Clip};
+use olaria::{
+    actions::CloseDocument,
+    views::editor::{Clip, Ready},
+};
 
 impl Ui {
     /// Creates `Loja.Cli` through the UI and closes `Program.cs`, so its name is only in the tree.
