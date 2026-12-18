@@ -1,7 +1,6 @@
 //! "Soluções" panel: the tree of projects, folders and files.
 
 use std::{
-    cell::RefCell,
     collections::{HashMap, HashSet},
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -611,9 +610,9 @@ impl Render for ExplorerPanel {
         let explorer = this.clone();
         let focus_handle = self.focus_handle.clone();
         // The name field takes the place of one node's label.
-        let editing = Rc::new(RefCell::new(
+        let editing = Rc::new(
             self.naming_node().and_then(|id| self.naming_field(&id, cx).map(|field| (id, field))),
-        ));
+        );
         // A cut item, and what is inside it, is shown faded until it is pasted.
         let cut = match &self.clipboard {
             Some(Clip::Cut(path)) => Some(path.clone()),
@@ -663,13 +662,9 @@ impl Render for ExplorerPanel {
                     let this = this.clone();
                     let editing = editing.clone();
                     let shown = id.clone();
-                    let field = {
-                        let mut editing = editing.borrow_mut();
-                        if editing.as_ref().is_some_and(|(id, _)| *id == shown) {
-                            editing.take().map(|(_, field)| field)
-                        } else {
-                            None
-                        }
+                    let field = match editing.as_ref() {
+                        Some((editing, field)) if *editing == shown => Some(field.element(cx)),
+                        _ => None,
                     };
                     ListItem::new(index)
                         .h(ui(26.))
