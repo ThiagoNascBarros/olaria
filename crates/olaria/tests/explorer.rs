@@ -1,13 +1,11 @@
 //! Right-click menu of the "Soluções" tree (OLARIA-011).
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
+#![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 
 mod common;
 
 use common::Ui;
-use olaria::{
-    actions::CloseDocument,
-    views::editor::{Clip, Ready},
-};
+use olaria::{actions::CloseDocument, views::editor::Clip};
 
 impl Ui {
     /// Creates `Loja.Cli` through the UI and closes `Program.cs`, so its name is only in the tree.
