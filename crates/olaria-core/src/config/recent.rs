@@ -97,6 +97,16 @@ impl RecentStore {
         })
     }
 
+    /// After renaming the solution file: the entry keeps its date and pin under the new path.
+    pub fn replace(&self, old: &Path, new: &Path) -> io::Result<()> {
+        self.update(|entries| {
+            entries.retain(|entry| entry.path != new);
+            for entry in entries.iter_mut().filter(|entry| entry.path == old) {
+                entry.path = new.to_path_buf();
+            }
+        })
+    }
+
     pub fn remove(&self, path: &Path) -> io::Result<()> {
         self.update(|entries| entries.retain(|entry| entry.path != path))
     }
@@ -143,6 +153,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = RecentStore::new(dir.path().join("sub/recent.json"));
         (dir, store)
+    }
+
+    #[test]
+    fn replace_keeps_date_and_pin_under_the_new_path() {
+        let (_dir, store) = store();
+        store.touch(Path::new("/p/Loja.slnx"), at("2026-01-01T00:00:00Z")).unwrap();
+        store.set_pinned(Path::new("/p/Loja.slnx"), true).unwrap();
+        store.touch(Path::new("/p/Outra.slnx"), at("2026-01-02T00:00:00Z")).unwrap();
+        store.replace(Path::new("/p/Loja.slnx"), Path::new("/p/Mercado.slnx")).unwrap();
+
+        let entries = store.list().unwrap();
+        let summary: Vec<_> =
+            entries.iter().map(|e| (e.path.to_str().unwrap(), e.pinned)).collect();
+        assert_eq!(summary, [("/p/Outra.slnx", false), ("/p/Mercado.slnx", true)]);
+        assert_eq!(entries[1].opened, at("2026-01-01T00:00:00Z"));
     }
 
     #[test]

@@ -13,6 +13,7 @@ use olaria_core::{
     debug::dap::Launch,
     dotnet::{
         DotnetError,
+        commands::build_args,
         msbuild::{self, parse_diagnostic},
         solution::SolutionKind,
         testing,
@@ -28,12 +29,7 @@ use crate::views::editor::{
     DocumentPanel, EditorView, RunOptions, TerminalCommand, TerminalEvent, TerminalPanel,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BuildKind {
-    Build,
-    Rebuild,
-    Clean,
-}
+pub(super) use olaria_core::dotnet::commands::BuildKind;
 
 /// Build in progress, result of the last one and program running.
 #[derive(Default)]
@@ -129,15 +125,7 @@ impl Workspace {
     ) -> Option<Task<bool>> {
         let release = self.editor()?.read(cx).run_choice().release;
         let folder = target.parent().unwrap_or(&target).to_path_buf();
-        let verb = if kind == BuildKind::Clean { "clean" } else { "build" };
-        let mut arguments = vec![verb.into(), target.into_os_string()];
-        let configuration = if release { "Release" } else { "Debug" };
-        arguments.extend(["-c".into(), configuration.into(), "-nologo".into()]);
-        // The classic format, one line per error, is the one that can be parsed.
-        arguments.extend(["-v".into(), "minimal".into(), "-tl:off".into()]);
-        if kind == BuildKind::Rebuild {
-            arguments.push("--no-incremental".into());
-        }
+        let arguments = build_args(kind, &target, release);
         let commands = vec![DotnetCommand { arguments, folder }];
         let building = self.execute("Compilando...", commands, false, window, cx)?;
         Some(cx.spawn_in(window, async move |this, cx| {

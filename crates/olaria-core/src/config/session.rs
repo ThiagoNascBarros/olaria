@@ -114,11 +114,47 @@ impl SessionStore {
     pub fn save(&self, solution: &Path, session: &Session) -> io::Result<()> {
         write_json(&self.file(solution), session)
     }
+
+    /// After renaming the solution file: its session moves to the new name, with the paths that
+    /// pointed to the old file.
+    pub fn rename(&self, old: &Path, new: &Path) -> io::Result<()> {
+        let (from, to) = (self.file(old), self.file(new));
+        if !from.exists() {
+            return Ok(());
+        }
+        let mut session: Session = read_json(&from)?;
+        session.remap_paths(old, new);
+        write_json(&to, &session)?;
+        std::fs::remove_file(from)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_moves_the_session_to_the_new_solution_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(dir.path().join("sessions"));
+        let (old, new) = (Path::new("/p/Loja.slnx"), Path::new("/p/Mercado.slnx"));
+        store.rename(old, new).unwrap();
+        let session = Session {
+            documents: vec![OpenDocument {
+                path: "/p/Loja.Cli/Program.cs".into(),
+                cursor: (3, 1),
+                unsaved: None,
+            }],
+            active: Some("/p/Loja.slnx".into()),
+            ..Default::default()
+        };
+        store.save(old, &session).unwrap();
+        store.rename(old, new).unwrap();
+        let moved = store.load(new).unwrap();
+        assert_eq!(moved.documents[0].cursor, (3, 1));
+        assert_eq!(moved.active, Some(new.to_path_buf()));
+        assert!(!store.file(old).exists());
+    }
 
     #[test]
     fn remap_paths_moves_documents_run_and_breakpoints() {

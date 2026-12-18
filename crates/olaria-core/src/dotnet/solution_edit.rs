@@ -1,4 +1,4 @@
-//! Changes to the solution file: solution folders, and later projects and renaming.
+//! Changes to the solution file: solution folders, renaming, and later projects.
 //!
 //! Only the lines that change are touched: the rest of the file stays byte for byte.
 
@@ -31,6 +31,8 @@ pub enum SolutionEditError {
     MissingParent(String),
     #[error("Só arquivos .sln e .slnx têm pastas de solução.")]
     Unsupported,
+    #[error("Já existe {0} aqui.")]
+    FileExists(String),
     #[error(transparent)]
     Solution(#[from] SolutionError),
     #[error("Não foi possível gravar {}: {source}", path.display())]
@@ -215,9 +217,51 @@ pub(crate) fn new_guid() -> String {
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
+/// Renames the solution file, keeping its extension: `Mercado` or `Mercado.slnx` both give
+/// `Mercado.slnx`. The projects are referenced by relative paths, so nothing inside changes.
+pub fn rename_solution(file: &Path, new_name: &str) -> Result<PathBuf, SolutionEditError> {
+    let extension = file.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let suffix = format!(".{extension}");
+    let stem = new_name.trim();
+    let stem = match stem.len() > suffix.len() && stem.to_lowercase().ends_with(&suffix) {
+        true => &stem[..stem.len() - suffix.len()],
+        false => stem,
+    };
+    let name = format!("{stem}{suffix}");
+    validate_file_name(stem)?;
+    let target = file.with_file_name(&name);
+    if target == file {
+        return Ok(target);
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(SolutionEditError::FileExists(name));
+    }
+    let io = |source| SolutionEditError::Io { path: file.to_path_buf(), source };
+    fs::rename(file, &target).map_err(io)?;
+    Ok(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_solution_keeps_the_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Loja.slnx");
+        fs::write(&file, "<Solution />").unwrap();
+        let renamed = rename_solution(&file, "Mercado").unwrap();
+        assert_eq!(renamed, dir.path().join("Mercado.slnx"));
+        assert!(!file.exists());
+        assert_eq!(fs::read_to_string(&renamed).unwrap(), "<Solution />");
+        let again = rename_solution(&renamed, "Feira.slnx").unwrap();
+        assert_eq!(again, dir.path().join("Feira.slnx"));
+        fs::write(dir.path().join("Outra.slnx"), "").unwrap();
+        let taken = rename_solution(&again, "Outra").unwrap_err();
+        assert_eq!(taken.to_string(), "Já existe Outra.slnx aqui.");
+        assert!(rename_solution(&again, "a/b").is_err());
+        assert!(again.exists());
+    }
 
     fn names(items: &[SolutionItem]) -> Vec<String> {
         let mut found = Vec::new();
