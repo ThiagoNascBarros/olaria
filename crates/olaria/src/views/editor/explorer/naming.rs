@@ -13,6 +13,7 @@ use gpui_kit::{
     },
     deferred, div, px,
 };
+use olaria_core::files::{names::WINDOWS_WARNING, windows_warning};
 
 use super::{ExplorerPanel, Target};
 use crate::{dialogs::Validate, theme::ui};
@@ -59,6 +60,16 @@ pub(super) struct Naming {
 /// Identifier of the node that holds the new name, under its parent.
 pub(super) fn pending_id(parent: &str) -> SharedString {
     format!("{parent}/+novo").into()
+}
+
+impl Naming {
+    /// Identifier of the node the field is drawn on.
+    fn shown_id(&self) -> SharedString {
+        match self.place {
+            NamePlace::NewChild => pending_id(&self.id),
+            NamePlace::Rename => self.id.clone(),
+        }
+    }
 }
 
 impl ExplorerPanel {
@@ -130,14 +141,6 @@ impl ExplorerPanel {
             self.load(&parent, cx);
         }
         self.rebuild(cx);
-        let shown = match place {
-            NamePlace::NewChild => pending_id(&parent),
-            NamePlace::Rename => parent,
-        };
-        self.tree.update(cx, |tree, cx| {
-            let index = tree.index_of(&shown);
-            tree.set_selected_index(index, cx);
-        });
     }
 
     /// Ends the field. A valid name is handed over, except with Esc.
@@ -174,6 +177,11 @@ impl ExplorerPanel {
         }
     }
 
+    /// Identifier of the node the field is on, while a name is typed.
+    pub(super) fn naming_node(&self) -> Option<SharedString> {
+        self.naming.as_ref().map(Naming::shown_id)
+    }
+
     /// The field drawn in place of the label of the node `id`, if it is being named.
     pub(super) fn naming_field(
         &self,
@@ -181,19 +189,20 @@ impl ExplorerPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let naming = self.naming.as_ref()?;
-        let shown = match naming.place {
-            NamePlace::NewChild => pending_id(&naming.id),
-            NamePlace::Rename => naming.id.clone(),
-        };
-        if *id != shown {
+        if *id != naming.shown_id() {
             return None;
         }
         let theme = cx.theme();
-        let border = match naming.error {
-            Some(_) => theme.danger,
-            None => theme.ring,
+        // A name that works on Linux but not on Windows only warns: Enter still accepts it.
+        let value = naming.input.read(cx).value();
+        let warning =
+            naming.error.is_none() && windows_warning(value.rsplit('/').next().unwrap_or(&value));
+        let (border, note) = match (&naming.error, warning) {
+            (Some(error), _) => (theme.danger, Some((error.clone(), theme.danger))),
+            (None, true) => (theme.warning, Some((WINDOWS_WARNING.into(), theme.warning))),
+            (None, false) => (theme.ring, None),
         };
-        let error = naming.error.clone().map(|error| {
+        let note = note.map(|(text, color)| {
             deferred(
                 anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(4.)).child(
                     div()
@@ -202,11 +211,11 @@ impl ExplorerPanel {
                         .py_1()
                         .rounded(ui(4.))
                         .border_1()
-                        .border_color(theme.danger)
+                        .border_color(color)
                         .bg(theme.popover)
-                        .text_color(theme.danger)
+                        .text_color(color)
                         .text_size(ui(12.))
-                        .child(error),
+                        .child(text),
                 ),
             )
             .with_priority(1)
@@ -223,7 +232,7 @@ impl ExplorerPanel {
                         .xsmall()
                         .border_color(border),
                 )
-                .children(error)
+                .children(note)
                 .into_any_element(),
         )
     }

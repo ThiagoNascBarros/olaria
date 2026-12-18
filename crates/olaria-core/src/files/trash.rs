@@ -27,16 +27,6 @@ impl Trash {
         Self { dir: dir.into() }
     }
 
-    /// `$XDG_DATA_HOME/Trash`, or `~/.local/share/Trash`. Takes the environment as a parameter,
-    /// so tests choose it.
-    pub fn for_user(env: impl Fn(&str) -> Option<String>) -> Option<Self> {
-        let data = env("XDG_DATA_HOME")
-            .filter(|dir| Path::new(dir).is_absolute())
-            .map(PathBuf::from)
-            .or_else(|| Some(PathBuf::from(env("HOME")?).join(".local/share")))?;
-        Some(Self::new(data.join("Trash")))
-    }
-
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -148,18 +138,6 @@ mod tests {
 
     fn info(trash: &Trash, name: &str) -> String {
         fs::read_to_string(trash.dir().join(format!("info/{name}.trashinfo"))).unwrap()
-    }
-
-    #[test]
-    fn trash_for_user_follows_xdg_data_home_or_home() {
-        let env = |pairs: &'static [(&str, &str)]| {
-            move |key: &str| pairs.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_string())
-        };
-        let xdg = Trash::for_user(env(&[("XDG_DATA_HOME", "/dados"), ("HOME", "/h")])).unwrap();
-        assert_eq!(xdg.dir(), Path::new("/dados/Trash"));
-        let home = Trash::for_user(env(&[("XDG_DATA_HOME", "relativo"), ("HOME", "/h")])).unwrap();
-        assert_eq!(home.dir(), Path::new("/h/.local/share/Trash"));
-        assert!(Trash::for_user(env(&[])).is_none());
     }
 
     #[test]
