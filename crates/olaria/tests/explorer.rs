@@ -280,6 +280,7 @@ fn rename_folder_moves_open_tab_and_breakpoint() {
     assert_eq!(points, std::slice::from_ref(&new));
     assert_eq!(ui.open_tabs(), 1);
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Dominio"));
+    assert!(ui.shows("Pedido.cs"), "a pasta renomeada continua aberta na árvore");
     ui.shot("94-pasta-renomeada");
 }
 
