@@ -1,6 +1,7 @@
 //! "Soluções" panel: the tree of projects, folders and files.
 
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -23,7 +24,10 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::dotnet::solution::{DirEntry, Solution, SolutionItem, SolutionKind};
+use olaria_core::{
+    dotnet::solution::{DirEntry, Solution, SolutionItem, SolutionKind},
+    files::remap,
+};
 
 mod menu;
 mod naming;
@@ -98,6 +102,9 @@ pub struct ExplorerPanel {
     solution: Solution,
     dirs: HashMap<PathBuf, Result<Vec<DirEntry>, SharedString>>,
     expanded: HashSet<SharedString>,
+    /// Folders that were open before a rename or move, by their new paths: they open again when
+    /// the tree shows them.
+    reopen: HashSet<PathBuf>,
     nodes: Rc<Nodes>,
     tree: Entity<TreeState>,
     /// Commands that already work, the only ones the menu and the shortcuts offer.
@@ -133,6 +140,7 @@ impl ExplorerPanel {
             solution,
             dirs: HashMap::new(),
             expanded: HashSet::new(),
+            reopen: HashSet::new(),
             nodes: Rc::default(),
             tree,
             ready: Ready::default(),
@@ -254,6 +262,22 @@ impl ExplorerPanel {
         }
     }
 
+    /// After a rename or move on disk: the open folders under `from`, or `from` itself, stay open
+    /// at the same place in `to`.
+    pub fn remap_expanded(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        let affected: Vec<(SharedString, PathBuf)> = self
+            .expanded
+            .iter()
+            .filter_map(|id| Some((id.clone(), self.nodes.get(id)?.path.clone())))
+            .filter(|(_, path)| remap(path, from, to).is_some())
+            .collect();
+        for (id, path) in affected {
+            self.expanded.remove(&id);
+            self.reopen.insert(remap(&path, from, to).unwrap_or(path));
+        }
+        cx.notify();
+    }
+
     /// Shows the solution read again, keeping the open nodes open.
     pub fn set_solution(&mut self, solution: Solution, cx: &mut Context<Self>) {
         self.solution = solution;
@@ -299,8 +323,24 @@ impl ExplorerPanel {
             }
         };
         self.nodes = Rc::new(builder.nodes);
+        let reopened: Vec<SharedString> = self
+            .nodes
+            .iter()
+            .filter(|(_, node)| self.reopen.remove(&node.path))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if !reopened.is_empty() {
+            // Built again, so the reopened folders show their children as soon as they are read.
+            self.expanded.extend(reopened.iter().cloned());
+            for id in &reopened {
+                self.load(id, cx);
+            }
+            return self.rebuild(cx);
+        }
+        // While a name is typed, its node is the selected one, as in Visual Studio.
+        let naming = self.naming_node();
         self.tree.update(cx, |tree, cx| {
-            let selected = tree.selected_item().map(|item| item.id.clone());
+            let selected = naming.or_else(|| tree.selected_item().map(|item| item.id.clone()));
             tree.set_items(vec![root], cx);
             let index = selected.and_then(|id| tree.index_of(&id));
             tree.set_selected_index(index, cx);
@@ -571,7 +611,9 @@ impl Render for ExplorerPanel {
         let explorer = this.clone();
         let focus_handle = self.focus_handle.clone();
         // The name field takes the place of one node's label.
-        let editing = Rc::new(self.naming_field(cx));
+        let editing = Rc::new(RefCell::new(
+            self.naming_node().and_then(|id| self.naming_field(&id, cx).map(|field| (id, field))),
+        ));
         // A cut item, and what is inside it, is shown faded until it is pasted.
         let cut = match &self.clipboard {
             Some(Clip::Cut(path)) => Some(path.clone()),
@@ -621,9 +663,13 @@ impl Render for ExplorerPanel {
                     let this = this.clone();
                     let editing = editing.clone();
                     let shown = id.clone();
-                    let field = match editing.as_ref() {
-                        Some((editing, field)) if *editing == shown => Some(field.element(cx)),
-                        _ => None,
+                    let field = {
+                        let mut editing = editing.borrow_mut();
+                        if editing.as_ref().is_some_and(|(id, _)| *id == shown) {
+                            editing.take().map(|(_, field)| field)
+                        } else {
+                            None
+                        }
                     };
                     ListItem::new(index)
                         .h(ui(26.))

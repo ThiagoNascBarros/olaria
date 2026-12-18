@@ -310,6 +310,15 @@ impl Ui {
         self.settle();
     }
 
+    /// Moves the pointer to the empty editor, so that no tree row is left under it.
+    pub fn park_pointer(&mut self) {
+        self.with(|window, cx| {
+            let position = gpui_kit::point(gpui_kit::px(400.), gpui_kit::px(400.));
+            window.pointer_move(position, None, cx);
+        });
+        self.settle();
+    }
+
     pub fn press(&mut self, keys: &str) {
         self.with(|window, cx| window.press(keys, cx));
         self.settle();
