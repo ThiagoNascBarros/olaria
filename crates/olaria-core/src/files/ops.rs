@@ -1,6 +1,7 @@
 //! Creating, renaming, copying and moving files and folders of the tree.
 
 use std::{
+    collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -25,12 +26,29 @@ impl FileOpError {
     }
 }
 
-/// `NovaPasta1`, `NovaPasta2`… the first one that does not exist in `parent`.
-pub fn suggest_folder_name(parent: &Path) -> String {
+/// Names of the entries directly inside `parent`. Empty when it cannot be read.
+///
+/// Read once, before a name is typed, so that checking each key press does no disk access.
+pub fn child_names(parent: &Path) -> HashSet<String> {
+    fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// `NovaPasta1`, `NovaPasta2`… the first one not in `names`.
+pub fn suggest_folder_name_among(names: &HashSet<String>) -> String {
     (1..)
         .map(|number| format!("NovaPasta{number}"))
-        .find(|name| !parent.join(name).exists())
+        .find(|name| !names.contains(name))
         .unwrap_or_default()
+}
+
+/// `NovaPasta1`, `NovaPasta2`… the first one that does not exist in `parent`.
+pub fn suggest_folder_name(parent: &Path) -> String {
+    suggest_folder_name_among(&child_names(parent))
 }
 
 /// Creates an empty folder. Fails if anything with that name is already there.
