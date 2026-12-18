@@ -220,7 +220,7 @@ pub(crate) fn new_guid() -> String {
 /// Renames the solution file, keeping its extension: `Mercado` or `Mercado.slnx` both give
 /// `Mercado.slnx`. The projects are referenced by relative paths, so nothing inside changes.
 pub fn rename_solution(file: &Path, new_name: &str) -> Result<PathBuf, SolutionEditError> {
-    let extension = file.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let extension = file.extension().and_then(std::ffi::OsStr::to_str).unwrap_or_default();
     let suffix = format!(".{extension}");
     let stem = new_name.trim();
     let cut = stem.len().checked_sub(suffix.len()).filter(|&cut| cut > 0);
