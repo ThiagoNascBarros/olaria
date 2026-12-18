@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::*;
+use crate::dotnet::msbuild::ProjectTraits;
 
 struct Project {
     _dir: tempfile::TempDir,
@@ -209,4 +210,24 @@ fn generated_code_builds_with_the_sdk() {
     }
     let built = std::process::Command::new("dotnet").arg("build").arg(&csproj).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stdout));
+}
+
+#[test]
+fn the_tree_shows_only_nodes_with_models() {
+    let console = available(&ProjectTraits::default());
+    assert_eq!(groups(&console), ["C#", "C#/Código", "C#/Dados", "C#/Geral", "C#/Web"]);
+    let web = available(&ProjectTraits { is_web: true, ..ProjectTraits::default() });
+    let web = groups(&web);
+    assert!(web.ends_with(&["C#/ASP.NET Core", "C#/ASP.NET Core/Código", "C#/ASP.NET Core/Web"]));
+}
+
+#[test]
+fn a_node_holds_the_models_below_it() {
+    let controller = template(TemplateId::ApiController);
+    assert_eq!(controller.group(), "C#/ASP.NET Core/Código");
+    assert!(in_group(controller, "C#") && in_group(controller, "C#/ASP.NET Core"));
+    assert!(!in_group(controller, "C#/Código") && !in_group(controller, "C#/ASP"));
+    assert_eq!(template(TemplateId::RazorPage).group(), "C#/ASP.NET Core/Web");
+    assert_eq!(template(TemplateId::Html).group(), "C#/Web");
+    assert!(catalog().iter().all(|template| !template.description().is_empty()));
 }
