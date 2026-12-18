@@ -108,6 +108,8 @@ pub struct ExplorerPanel {
     naming: Option<Naming>,
     /// What "Copiar" or "Recortar" kept for "Colar".
     clipboard: Option<Clip>,
+    /// A build or a program is running.
+    busy: bool,
     focus_handle: FocusHandle,
     _subscription: Subscription,
 }
@@ -137,6 +139,7 @@ impl ExplorerPanel {
             revealing: None,
             naming: None,
             clipboard: None,
+            busy: false,
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
         };
@@ -305,6 +308,10 @@ impl ExplorerPanel {
         cx.notify();
     }
 
+    pub fn set_busy(&mut self, busy: bool) {
+        self.busy = busy;
+    }
+
     pub fn clipboard(&self) -> Option<&Clip> {
         self.clipboard.as_ref()
     }
@@ -362,6 +369,7 @@ impl ExplorerPanel {
             solution_kind: self.solution.kind,
             // The startup project arrives with OLARIA-020.
             is_startup: false,
+            is_busy: self.busy,
         }
     }
 

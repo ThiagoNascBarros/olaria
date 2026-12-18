@@ -1,6 +1,9 @@
 //! "NuGet Packages" tab: search, install, update and remove.
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -93,6 +96,25 @@ impl PackagesPanel {
         };
         this.list(cx);
         this
+    }
+
+    /// Chooses the project that receives the packages, as "Gerenciar pacotes NuGet" of a project
+    /// does.
+    pub fn select_project(&mut self, file: &Path, cx: &mut Context<Self>) {
+        let Some(index) = self.projects.iter().position(|project| project.file == file) else {
+            return;
+        };
+        if index != self.project {
+            self.project = index;
+            self.installed.clear();
+            self.list(cx);
+        }
+        cx.notify();
+    }
+
+    /// The project that receives the packages.
+    pub fn project(&self) -> Option<&Path> {
+        self.projects.get(self.project).map(|project| project.file.as_path())
     }
 
     fn search(&mut self, cx: &mut Context<Self>) {

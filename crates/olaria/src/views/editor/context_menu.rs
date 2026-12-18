@@ -196,6 +196,8 @@ pub struct MenuContext {
     pub solution_kind: SolutionKind,
     /// The clicked project is already the startup project.
     pub is_startup: bool,
+    /// A build or a program is running: no other build starts.
+    pub is_busy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,6 +216,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         let enabled = match command {
             Paste => ctx.has_clipboard,
             SetAsStartup => !ctx.is_startup,
+            Build | Rebuild | Clean | RestorePackages => !ctx.is_busy,
             _ => true,
         };
         MenuItem::Command { command, label: command.label(), icon: command.icon(), enabled }
@@ -319,7 +322,7 @@ mod tests {
     }
 
     fn context(ready: Ready, solution_kind: SolutionKind) -> MenuContext {
-        MenuContext { ready, has_clipboard: true, solution_kind, is_startup: false }
+        MenuContext { ready, has_clipboard: true, solution_kind, is_startup: false, is_busy: false }
     }
 
     /// The menu as text: commands by name, `-` for separators and `Adicionar[...]` for submenus.
@@ -488,6 +491,7 @@ mod tests {
             has_clipboard: false,
             solution_kind: SolutionKind::Solution,
             is_startup: true,
+            is_busy: false,
         };
         let items = menu_for(&target(TargetKind::Project), &ctx);
         let enabled = |wanted: ExplorerCommand| {
@@ -499,6 +503,29 @@ mod tests {
         assert_eq!(enabled(Paste), Some(false));
         assert_eq!(enabled(SetAsStartup), Some(false));
         assert_eq!(enabled(Build), Some(true));
+    }
+
+    #[test]
+    fn build_commands_wait_while_something_builds_or_runs() {
+        let ctx = MenuContext {
+            ready: Ready::all(),
+            has_clipboard: false,
+            solution_kind: SolutionKind::Solution,
+            is_startup: false,
+            is_busy: true,
+        };
+        let items = menu_for(&target(TargetKind::Solution), &ctx);
+        let enabled = |wanted: ExplorerCommand| {
+            items.iter().find_map(|item| match item {
+                MenuItem::Command { command, enabled, .. } if *command == wanted => Some(*enabled),
+                _ => None,
+            })
+        };
+        for command in [Build, Rebuild, Clean, RestorePackages] {
+            assert_eq!(enabled(command), Some(false), "{command:?}");
+        }
+        assert_eq!(enabled(ManagePackages), Some(true));
+        assert_eq!(enabled(CopyFullPath), Some(true));
     }
 
     #[test]

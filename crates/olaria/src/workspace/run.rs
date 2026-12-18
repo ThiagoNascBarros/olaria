@@ -535,7 +535,7 @@ impl Workspace {
     pub(super) fn show_packages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.editor().cloned() else { return };
         let dotnet = self.dotnet.clone();
-        editor.update(cx, |editor, cx| editor.show_packages(dotnet, window, cx));
+        editor.update(cx, |editor, cx| editor.show_packages(dotnet, None, window, cx));
     }
 
     /// Text of the open terminals, for tests.
