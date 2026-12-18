@@ -163,6 +163,8 @@ impl Ready {
             .with(ExplorerCommand::NewSolutionFolder)
             .with(ExplorerCommand::Rename)
             .with(ExplorerCommand::Delete)
+            .with(ExplorerCommand::Copy)
+            .with(ExplorerCommand::Paste)
     }
 
     pub fn all() -> Self {

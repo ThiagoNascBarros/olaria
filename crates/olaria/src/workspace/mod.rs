@@ -1,6 +1,7 @@
 //! The Olaria window: wires the screens' events to the backend.
 
 mod autosave;
+mod clipboard;
 mod closing;
 mod debug;
 mod delete;
