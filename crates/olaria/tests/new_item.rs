@@ -134,3 +134,25 @@ fn web_projects_get_the_asp_net_core_node() {
     assert_eq!(ui.with(|_, cx| view.read(cx).selected()), Some(TemplateId::ApiController));
     ui.shot("88-novo-item-aspnet-core");
 }
+
+#[test]
+fn changing_the_category_or_searching_updates_the_suggested_name() {
+    let mut ui = Ui::new();
+    let (view, events) = dialog(&mut ui);
+    let name = |ui: &mut Ui| ui.with(|_, cx| view.read(cx).name(cx));
+    assert_eq!(name(&mut ui), "Class1.cs");
+
+    // Choosing another category selects its first model, and that model's name follows it.
+    ui.click("Dados");
+    assert_eq!(ui.with(|_, cx| view.read(cx).selected()), Some(TemplateId::Resources));
+    assert_eq!(name(&mut ui), "Resource1.resx");
+
+    // A search does the same.
+    ui.fill("new-item-search", "json");
+    assert_eq!(name(&mut ui), "JsonFile1.json");
+    let last = events.borrow().last().cloned();
+    assert_eq!(
+        last,
+        Some(NewItemEvent::Preview { template: TemplateId::Json, name: "JsonFile1.json".into() })
+    );
+}

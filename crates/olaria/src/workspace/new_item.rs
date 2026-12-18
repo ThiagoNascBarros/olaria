@@ -135,7 +135,8 @@ impl Workspace {
                 let item = destination.item(*template, name.clone());
                 let planning = cx.background_spawn(async move { item.plan() });
                 let view = view.downgrade();
-                cx.spawn(async move |_, cx| {
+                // Replacing the task cancels the previous preview, whatever order the answers come in.
+                self.new_item_preview = Some(cx.spawn(async move |_, cx| {
                     let plan = planning.await;
                     view.update(cx, |view, cx| match plan {
                         Ok(plan) => {
@@ -149,8 +150,7 @@ impl Workspace {
                         Err(error) => view.set_error(Some(error.to_string()), cx),
                     })
                     .ok();
-                })
-                .detach();
+                }));
             }
             NewItemEvent::Create { template, name } => {
                 let item = destination.item(*template, name.clone());
@@ -161,6 +161,7 @@ impl Workspace {
                     this.update_in(cx, |this, window, cx| match created {
                         Ok(paths) => {
                             this.new_item = None;
+                            this.new_item_preview = None;
                             window.close_dialog(cx);
                             if let Some(editor) = editor.upgrade() {
                                 this.on_item_created(&editor, paths, window, cx);

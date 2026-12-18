@@ -81,21 +81,24 @@ impl NewItemView {
         let first = offers.first().map(|offer| offer.suggested.clone()).unwrap_or_default();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar modelo"));
         let name = cx.new(|cx| InputState::new(window, cx).default_value(first));
-        let subscriptions = [
-            cx.subscribe(&search, |this, _, event: &InputEvent, cx| match event {
-                InputEvent::Change => this.filter(cx),
-                InputEvent::PressEnter { .. } => this.create(cx),
-                InputEvent::Focus | InputEvent::Blur => {}
-            }),
-            cx.subscribe(&name, |this, _, event: &InputEvent, cx| match event {
-                InputEvent::Change => {
-                    this.name_edited = true;
-                    this.ask_preview(cx);
-                }
-                InputEvent::PressEnter { .. } => this.create(cx),
-                InputEvent::Focus | InputEvent::Blur => {}
-            }),
-        ];
+        let subscriptions =
+            [
+                cx.subscribe_in(&search, window, |this, _, event: &InputEvent, window, cx| {
+                    match event {
+                        InputEvent::Change => this.filter(window, cx),
+                        InputEvent::PressEnter { .. } => this.create(cx),
+                        InputEvent::Focus | InputEvent::Blur => {}
+                    }
+                }),
+                cx.subscribe(&name, |this, _, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        this.name_edited = true;
+                        this.ask_preview(cx);
+                    }
+                    InputEvent::PressEnter { .. } => this.create(cx),
+                    InputEvent::Focus | InputEvent::Blur => {}
+                }),
+            ];
         name.update(cx, |name, cx| {
             name.focus(window, cx);
             name.select_all(window, cx);
@@ -114,7 +117,7 @@ impl NewItemView {
             error: None,
             _subscriptions: subscriptions,
         };
-        this.filter(cx);
+        this.filter(window, cx);
         this
     }
 
@@ -163,7 +166,7 @@ impl NewItemView {
     }
 
     /// A search looks at every model; without one, only the chosen category.
-    fn filter(&mut self, cx: &mut Context<Self>) {
+    fn filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().trim().to_lowercase();
         let keep = |offer: &Offer| match query.is_empty() {
             true => in_group(offer.template, self.group),
@@ -172,8 +175,9 @@ impl NewItemView {
         let before = self.selected();
         self.shown = (0..self.offers.len()).filter(|&index| keep(&self.offers[index])).collect();
         self.selected = 0;
+        // A new model suggests its name here too, as when the user picks it with the arrows.
         if self.selected() != before {
-            self.on_model_changed(cx);
+            self.on_model_changed_in(window, cx);
         }
         cx.notify();
     }
@@ -189,7 +193,7 @@ impl NewItemView {
         }
         self.group = group;
         self.search.update(cx, |search, cx| search.set_value("", window, cx));
-        self.filter(cx);
+        self.filter(window, cx);
     }
 
     fn choose(&mut self, position: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -198,10 +202,6 @@ impl NewItemView {
         }
         self.selected = position;
         self.on_model_changed_in(window, cx);
-    }
-
-    fn on_model_changed(&mut self, cx: &mut Context<Self>) {
-        self.ask_preview(cx);
     }
 
     /// Another model suggests its own name, unless the user already typed one.
