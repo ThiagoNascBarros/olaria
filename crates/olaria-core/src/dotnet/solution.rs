@@ -268,7 +268,7 @@ fn sort_items(items: &mut [SolutionItem]) {
 }
 
 /// Resolves `.` and `..` without touching the disk, for project paths that may not exist.
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for component in path.components() {
         match component {
