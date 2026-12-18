@@ -206,43 +206,73 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The session is saved under the old name first, so nothing is lost in the move.
-        if let Some((solution, session)) = self.session(cx)
-            && let Err(error) = self.sessions.save(&solution, &session)
-        {
-            eprintln!("Não foi possível guardar a sessão: {error}");
-        }
-        let new = match rename_solution(&old, name) {
-            Ok(new) => new,
-            Err(error) => return notify_error(error.to_string(), window, cx),
-        };
-        let solution = match Solution::open(&new) {
-            Ok(solution) => solution,
-            Err(error) => {
-                // The solution cannot be read under the new name: put the file back, so the disk,
-                // the tabs, the recents and the session keep pointing at the same path.
-                let old_name = old.file_name().map(|name| name.to_string_lossy().into_owned());
-                let undone = rename_solution(&new, &old_name.unwrap_or_default());
-                let message = match undone {
-                    Ok(_) => error.to_string(),
-                    Err(undo) => format!("{error}. O nome também não foi desfeito: {undo}"),
-                };
-                return notify_error(message, window, cx);
+        // The open session is read here; the disk work (saving, renaming, reading the solution)
+        // runs in the background, and the window is updated when it is done.
+        let session = self.session(cx);
+        let sessions = self.sessions.clone();
+        let name = name.to_owned();
+        let working = cx.background_spawn({
+            let old = old.clone();
+            async move {
+                // The session is saved under the old name first, so nothing is lost in the move.
+                if let Some((solution, session)) = session
+                    && let Err(error) = sessions.save(&solution, &session)
+                {
+                    eprintln!("Não foi possível guardar a sessão: {error}");
+                }
+                let new = rename_solution(&old, &name).map_err(|error| error.to_string())?;
+                match Solution::open(&new) {
+                    Ok(solution) => {
+                        let moved =
+                            sessions.rename(&old, &new).err().map(|error| error.to_string());
+                        Ok((new, solution, moved))
+                    }
+                    Err(error) => {
+                        // The solution cannot be read under the new name: put the file back, so the
+                        // disk, the tabs, the recents and the session keep pointing at the same path.
+                        let old_name =
+                            old.file_name().map(|name| name.to_string_lossy().into_owned());
+                        let undone = rename_solution(&new, &old_name.unwrap_or_default());
+                        Err(match undone {
+                            Ok(_) => error.to_string(),
+                            Err(undo) => format!("{error}. O nome também não foi desfeito: {undo}"),
+                        })
+                    }
+                }
             }
-        };
-        if let Err(error) = self.sessions.rename(&old, &new) {
-            notify_error(format!("Não foi possível mover a sessão: {error}"), window, cx);
-        }
-        editor.update(cx, |editor, cx| {
-            editor.remap_paths(&old, &new, cx);
-            editor.set_solution(solution, cx);
-            editor.explorer().update(cx, |explorer, cx| explorer.reveal(new.clone(), cx));
         });
-        if let Some((language, _)) = &self.language {
-            language.read(cx).did_rename_files(&[(old.clone(), new.clone())]);
-        }
-        self.last_session = Default::default();
-        self.update_recents(move |recents| recents.replace(&old, &new), window, cx);
-        self.schedule_session_save(cx);
+        let editor = editor.downgrade();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = working.await;
+            this.update_in(cx, |this, window, cx| match result {
+                Err(message) => notify_error(message, window, cx),
+                Ok((new, solution, moved)) => {
+                    if let Some(error) = moved {
+                        notify_error(
+                            format!("Não foi possível mover a sessão: {error}"),
+                            window,
+                            cx,
+                        );
+                    }
+                    if let Some(editor) = editor.upgrade() {
+                        editor.update(cx, |editor, cx| {
+                            editor.remap_paths(&old, &new, cx);
+                            editor.set_solution(solution, cx);
+                            editor
+                                .explorer()
+                                .update(cx, |explorer, cx| explorer.reveal(new.clone(), cx));
+                        });
+                    }
+                    if let Some((language, _)) = &this.language {
+                        language.read(cx).did_rename_files(&[(old.clone(), new.clone())]);
+                    }
+                    this.last_session = Default::default();
+                    this.update_recents(move |recents| recents.replace(&old, &new), window, cx);
+                    this.schedule_session_save(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 }
