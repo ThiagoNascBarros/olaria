@@ -116,7 +116,9 @@ fn building_a_project_builds_only_that_project() {
     ui.shot("112-compilar-so-o-projeto");
     // "Compilar" is also in the menu bar; "Recompilar" is only here, and builds the same way.
     ui.click("Recompilar");
+    assert!(ui.is_building(), "a compilação não começou");
+    ui.wait_seconds(300, "a compilação terminar", |ui| !ui.is_building());
     let built = |name: &str| root.join(format!("{name}/bin/Debug/net10.0/{name}.dll"));
-    ui.wait_seconds(240, "a compilação terminar", |_| built("Loja.Dominio").exists());
+    assert!(built("Loja.Dominio").exists(), "saída:\n{}", ui.output());
     assert!(!built("Loja.Api").exists());
 }
