@@ -1,5 +1,7 @@
 //! Questions to the user that can be awaited in async code.
 
+use std::rc::Rc;
+
 use gpui_kit::{
     App, AppContext as _, AsyncWindowContext, ParentElement as _, SharedString, Styled as _,
     Window,
@@ -71,6 +73,9 @@ pub async fn ask<T: Copy + 'static>(
     .ok()?;
     receiver.recv().await.ok()
 }
+
+/// Checks a name while it is typed: the error to show, or `None` if it is fine.
+pub type Validate = Rc<dyn Fn(&str) -> Option<String>>;
 
 /// Asks for a short text, which may be empty. `None` if the user gives up.
 pub async fn ask_text(

@@ -1,5 +1,9 @@
 //! Files and folders of the "Soluções" tree: names, creating, renaming, copying, moving and the trash.
 
 pub mod names;
+pub mod ops;
 
 pub use names::{FileNameError, validate_file_name, windows_warning};
+pub use ops::{
+    FileOpError, child_names, create_folder, suggest_folder_name, suggest_folder_name_among,
+};

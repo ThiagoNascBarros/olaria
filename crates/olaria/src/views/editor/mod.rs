@@ -32,7 +32,7 @@ use olaria_core::{
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
-pub use explorer::{ExplorerEvent, ExplorerPanel};
+pub use explorer::{ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;
@@ -211,6 +211,12 @@ impl EditorView {
 
     pub fn solution(&self) -> &Solution {
         &self.solution
+    }
+
+    /// Takes the solution read again after a change to its file, such as a new solution folder.
+    pub fn set_solution(&mut self, solution: Solution, cx: &mut Context<Self>) {
+        self.solution = solution.clone();
+        self.explorer.update(cx, |explorer, cx| explorer.set_solution(solution, cx));
     }
 
     pub fn explorer(&self) -> &Entity<ExplorerPanel> {

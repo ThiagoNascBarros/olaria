@@ -37,8 +37,10 @@ impl Workspace {
             // The same as a double click on the file.
             ExplorerCommand::Open => self.open_file(editor, target.path, None, window, cx),
             ExplorerCommand::NewItem => self.show_new_item(editor, target, window, cx),
-            ExplorerCommand::NewFolder => {}          // OLARIA-013
-            ExplorerCommand::NewSolutionFolder => {}  // OLARIA-013
+            ExplorerCommand::NewFolder => self.new_folder(editor, target, window, cx),
+            ExplorerCommand::NewSolutionFolder => {
+                self.new_solution_folder(editor, target, window, cx)
+            }
             ExplorerCommand::NewProject => {}         // OLARIA-019
             ExplorerCommand::ExistingProject => {}    // OLARIA-019
             ExplorerCommand::Rename => {}             // OLARIA-014

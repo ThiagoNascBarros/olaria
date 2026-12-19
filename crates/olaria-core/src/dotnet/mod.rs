@@ -4,6 +4,7 @@ pub mod namespaces;
 pub mod nuget;
 pub mod project;
 pub mod solution;
+pub mod solution_edit;
 pub mod testing;
 pub mod toolchain;
 

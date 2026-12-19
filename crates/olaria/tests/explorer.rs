@@ -166,3 +166,88 @@ fn new_item_refuses_an_existing_name() {
     let program = ui.home.join("projetos/Loja/Loja.Cli/Program.cs");
     assert!(std::fs::read_to_string(program).unwrap().contains("Hello, World!"));
 }
+
+#[test]
+fn new_folder_is_named_in_the_tree_and_selected() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    ui.click("Adicionar");
+    ui.click("Nova pasta");
+    // No window: the field is in the tree, with the suggested name.
+    assert!(ui.shows("Nome"));
+    assert!(!ui.shows("Cancelar"));
+    ui.park_pointer();
+    ui.shot("88-nova-pasta");
+    ui.type_text("Modelos");
+    ui.press("enter");
+
+    assert!(ui.home.join("projetos/Loja/Loja.Cli/Modelos").is_dir());
+    assert!(!ui.shows("Nome"));
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Modelos"));
+    ui.shot("89-nova-pasta-criada");
+}
+
+#[test]
+fn windows_warning_shows_in_the_field_without_blocking_enter() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    ui.click("Adicionar");
+    ui.click("Nova pasta");
+    ui.type_text("CON");
+    ui.park_pointer();
+    ui.shot("93-nova-pasta-aviso-windows");
+    ui.press("enter");
+    assert!(ui.home.join("projetos/Loja/Loja.Cli/CON").is_dir());
+    assert!(!ui.shows("Nome"));
+}
+
+#[test]
+fn invalid_folder_name_keeps_the_field_and_escape_gives_up() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let project = ui.home.join("projetos/Loja/Loja.Cli");
+    std::fs::create_dir(project.join("Modelos")).unwrap();
+
+    ui.right_click("Loja.Cli");
+    ui.click("Adicionar");
+    ui.click("Nova pasta");
+    ui.type_text("Modelos");
+    ui.press("enter");
+    assert!(ui.shows("Nome"), "o nome repetido não fecha o campo");
+    ui.shot("90-nova-pasta-nome-existente");
+
+    ui.press("escape");
+    assert!(!ui.shows("Nome"));
+    let folders =
+        std::fs::read_dir(&project).unwrap().filter(|e| e.as_ref().unwrap().path().is_dir());
+    assert_eq!(folders.count(), 1, "Esc não cria nada");
+}
+
+#[test]
+fn new_solution_folder_is_written_to_the_slnx() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    // As `dotnet new sln` writes it: one element per line.
+    let file = ui.home.join("projetos/Loja/Loja.slnx");
+    let before = "<Solution>\n  <Project Path=\"Loja.Cli/Loja.Cli.csproj\" />\n</Solution>\n";
+    std::fs::write(&file, before).unwrap();
+
+    ui.right_click("Solução Loja");
+    ui.click("Adicionar");
+    ui.click("Nova pasta de solução");
+    ui.type_text("Testes");
+    ui.shot("91-nova-pasta-de-solucao");
+    ui.press("enter");
+
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(
+        after,
+        "<Solution>\n  <Project Path=\"Loja.Cli/Loja.Cli.csproj\" />\n  <Folder Name=\"/Testes/\" />\n</Solution>\n"
+    );
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Testes"));
+    ui.shot("92-pasta-de-solucao-criada");
+}

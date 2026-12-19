@@ -26,8 +26,12 @@ use gpui_kit::{
 use olaria_core::dotnet::solution::{DirEntry, Solution, SolutionItem, SolutionKind};
 
 mod menu;
+mod naming;
+
+pub use naming::{NamePlace, NameRequest, OnName};
 
 use menu::{fill_menu, offers};
+use naming::{Naming, pending_id};
 
 use super::context_menu::{
     ExplorerCommand, MenuContext, MenuItem, Ready, Target, TargetKind, menu_for,
@@ -60,6 +64,8 @@ enum NodeKind {
     File,
     /// The folder could not be read.
     Error,
+    /// A new folder whose name is being typed.
+    Pending,
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +89,8 @@ pub struct ExplorerPanel {
     ready: Ready,
     /// Item to select as soon as its folder is read.
     revealing: Option<PathBuf>,
+    /// Name being typed in the tree.
+    naming: Option<Naming>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
 }
@@ -110,6 +118,7 @@ impl ExplorerPanel {
             tree,
             ready: Ready::default(),
             revealing: None,
+            naming: None,
             focus_handle: cx.focus_handle(),
             _subscription: subscription,
         };
@@ -192,15 +201,15 @@ impl ExplorerPanel {
             if selected {
                 self.revealing = None;
                 cx.notify();
+                return;
             }
-            return;
         }
         let closed: Vec<SharedString> = self
             .nodes
             .keys()
             .filter(|id| !self.expanded.contains(*id))
             .filter(|id| {
-                self.dir_of(id).is_some_and(|dir| target.starts_with(&dir) && dir != target)
+                self.holder_of(id).is_some_and(|dir| target.starts_with(&dir) && dir != target)
             })
             .cloned()
             .collect();
@@ -212,6 +221,23 @@ impl ExplorerPanel {
         for id in &closed {
             self.load(id, cx);
         }
+        // Solution folders need no reading: their children are already in the tree.
+        self.reveal_step(cx);
+    }
+
+    /// What a node holds: its folder on disk, or the names of a solution folder.
+    fn holder_of(&self, id: &SharedString) -> Option<PathBuf> {
+        match self.nodes.get(id)?.kind {
+            NodeKind::SolutionFolder => self.nodes.get(id).map(|node| node.path.clone()),
+            _ => self.dir_of(id),
+        }
+    }
+
+    /// Shows the solution read again, keeping the open nodes open.
+    pub fn set_solution(&mut self, solution: Solution, cx: &mut Context<Self>) {
+        self.solution = solution;
+        self.rebuild(cx);
+        self.reveal_step(cx);
     }
 
     /// Reads one folder again, if the tree shows it.
@@ -227,6 +253,12 @@ impl ExplorerPanel {
             expanded: &self.expanded,
             nodes: Nodes::default(),
             project: None,
+            folder: PathBuf::new(),
+            pending: self
+                .naming
+                .as_ref()
+                .filter(|naming| naming.place == NamePlace::NewChild)
+                .map(|naming| naming.id.clone()),
         };
         let solution = &self.solution;
         let label = match solution.kind {
@@ -246,8 +278,10 @@ impl ExplorerPanel {
             }
         };
         self.nodes = Rc::new(builder.nodes);
+        // While a name is typed, its node is the selected one, as in Visual Studio.
+        let naming = self.naming_node();
         self.tree.update(cx, |tree, cx| {
-            let selected = tree.selected_item().map(|item| item.id.clone());
+            let selected = naming.or_else(|| tree.selected_item().map(|item| item.id.clone()));
             tree.set_items(vec![root], cx);
             let index = selected.and_then(|id| tree.index_of(&id));
             tree.set_selected_index(index, cx);
@@ -285,7 +319,7 @@ impl ExplorerPanel {
             NodeKind::MissingProject => TargetKind::MissingProject,
             NodeKind::Folder => TargetKind::Folder,
             NodeKind::File => TargetKind::File,
-            NodeKind::Error => return None,
+            NodeKind::Error | NodeKind::Pending => return None,
         };
         Some(Target { kind, path: node.path.clone(), project: node.project.clone() })
     }
@@ -342,6 +376,10 @@ struct Builder<'a> {
     nodes: Nodes,
     /// Project being built, for the nodes inside it.
     project: Option<PathBuf>,
+    /// Solution folder being built, as the relative path of its names.
+    folder: PathBuf,
+    /// Node that shows a new child with a field for its name, first among its children.
+    pending: Option<SharedString>,
 }
 
 impl Builder<'_> {
@@ -357,9 +395,18 @@ impl Builder<'_> {
             NodeKind::Project | NodeKind::MissingProject => Some(path.to_path_buf()),
             _ => self.project.clone(),
         };
+        let mut children = children;
+        if self.pending.as_ref() == Some(&id) {
+            let pending = pending_id(&id);
+            let node = Node { kind: NodeKind::Pending, path: PathBuf::new(), project: None };
+            self.nodes.insert(pending.clone(), node);
+            children.insert(0, TreeItem::new(pending, ""));
+        }
         self.nodes.insert(id.clone(), Node { kind, path: path.to_path_buf(), project });
-        let is_folder =
-            !matches!(kind, NodeKind::File | NodeKind::Error | NodeKind::MissingProject);
+        let is_folder = !matches!(
+            kind,
+            NodeKind::File | NodeKind::Error | NodeKind::MissingProject | NodeKind::Pending
+        );
         TreeItem::new(id.clone(), label)
             .folder(is_folder)
             .expanded(self.expanded.contains(&id))
@@ -370,8 +417,11 @@ impl Builder<'_> {
         match item {
             SolutionItem::Folder { name, items } => {
                 let id = SharedString::from(format!("{parent}/pasta:{name}"));
+                let path = self.folder.join(name);
+                let outer = std::mem::replace(&mut self.folder, path.clone());
                 let children = items.iter().map(|item| self.solution_item(&id, item)).collect();
-                self.item(id, name.clone(), NodeKind::SolutionFolder, Path::new(""), children)
+                self.folder = outer;
+                self.item(id, name.clone(), NodeKind::SolutionFolder, &path, children)
             }
             SolutionItem::Project(project) => {
                 let id = SharedString::from(format!("{parent}/projeto:{}", project.file.display()));
@@ -418,7 +468,9 @@ fn icon_for(node: &Node, cx: &App) -> (AppIcon, Hsla) {
     let colors = accents(cx);
     match node.kind {
         NodeKind::Solution => (AppIcon::Branches, colors.clay),
-        NodeKind::SolutionFolder | NodeKind::Folder => (AppIcon::Folder, colors.amber),
+        NodeKind::SolutionFolder | NodeKind::Folder | NodeKind::Pending => {
+            (AppIcon::Folder, colors.amber)
+        }
         NodeKind::Project => (AppIcon::Project, colors.teal),
         NodeKind::MissingProject => (AppIcon::Warning, colors.amber),
         NodeKind::Error => (AppIcon::Error, cx.theme().danger),
@@ -480,6 +532,13 @@ impl Render for ExplorerPanel {
         let this = cx.weak_entity();
         let explorer = this.clone();
         let focus_handle = self.focus_handle.clone();
+        // The name field takes the place of one node's label.
+        let field = self.naming.as_ref().map(|naming| match naming.place {
+            NamePlace::NewChild => pending_id(&naming.id),
+            NamePlace::Rename => naming.id.clone(),
+        });
+        let field = field.and_then(|id| Some((id.clone(), self.naming_field(&id, cx)?)));
+        let field = Rc::new(std::cell::RefCell::new(field));
         v_flex()
             .size_full()
             .py_1()
@@ -517,6 +576,8 @@ impl Render for ExplorerPanel {
                     };
                     let is_strong = matches!(node.kind, NodeKind::Solution | NodeKind::Project);
                     let this = this.clone();
+                    let field = field.clone();
+                    let shown = id.clone();
                     ListItem::new(index)
                         .h(ui(26.))
                         .text_size(ui(13.))
@@ -538,12 +599,18 @@ impl Render for ExplorerPanel {
                                         .children(arrow.map(|arrow| Icon::new(arrow).xsmall())),
                                 )
                                 .child(Icon::new(icon).small().text_color(color))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .when(is_strong, |label| label.font_semibold())
-                                        .child(entry.item().label.clone()),
-                                ),
+                                .map(|row| {
+                                    let mut field = field.borrow_mut();
+                                    match field.take_if(|(editing, _)| *editing == shown) {
+                                        Some((_, field)) => row.flex_1().child(field),
+                                        None => row.child(
+                                            div()
+                                                .truncate()
+                                                .when(is_strong, |label| label.font_semibold())
+                                                .child(entry.item().label.clone()),
+                                        ),
+                                    }
+                                }),
                         )
                 })
                 .context_menu(move |index, _, menu, window, cx| {
