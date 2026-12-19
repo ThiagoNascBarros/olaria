@@ -109,6 +109,7 @@ impl FindPanel {
             whole_word: self.whole_word,
             regex: self.regex,
             include: self.include.read(cx).value().into(),
+            ..SearchQuery::default()
         }));
         cx.notify();
     }
