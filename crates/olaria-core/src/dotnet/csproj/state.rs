@@ -154,9 +154,14 @@ pub fn per_config_edits(
 ) -> Vec<CsprojEdit> {
     let name = state.spec.name.to_owned();
     if on {
+        // An empty value would write nothing: `$(Name)` keeps what MSBuild already has.
+        let value = match state.value.is_empty() {
+            true => format!("$({name})"),
+            false => state.value.clone(),
+        };
         let mut edits = vec![CsprojEdit::RemoveProperty { name: name.clone(), scope: Scope::All }];
         edits.extend(
-            configurations.iter().map(|scope| CsprojEdit::set(&name, scope.clone(), &state.value)),
+            configurations.iter().map(|scope| CsprojEdit::set(&name, scope.clone(), &value)),
         );
         return edits;
     }
@@ -248,6 +253,18 @@ mod tests {
         let csproj = Csproj::parse(&off).unwrap();
         assert_eq!(csproj.value("DefineConstants", &Scope::All), Some("TRACE;LOCAL"));
         assert_eq!(csproj.scopes_of("DefineConstants"), [Found::Scope(Scope::All)]);
+    }
+
+    #[test]
+    fn turning_on_an_empty_value_keeps_the_inherited_one() {
+        let csproj = Csproj::parse(PROJECT).unwrap();
+        let configs = configurations(&csproj);
+        let all = states(&csproj, &HashMap::new(), &configs);
+        let mut empty = state(&all, "DefineConstants").clone();
+        empty.value.clear();
+        let on = apply(PROJECT, &per_config_edits(&empty, true, &configs)).unwrap();
+        let csproj = Csproj::parse(&on).unwrap();
+        assert_eq!(csproj.value("DefineConstants", &configs[1]), Some("$(DefineConstants)"));
     }
 
     #[test]

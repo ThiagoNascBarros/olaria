@@ -178,12 +178,7 @@ impl ProjectPropertiesPanel {
         }
         let field = cx.new(|cx| InputState::new(window, cx));
         let subscription = cx.subscribe(&field, move |this, _, event: &InputEvent, cx| {
-            let commit = match event {
-                InputEvent::Blur => true,
-                InputEvent::PressEnter { .. } => true,
-                _ => false,
-            };
-            if commit {
+            if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                 this.commit(key, cx);
             }
         });
@@ -251,7 +246,7 @@ impl ProjectPropertiesPanel {
             }
             index += 1;
         }
-        self.scroll.scroll_to_item(index);
+        self.scroll.scroll_to_top_of_item(index);
         cx.notify();
     }
 
@@ -271,29 +266,37 @@ impl ProjectPropertiesPanel {
                 continue;
             }
             let open = !self.collapsed.contains(&page);
+            let toggle = cx.listener(
+                move |this: &mut Self,
+                      _: &gpui_kit::ClickEvent,
+                      _: &mut Window,
+                      cx: &mut Context<Self>| {
+                    if !this.collapsed.remove(&page) {
+                        this.collapsed.insert(page);
+                    }
+                    cx.notify();
+                },
+            );
+            let chevron = if open { IconName::ChevronDown } else { IconName::ChevronRight };
             items.push(
-                Button::new(SharedString::from(format!("page:{}", page.label())))
-                    .ghost()
-                    .small()
+                h_flex()
+                    .id(SharedString::from(format!("page-row:{}", page.label())))
                     .w_full()
-                    .justify_start()
-                    .font_semibold()
-                    .icon(
-                        Icon::new(if open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        })
-                        .xsmall(),
+                    .h(ui(26.))
+                    .pl_1()
+                    .gap_0p5()
+                    .rounded(ui(4.))
+                    .hover(|row| row.bg(cx.theme().accent))
+                    .child(Icon::new(chevron).xsmall().text_color(cx.theme().muted_foreground))
+                    .child(
+                        Button::new(SharedString::from(format!("page:{}", page.label())))
+                            .ghost()
+                            .small()
+                            .font_semibold()
+                            .label(page.label())
+                            .accessibility_label(page.label())
+                            .on_click(toggle),
                     )
-                    .label(page.label())
-                    .accessibility_label(page.label())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.collapsed.remove(&page) {
-                            this.collapsed.insert(page);
-                        }
-                        cx.notify();
-                    }))
                     .into_any_element(),
             );
             for section in sections.into_iter().filter(|_| open) {

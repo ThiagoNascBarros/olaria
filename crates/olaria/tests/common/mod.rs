@@ -44,6 +44,10 @@ case "$1 $2" in
       remove) sed -i "s#<Project Path=\"$4\" />##" "$2"; echo "projeto removido" ;;
     esac ;;
   build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
+  msbuild*) case "$*" in
+      *getProperty:LangVersion*) echo '{"Properties":{"LangVersion":"preview","Optimize":"false"}}' ;;
+      *) echo "comando inesperado: $*" >&2; exit 1 ;;
+    esac ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
 esac
 "#;
