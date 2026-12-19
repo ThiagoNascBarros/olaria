@@ -111,6 +111,11 @@ app_icons! {
     DocumentJavaScript => "document-javascript",
     GlobeArrow => "globe-arrow-forward",
     DocumentCode => "document-code",
+    TextWrap => "text-wrap",
+    Whitespace => "text-paragraph",
+    Ruler => "ruler",
+    Highlight => "highlight",
+    BracesCheckmark => "braces-checkmark",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

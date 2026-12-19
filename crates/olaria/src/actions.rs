@@ -53,6 +53,31 @@ actions!([
     ZoomEditorOut,
 ]);
 
+// Visual aids of the code (OLARIA-038). The first three act on the tab with the focus.
+actions!([
+    GoToMatchingBrace,
+    NextReference,
+    PreviousReference,
+    ToggleWordWrap,
+    ToggleDefaultWordWrap,
+    ToggleWhitespace,
+    ToggleWrapGlyphs,
+    ToggleTrailingWhitespace,
+    ToggleBracketColors,
+    ToggleBracketMatch,
+    ToggleReferenceHighlight,
+]);
+
+/// The menu's way to show spaces: the kit's menu would show only the first key of Ctrl+R, Ctrl+W.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetShowWhitespace(pub bool);
+
+/// Adds a column guide, or removes it if it is there.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct ToggleColumnGuide(pub usize);
+
 // Shortcuts of the "Soluções" tree. They only act with the focus on it, so they do not take
 // Ctrl+C from the editor.
 actions!([
@@ -127,6 +152,16 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f12", input::GoToDefinition, Some("Input")),
         KeyBinding::new("ctrl-space", input::ShowCompletions, Some("Input")),
         KeyBinding::new("alt-enter", input::ToggleCodeActions, Some("Input")),
+    ]);
+    // Like Visual Studio. Ctrl+] and Ctrl+[ indented in the kit; Tab and Shift+Tab still do.
+    cx.bind_keys([
+        KeyBinding::new("ctrl-e ctrl-w", ToggleWordWrap, Some("Input")),
+        KeyBinding::new("alt-z", ToggleWordWrap, Some("Input")),
+        KeyBinding::new("ctrl-r ctrl-w", ToggleWhitespace, Some("Input")),
+        KeyBinding::new("ctrl-]", GoToMatchingBrace, Some("Input")),
+        KeyBinding::new("ctrl-[", NoAction, Some("Input")),
+        KeyBinding::new("ctrl-shift-down", NextReference, Some("Input")),
+        KeyBinding::new("ctrl-shift-up", PreviousReference, Some("Input")),
     ]);
     cx.bind_keys([
         KeyBinding::new("enter", ExplorerOpen, Some("Explorer")),

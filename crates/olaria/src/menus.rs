@@ -22,6 +22,8 @@ pub struct MenuState {
     pub has_editor: bool,
     pub settings: Settings,
     pub runs_outside: bool,
+    /// Whether the tab with the focus wraps lines.
+    pub word_wrap: bool,
 }
 
 pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
@@ -80,6 +82,86 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         any(AppIcon::ZoomOut, blue, "Diminuir", Box::new(DecreaseScale)),
         any(AppIcon::Refresh, gray, "Voltar a 100%", Box::new(ResetScale)),
     ]);
+    let editor = &settings.editor.all;
+    let option = |icon, color, label: &str, action, checked| {
+        entry(icon, color, label, action, false, checked)
+    };
+    let guide = |column: usize| {
+        let label = format!("Guia na coluna {column}");
+        let checked = editor.column_guides.contains(&column);
+        option(AppIcon::Ruler, gray, &label, Box::new(ToggleColumnGuide(column)), checked)
+    };
+    let advanced = vec![
+        entry(
+            AppIcon::TextWrap,
+            blue,
+            "Quebra automática de linha",
+            Box::new(ToggleWordWrap),
+            !state.has_editor,
+            state.word_wrap,
+        ),
+        option(
+            AppIcon::Whitespace,
+            gray,
+            "Exibir espaço em branco (Ctrl+R, Ctrl+W)",
+            Box::new(SetShowWhitespace(!editor.show_whitespace)),
+            editor.show_whitespace,
+        ),
+        line(),
+        item(AppIcon::Braces, amber, "Ir para o par", Box::new(GoToMatchingBrace)),
+        item(AppIcon::ArrowDown, gray, "Próxima referência", Box::new(NextReference)),
+        item(AppIcon::ArrowUp, gray, "Referência anterior", Box::new(PreviousReference)),
+    ];
+    // Until the Options screen exists, the editor options live in Ferramentas.
+    let editor_options = vec![
+        option(
+            AppIcon::TextWrap,
+            blue,
+            "Quebra automática de linha em novas abas",
+            Box::new(ToggleDefaultWordWrap),
+            editor.word_wrap,
+        ),
+        option(
+            AppIcon::TextWrap,
+            gray,
+            "Mostrar glifos de quebra visual",
+            Box::new(ToggleWrapGlyphs),
+            editor.wrap_glyphs,
+        ),
+        option(
+            AppIcon::Whitespace,
+            red,
+            "Mostrar só espaços no fim da linha",
+            Box::new(ToggleTrailingWhitespace),
+            editor.highlight_trailing_whitespace,
+        ),
+        line(),
+        option(
+            AppIcon::Braces,
+            amber,
+            "Colorização de pares de chaves",
+            Box::new(ToggleBracketColors),
+            editor.bracket_colors,
+        ),
+        option(
+            AppIcon::BracesCheckmark,
+            amber,
+            "Realçar par correspondente",
+            Box::new(ToggleBracketMatch),
+            editor.bracket_match,
+        ),
+        option(
+            AppIcon::Highlight,
+            gray,
+            "Realçar referências ao símbolo sob o cursor",
+            Box::new(ToggleReferenceHighlight),
+            editor.highlight_references,
+        ),
+        line(),
+        guide(80),
+        guide(100),
+        guide(120),
+    ];
     let run_in = |icon, label, outside| {
         choice(icon, gray, label, Box::new(RunOutside(outside)), state.runs_outside == outside)
     };
@@ -131,6 +213,8 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Rename, teal, "Renomear símbolo...", Box::new(RenameSymbol)),
             item(AppIcon::Lightbulb, amber, "Ações rápidas", Box::new(input::ToggleCodeActions)),
             item(AppIcon::Format, teal, "Formatar documento", Box::new(FormatDocument)),
+            line(),
+            submenu(AppIcon::Code, gray, "Avançado".into(), advanced),
         ],
         vec![
             item(AppIcon::Layer, teal, "Gerenciador de soluções", Box::new(ToggleExplorer)),
@@ -201,6 +285,8 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Cube, clay, "Pacotes NuGet", Box::new(ManagePackages)),
             item(AppIcon::Console, gray, "Novo terminal", Box::new(NewTerminal)),
             item(AppIcon::Send, blue, "Enviar requisição HTTP", Box::new(SendRequest)),
+            line(),
+            submenu(AppIcon::DocumentSettings, gray, "Opções do editor".into(), editor_options),
         ],
     ];
     NAMES.into_iter().zip(menus).map(|(name, entries)| MenuDefinition { name, entries }).collect()
