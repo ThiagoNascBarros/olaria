@@ -6,6 +6,7 @@ mod edit;
 mod evaluate;
 pub mod launch;
 mod scope;
+mod state;
 
 use std::{
     fs, io,
@@ -21,6 +22,9 @@ pub use catalog::{
 pub use edit::{CsprojEdit, apply};
 pub use evaluate::{Evaluated, Origin, build_props, evaluate, parse_output, with_origins};
 pub use scope::{Found, Scope, combine, parse_condition};
+pub use state::{
+    PropertyState, configurations, per_config_edits, scope_label, search_score, states, usings,
+};
 
 use crate::support::fs::write_atomic;
 
