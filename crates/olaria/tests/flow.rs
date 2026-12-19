@@ -136,7 +136,7 @@ fn opening_the_same_file_twice_keeps_one_tab() {
     ui.double_click("Program.cs");
     ui.double_click("Loja.Cli.csproj");
     assert_eq!(ui.open_tabs(), 2);
-    assert_eq!(ui.active_text(), "<Project/>\n");
+    assert!(ui.active_text().starts_with("<Project Sdk="), "{}", ui.active_text());
 }
 
 #[test]

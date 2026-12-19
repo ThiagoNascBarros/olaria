@@ -13,6 +13,7 @@ mod panels;
 mod problems;
 mod response;
 mod run_options;
+mod startup;
 mod tabs;
 mod terminal;
 mod tests;

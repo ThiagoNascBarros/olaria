@@ -179,6 +179,8 @@ impl Ready {
             .with(ExplorerCommand::NewProject)
             .with(ExplorerCommand::ExistingProject)
             .with(ExplorerCommand::RemoveFromSolution)
+            .with(ExplorerCommand::SetAsStartup)
+            .with(ExplorerCommand::ConfigureStartup)
     }
 
     pub fn all() -> Self {
@@ -211,6 +213,8 @@ pub struct MenuContext {
     pub is_startup: bool,
     /// A build or a program is running: no other build starts.
     pub is_busy: bool,
+    /// The clicked project can be started: an executable.
+    pub is_runnable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,7 +263,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
                 commands(&[Build, Rebuild, Clean]),
                 vec![add(&[NewItem, NewFolder])],
                 commands(&[ManagePackages]),
-                match in_solution {
+                match in_solution && ctx.is_runnable {
                     true => commands(&[SetAsStartup, EditProjectFile]),
                     false => commands(&[EditProjectFile]),
                 },
@@ -335,7 +339,14 @@ mod tests {
     }
 
     fn context(ready: Ready, solution_kind: SolutionKind) -> MenuContext {
-        MenuContext { ready, has_clipboard: true, solution_kind, is_startup: false, is_busy: false }
+        MenuContext {
+            ready,
+            has_clipboard: true,
+            solution_kind,
+            is_startup: false,
+            is_busy: false,
+            is_runnable: true,
+        }
     }
 
     /// The menu as text: commands by name, `-` for separators and `Adicionar[...]` for submenus.
@@ -505,6 +516,7 @@ mod tests {
             solution_kind: SolutionKind::Solution,
             is_startup: true,
             is_busy: false,
+            is_runnable: true,
         };
         let items = menu_for(&target(TargetKind::Project), &ctx);
         let enabled = |wanted: ExplorerCommand| {
@@ -519,6 +531,26 @@ mod tests {
     }
 
     #[test]
+    fn only_executables_can_be_the_startup_project() {
+        let mut ctx = MenuContext {
+            ready: Ready::all(),
+            has_clipboard: false,
+            solution_kind: SolutionKind::Solution,
+            is_startup: false,
+            is_busy: false,
+            is_runnable: false,
+        };
+        let offers = |ctx: &MenuContext| {
+            menu_for(&target(TargetKind::Project), ctx)
+                .iter()
+                .any(|item| matches!(item, MenuItem::Command { command: SetAsStartup, .. }))
+        };
+        assert!(!offers(&ctx));
+        ctx.is_runnable = true;
+        assert!(offers(&ctx));
+    }
+
+    #[test]
     fn build_commands_wait_while_something_builds_or_runs() {
         let ctx = MenuContext {
             ready: Ready::all(),
@@ -526,6 +558,7 @@ mod tests {
             solution_kind: SolutionKind::Solution,
             is_startup: false,
             is_busy: true,
+            is_runnable: true,
         };
         let items = menu_for(&target(TargetKind::Solution), &ctx);
         let enabled = |wanted: ExplorerCommand| {

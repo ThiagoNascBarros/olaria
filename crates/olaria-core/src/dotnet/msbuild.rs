@@ -11,6 +11,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::{
+    config::session::{RunChoice, StartupMode},
     dotnet::{
         Dotnet, DotnetError,
         solution::{Project, Solution},
@@ -72,6 +73,32 @@ pub fn lists_compile_items(csproj: &Path) -> bool {
         || document
             .descendants()
             .any(|node| node.has_tag_name("Compile") && node.attribute("Include").is_some())
+}
+
+/// The project Start runs, among the `runnable` ones: with [`StartupMode::Single`], the chosen
+/// one while it can still run, otherwise the first; with [`StartupMode::CurrentSelection`], the
+/// one around the active file, if it can run.
+pub fn startup_for<'a>(
+    runnable: &'a [Project],
+    choice: &RunChoice,
+    active_file: Option<&Path>,
+) -> Option<&'a Project> {
+    match choice.startup {
+        StartupMode::Single => {
+            let chosen = choice.project.as_deref();
+            runnable
+                .iter()
+                .find(|project| Some(project.file.as_path()) == chosen)
+                .or(runnable.first())
+        }
+        StartupMode::CurrentSelection => {
+            let active = active_file?;
+            runnable
+                .iter()
+                .filter(|project| active.starts_with(project.dir()))
+                .max_by_key(|project| project.dir().components().count())
+        }
+    }
 }
 
 /// Projects that can be started.
@@ -224,6 +251,34 @@ mod tests {
         let file = dir.join("A.csproj");
         fs::write(&file, text).unwrap();
         Project { name: "A".into(), file, exists: true }
+    }
+
+    #[test]
+    fn startup_follows_the_choice_or_the_active_file() {
+        let at = |file: &str| Project { name: file.into(), file: file.into(), exists: true };
+        let runnable =
+            [at("/p/Api/Api.csproj"), at("/p/Cli/Cli.csproj"), at("/p/Cli/Sub/Sub.csproj")];
+        let mut choice =
+            RunChoice { project: Some("/p/Cli/Cli.csproj".into()), ..Default::default() };
+        let name = |found: Option<&Project>| found.map(|project| project.file.clone());
+        assert_eq!(name(startup_for(&runnable, &choice, None)), Some("/p/Cli/Cli.csproj".into()));
+        // The chosen project left the solution: back to the first one.
+        choice.project = Some("/p/Velho/Velho.csproj".into());
+        assert_eq!(name(startup_for(&runnable, &choice, None)), Some("/p/Api/Api.csproj".into()));
+
+        choice.startup = StartupMode::CurrentSelection;
+        let active = Path::new("/p/Cli/Sub/Program.cs");
+        assert_eq!(
+            name(startup_for(&runnable, &choice, Some(active))),
+            Some("/p/Cli/Sub/Sub.csproj".into())
+        );
+        let active = Path::new("/p/Cli/Program.cs");
+        assert_eq!(
+            name(startup_for(&runnable, &choice, Some(active))),
+            Some("/p/Cli/Cli.csproj".into())
+        );
+        assert_eq!(name(startup_for(&runnable, &choice, Some(Path::new("/p/Lib/A.cs")))), None);
+        assert_eq!(name(startup_for(&runnable, &choice, None)), None);
     }
 
     #[test]

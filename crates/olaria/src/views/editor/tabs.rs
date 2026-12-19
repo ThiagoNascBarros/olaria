@@ -122,6 +122,8 @@ impl EditorView {
         if let Some(previous) = previous.filter(|previous| *previous != panel) {
             cx.emit(EditorEvent::Left(previous));
         }
+        self.follow_selection(cx);
+        self.sync_explorer_startup(cx);
         cx.notify();
     }
 

@@ -45,15 +45,33 @@ impl Session {
     }
 }
 
+/// How the startup project is chosen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StartupMode {
+    /// The project in `RunChoice::project`.
+    #[default]
+    Single,
+    /// The project of the file being edited, as Visual Studio's "Seleção atual".
+    CurrentSelection,
+}
+
 /// What the Start button runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RunChoice {
     pub project: Option<PathBuf>,
+    pub startup: StartupMode,
     pub profile: Option<String>,
     pub release: bool,
     /// In a system terminal window, rather than in a tab.
     pub outside: bool,
+}
+
+/// "Definir como projeto de inicialização": this project, with its first launch profile.
+pub fn set_startup(choice: &mut RunChoice, project: &Path, profiles: &[String]) {
+    choice.project = Some(project.to_path_buf());
+    choice.profile = profiles.first().cloned();
+    choice.startup = StartupMode::Single;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +172,24 @@ mod tests {
         assert_eq!(moved.documents[0].cursor, (3, 1));
         assert_eq!(moved.active, Some(new.to_path_buf()));
         assert!(!store.file(old).exists());
+    }
+
+    #[test]
+    fn a_session_saved_before_the_startup_mode_still_loads() {
+        let old = r#"{"project":"/p/Loja.Cli/Loja.Cli.csproj","profile":null,"release":true}"#;
+        let choice: RunChoice = serde_json::from_str(old).unwrap();
+        assert_eq!(choice.startup, StartupMode::Single);
+        assert!(choice.release);
+        assert_eq!(choice.project, Some("/p/Loja.Cli/Loja.Cli.csproj".into()));
+    }
+
+    #[test]
+    fn set_startup_changes_the_project_and_takes_the_first_profile() {
+        let mut choice = RunChoice { profile: Some("https".into()), ..Default::default() };
+        set_startup(&mut choice, Path::new("/p/Api/Api.csproj"), &["http".into(), "https".into()]);
+        assert_eq!(choice.project, Some("/p/Api/Api.csproj".into()));
+        assert_eq!(choice.profile, Some("http".into()));
+        assert_eq!(choice.startup, StartupMode::Single);
     }
 
     #[test]

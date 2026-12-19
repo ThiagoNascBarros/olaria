@@ -1,4 +1,4 @@
-//! Commands of the solution and project nodes in the tree (OLARIA-018 and OLARIA-019).
+//! Commands of the solution and project nodes in the tree (OLARIA-018 to OLARIA-020).
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 
@@ -204,4 +204,66 @@ fn removing_a_project_keeps_its_files_and_closes_its_tabs() {
     let workspace = ui.workspace.clone();
     let tabs = ui.with(|_, cx| workspace.read(cx).editor().unwrap().read(cx).documents().count());
     assert_eq!(tabs, 0);
+}
+
+const CONSOLE: &str = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    \
+                       <OutputType>Exe</OutputType>\n  </PropertyGroup>\n</Project>\n";
+
+fn startup_of(ui: &mut Ui) -> (Option<PathBuf>, Option<PathBuf>) {
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().read(cx);
+        let bold = editor.explorer().read(cx).startup().map(PathBuf::from);
+        (editor.run_choice().project.clone(), bold)
+    })
+}
+
+#[test]
+fn the_startup_project_is_chosen_in_the_tree_and_survives_reopening() {
+    let mut ui = Ui::new();
+    let root = ui.home.join("projetos/Loja");
+    for name in ["Loja.Api", "Loja.Dominio"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+        fs::write(root.join(format!("{name}/{name}.csproj")), CONSOLE).unwrap();
+    }
+    fs::write(root.join("Loja.slnx"), SOLUTION).unwrap();
+    ui.open_solution(root.join("Loja.slnx"));
+    let (api, dominio) =
+        (root.join("Loja.Api/Loja.Api.csproj"), root.join("Loja.Dominio/Loja.Dominio.csproj"));
+    ui.wait_until("os projetos executáveis", |ui| startup_of(ui).0.is_some());
+    assert_eq!(startup_of(&mut ui), (Some(api.clone()), Some(api.clone())));
+
+    ui.right_click("Loja.Dominio");
+    ui.shot("117-definir-inicializacao");
+    ui.click("Definir como projeto de inicialização");
+    assert_eq!(startup_of(&mut ui), (Some(dominio.clone()), Some(dominio.clone())));
+    ui.shot("118-inicializacao-em-negrito");
+
+    ui.open_solution(root.join("Loja.slnx"));
+    ui.wait_until("os projetos executáveis", |ui| startup_of(ui).0.is_some());
+    assert_eq!(startup_of(&mut ui), (Some(dominio.clone()), Some(dominio)));
+}
+
+#[test]
+fn the_current_selection_follows_the_active_file() {
+    let mut ui = Ui::new();
+    let root = ui.home.join("projetos/Loja");
+    for name in ["Loja.Api", "Loja.Dominio"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+        fs::write(root.join(format!("{name}/{name}.csproj")), CONSOLE).unwrap();
+        fs::write(root.join(format!("{name}/{name}.cs")), "class A {}\n").unwrap();
+    }
+    fs::write(root.join("Loja.slnx"), SOLUTION).unwrap();
+    ui.open_solution(root.join("Loja.slnx"));
+    ui.wait_until("os projetos executáveis", |ui| startup_of(ui).0.is_some());
+
+    ui.right_click("Solução Loja");
+    ui.click("Configurar projetos de inicialização...");
+    ui.click("Seleção atual");
+    ui.click("Aplicar");
+    ui.click("Loja.Dominio");
+    ui.press("right");
+    ui.double_click("Loja.Dominio.cs");
+    let dominio = root.join("Loja.Dominio/Loja.Dominio.csproj");
+    assert_eq!(startup_of(&mut ui).0, Some(dominio));
 }

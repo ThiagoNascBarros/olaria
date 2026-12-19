@@ -101,3 +101,46 @@ fn removing_a_project_asks_first() {
         assert_eq!(*answer.borrow(), Some(expected), "{button}");
     }
 }
+
+#[test]
+fn startup_dialog_chooses_one_project_or_the_current_selection() {
+    use olaria::views::startup_projects::{Runnable, configure_startup};
+    use olaria_core::config::session::StartupMode;
+    let mut ui = Ui::new();
+    let projects = vec![
+        Runnable { name: "Loja.Api".into(), file: "/p/Loja.Api/Loja.Api.csproj".into() },
+        Runnable { name: "Loja.Cli".into(), file: "/p/Loja.Cli/Loja.Cli.csproj".into() },
+    ];
+    let cases: [(&[&str], _); 3] = [
+        (
+            &["Loja.Cli", "Aplicar"],
+            Some((StartupMode::Single, Some("/p/Loja.Cli/Loja.Cli.csproj".into()))),
+        ),
+        (
+            &["Seleção atual", "Aplicar"],
+            Some((StartupMode::CurrentSelection, Some("/p/Loja.Api/Loja.Api.csproj".into()))),
+        ),
+        (&["Loja.Cli", "Cancelar"], None),
+    ];
+    for (clicks, expected) in cases {
+        let answer = Rc::new(RefCell::new(None));
+        let (slot, projects) = (answer.clone(), projects.clone());
+        ui.with(move |window, cx| {
+            window
+                .spawn(cx, async move |cx| {
+                    let current = Some("/p/Loja.Api/Loja.Api.csproj".into());
+                    let chosen =
+                        configure_startup(projects, StartupMode::Single, current, cx).await;
+                    *slot.borrow_mut() = Some(chosen);
+                })
+                .detach();
+        });
+        ui.settle();
+        assert!(ui.shows("Vários projetos de inicialização"));
+        ui.shot("116-projetos-de-inicializacao");
+        for label in clicks {
+            ui.click(label);
+        }
+        assert_eq!(*answer.borrow(), Some(expected), "{clicks:?}");
+    }
+}
