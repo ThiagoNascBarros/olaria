@@ -131,13 +131,27 @@ pub fn read_all(packages: &[Package]) -> Vec<Template> {
 
 /// The project templates of the SDK that applies in `cwd` and of the user packages.
 pub fn load(dotnet: &Dotnet, home: &Path, cwd: &Path) -> Result<Catalog, DotnetError> {
+    refresh(dotnet, home, cwd, None)
+}
+
+/// Like [`load`], but gives back `cached` when the SDK and the package folders did not change.
+pub fn refresh(
+    dotnet: &Dotnet,
+    home: &Path,
+    cwd: &Path,
+    cached: Option<&Catalog>,
+) -> Result<Catalog, DotnetError> {
     let sdk = dotnet.sdk_version(cwd)?;
     let sdk_dir = dotnet_root(dotnet.program()).and_then(|root| sdk_templates_dir(&root, &sdk));
     let installed = installed_dir(home);
-    let found = packages(sdk_dir.as_deref(), &installed);
     let mut dirs: Vec<&Path> = vec![&installed];
     dirs.extend(sdk_dir.as_deref());
-    Ok(Catalog { stamp: stamp(&dirs), templates: catalog::projects(read_all(&found)), sdk })
+    let stamp = stamp(&dirs);
+    if let Some(cached) = cached.filter(|cached| cached.sdk == sdk && cached.stamp == stamp) {
+        return Ok(cached.clone());
+    }
+    let found = packages(sdk_dir.as_deref(), &installed);
+    Ok(Catalog { stamp, templates: catalog::projects(read_all(&found)), sdk })
 }
 
 /// The catalog read once, with what is needed to know when it is out of date.

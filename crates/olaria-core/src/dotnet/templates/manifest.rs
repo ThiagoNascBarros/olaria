@@ -261,6 +261,7 @@ pub fn parse(files: &ManifestFiles, source: TemplateSource) -> Result<Template, 
         language: Language::parse(tag("language")),
         project_type,
         source_name: text(&root, "sourceName").map(str::to_owned),
+        default_name: text(&root, "defaultName").map(str::to_owned),
         identity,
         short_name,
         kind,
@@ -297,7 +298,10 @@ fn parameter(
             .or_else(|| text(symbol, "displayName").map(str::to_owned))
             .unwrap_or_else(|| fallback_label(name))
     };
-    let description = ide_text("description")
+    // The text of the option tells what turns HTTPS off; the box on screen turns it on.
+    let description = if is_https { Some(String::new()) } else { None };
+    let description = description
+        .or_else(|| ide_text("description"))
         .or_else(|| localized("description"))
         .or_else(|| text(symbol, "description").map(str::to_owned))
         .unwrap_or_default();
@@ -456,6 +460,7 @@ mod tests {
         assert_eq!(api.parameter("UseProgramMain").unwrap().option, "--use-program-main");
         assert_eq!(api.primary_outputs, ["Company.WebApplication1.csproj"]);
         assert_eq!(api.source_name.as_deref(), Some("Company.WebApplication1"));
+        assert_eq!(api.suggested_name(), "WebApplication1");
     }
 
     #[test]
@@ -472,6 +477,7 @@ mod tests {
     fn console_keeps_its_options() {
         let console = load("ConsoleApplication-CSharp");
         assert_eq!(console.short_name, "console");
+        assert_eq!(console.suggested_name(), "ConsoleApp1");
         assert_eq!(console.project_type, ProjectType::Console);
         assert!(!console.classifications.iter().any(|tag| tag == "Common"));
         assert_eq!(console.parameter("NativeAot").unwrap().option, "--aot");

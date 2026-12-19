@@ -116,6 +116,10 @@ app_icons! {
     Home => "home",
     CollapseAll => "subtract-square-multiple",
     ShowAll => "document-multiple",
+    Library => "library",
+    Server => "server",
+    Puzzle => "puzzle-piece",
+    Unpin => "pin-off",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

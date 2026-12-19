@@ -116,6 +116,11 @@ impl AppDirs {
     pub fn recent_file(&self) -> PathBuf {
         self.state.join("recent.json")
     }
+
+    /// "Modelos de projeto recentes" of the new project screen.
+    pub fn recent_templates_file(&self) -> PathBuf {
+        self.state.join("recent-templates.json")
+    }
 }
 
 #[cfg(test)]

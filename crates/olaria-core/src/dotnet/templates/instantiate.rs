@@ -64,7 +64,8 @@ impl TemplateChoice {
             // The framework is always passed when chosen: the template default may be newer than
             // the SDK that will build it.
             let is_framework = parameter.name.eq_ignore_ascii_case("Framework");
-            if (!same || is_framework) && !parameter.name.eq_ignore_ascii_case("skipRestore") {
+            let skip = value.is_empty() || parameter.name.eq_ignore_ascii_case("skipRestore");
+            if (!same || is_framework) && !skip {
                 options.push((parameter.option.clone(), value.clone()));
             }
         }
@@ -182,6 +183,7 @@ mod tests {
             precedence: 0,
             source_name: Some("Company.WebApplication1".into()),
             primary_outputs: vec!["Company.WebApplication1.csproj".into()],
+            default_name: None,
         }
     }
 

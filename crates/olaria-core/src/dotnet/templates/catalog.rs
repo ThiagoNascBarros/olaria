@@ -123,7 +123,19 @@ pub fn supported_frameworks(choices: &[Choice], sdk_major: u32) -> Vec<Choice> {
         })
         .cloned()
         .collect();
-    if supported.is_empty() { choices.to_vec() } else { supported }
+    let mut list = if supported.is_empty() { choices.to_vec() } else { supported };
+    for choice in &mut list {
+        if let Some(name) = framework_name(&choice.value) {
+            choice.label = name;
+        }
+    }
+    list
+}
+
+/// `net10.0` → `.NET 10`, as the list of Visual Studio shows it.
+pub fn framework_name(value: &str) -> Option<String> {
+    let major = value.strip_prefix("net")?.strip_suffix(".0")?;
+    major.parse::<u32>().ok().filter(|major| *major >= 5).map(|major| format!(".NET {major}"))
 }
 
 #[cfg(test)]
@@ -150,6 +162,7 @@ mod tests {
             precedence: 0,
             source_name: None,
             primary_outputs: vec![],
+            default_name: None,
         }
     }
 
@@ -257,6 +270,7 @@ mod tests {
         let kept: Vec<String> =
             supported_frameworks(&all, 10).into_iter().map(|choice| choice.value).collect();
         assert_eq!(kept, ["net10.0", "net9.0"]);
+        assert_eq!(supported_frameworks(&all, 10)[0].label, ".NET 10");
         let windows = vec![choice("net10.0-windows")];
         assert_eq!(supported_frameworks(&windows, 10), windows);
     }

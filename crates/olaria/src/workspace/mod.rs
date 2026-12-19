@@ -113,6 +113,7 @@ pub struct Workspace {
     search_cancel: Arc<AtomicBool>,
     /// The solution tree's search and filters.
     tree_search: explorer_filter::TreeSearch,
+    templates: new_project::Templates,
     sessions: SessionStore,
     last_session: Session,
     /// Scheduled session save.
@@ -180,6 +181,7 @@ impl Workspace {
         let mut this = Self {
             sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
+            templates: new_project::Templates::new(dirs.recent_templates_file()),
             recents_revision: 0,
             dirs,
             dotnet,

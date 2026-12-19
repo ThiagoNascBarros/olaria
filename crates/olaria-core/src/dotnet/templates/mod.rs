@@ -242,6 +242,56 @@ pub struct Template {
     /// Name in the template files that becomes the project name.
     pub source_name: Option<String>,
     pub primary_outputs: Vec<String>,
+    /// `defaultName`, such as `ConsoleApp1` or `WebApplication`.
+    pub default_name: Option<String>,
+}
+
+/// The console app of OLARIA-001, offered when no template package could be read (an SDK
+/// installed without them, or a test with a fake `dotnet`).
+pub fn builtin_console() -> Template {
+    let flag = |name: &str, label: &str, option: &str| Parameter {
+        name: name.into(),
+        label: label.into(),
+        description: String::new(),
+        kind: ParameterKind::Bool { default: false, invert: false },
+        visible_in_ide: true,
+        enabled_when: None,
+        option: option.into(),
+    };
+    Template {
+        identity: "Microsoft.Common.Console.CSharp".into(),
+        group_identity: Some("Microsoft.Common.Console".into()),
+        short_name: "console".into(),
+        name: "Aplicativo do Console".into(),
+        description: "Um projeto para criar um aplicativo de linha de comando que pode ser \
+                      executado no .NET no Windows, Linux e macOS"
+            .into(),
+        author: "Microsoft".into(),
+        language: Language::CSharp,
+        kind: TemplateKind::Project,
+        classifications: vec!["Console".into()],
+        platforms: vec![Platform::Linux, Platform::MacOs, Platform::Windows],
+        project_type: ProjectType::Console,
+        parameters: vec![
+            Parameter {
+                kind: ParameterKind::Choice { choices: Vec::new(), default: String::new() },
+                ..flag("Framework", "Estrutura", "--framework")
+            },
+            Parameter {
+                kind: ParameterKind::Bool { default: false, invert: false },
+                visible_in_ide: false,
+                ..flag("skipRestore", "Ignorar restauração", "--no-restore")
+            },
+            flag("UseProgramMain", "Não usar instruções de nível superior", "--use-program-main"),
+            flag("NativeAot", "Habilitar a publicação de AOT nativa", "--aot"),
+        ],
+        computed: BTreeMap::new(),
+        source: TemplateSource::Sdk(String::new()),
+        precedence: 0,
+        source_name: Some("Company.ConsoleApplication1".into()),
+        primary_outputs: vec!["Company.ConsoleApplication1.csproj".into(), "Program.cs".into()],
+        default_name: Some("ConsoleApp1".into()),
+    }
 }
 
 /// Values chosen on screen, by parameter name, as `dotnet new` receives them.
@@ -250,6 +300,15 @@ pub type Values = BTreeMap<String, String>;
 impl Template {
     pub fn parameter(&self, name: &str) -> Option<&Parameter> {
         self.parameters.iter().find(|parameter| parameter.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Name suggested on "Configurar seu novo projeto", as Visual Studio does: `WebApplication1`.
+    pub fn suggested_name(&self) -> String {
+        let base = self.default_name.clone().unwrap_or_else(|| "Projeto".into());
+        match base.ends_with(|c: char| c.is_ascii_digit()) {
+            true => base,
+            false => format!("{base}1"),
+        }
     }
 
     pub fn is_microsoft(&self) -> bool {
