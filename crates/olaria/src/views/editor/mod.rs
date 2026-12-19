@@ -6,26 +6,37 @@ mod document;
 mod explorer;
 mod find;
 mod git;
+mod groups;
 mod layout;
+mod mirror;
 mod output;
 mod packages;
 mod panels;
 mod problems;
 mod response;
 mod run_options;
+mod split;
 mod startup;
+mod tab_bar;
+mod tab_menu;
 mod tabs;
 mod terminal;
 mod tests;
+mod view_panel;
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window,
-    component::dock::{DockArea, DockLayout, DockPlacement, DockSkin, PanelStyle, panel_handle},
+    component::dock::{
+        DockArea, DockEvent, DockLayout, DockPlacement, DockSkin, PanelId, PanelStyle, panel_handle,
+    },
 };
 use olaria_core::{
-    config::{session::RunChoice, settings::Settings},
+    config::{
+        session::RunChoice,
+        settings::{OpenSource, Settings, TabSettings},
+    },
     dotnet::solution::{DirEntry, Project, Solution},
     editing::search::SearchQuery,
 };
@@ -36,12 +47,15 @@ pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
 pub use explorer::{Clip, ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
+pub use groups::DocumentTab;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use response::ResponsePanel;
+pub use tab_menu::TabCommand;
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
+pub use view_panel::DocumentViewPanel;
 
 use crate::{
     integrations::debugger::Debugger,
@@ -54,8 +68,12 @@ pub enum EditorEvent {
     LoadDir(PathBuf),
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
+    /// Open with a single click or from a search, which may use the preview tab.
+    Preview(PathBuf, Option<(u32, u32)>, OpenSource),
     Search(SearchQuery),
     CloseRequested(Entity<DocumentPanel>),
+    /// "Fechar todos…": asks once about the unsaved ones.
+    CloseMany(Vec<Entity<DocumentPanel>>),
     ApplyEdits(FileEdits, OpenTexts),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
     Log(String),
@@ -111,8 +129,14 @@ pub struct EditorView {
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
+    /// "Nova Janela" tabs.
+    views: Vec<(Entity<DocumentViewPanel>, Subscription)>,
     active: Option<Entity<DocumentPanel>>,
-    _subscriptions: [Subscription; 7],
+    /// Document tabs, most recently used first.
+    recent: Vec<PanelId>,
+    /// Read by the tab bar as it draws.
+    tab_settings: Rc<Cell<TabSettings>>,
+    _subscriptions: [Subscription; 8],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -150,6 +174,9 @@ impl EditorView {
                 cx.emit(match event {
                     ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
                     ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
+                    ExplorerEvent::Preview(path) => {
+                        EditorEvent::Preview(path.clone(), None, OpenSource::Explorer)
+                    }
                     ExplorerEvent::Command(command, target) => {
                         EditorEvent::ExplorerCommand(*command, target.clone())
                     }
@@ -158,12 +185,27 @@ impl EditorView {
             cx.subscribe(&find, |_, _, event: &FindEvent, cx| {
                 cx.emit(match event {
                     FindEvent::Search(query) => EditorEvent::Search(query.clone()),
-                    FindEvent::Open(path, position) => EditorEvent::OpenAt(path.clone(), *position),
+                    FindEvent::Open(path, position) => {
+                        EditorEvent::Preview(path.clone(), Some(*position), OpenSource::Find)
+                    }
                 });
             }),
         ];
 
-        let (dock, skin) = DockSkin::dock_area("editor", None, window, cx);
+        let tab_settings = Rc::new(Cell::new(TabSettings::default()));
+        let (dock, skin) = {
+            let (editor, tabs) = (cx.weak_entity(), tab_settings.clone());
+            let mut skin = None;
+            let dock = cx.new(|cx| {
+                let inner = DockSkin::new(cx);
+                skin = Some(inner.clone());
+                let area = cx.weak_entity();
+                let renderer = tab_bar::DocumentSkin { inner, area, editor, tabs };
+                DockArea::new("editor", None, window, cx).with_renderer(Rc::new(renderer))
+            });
+            (dock, skin)
+        };
+        let Some(skin) = skin else { unreachable!("DockSkin::new runs inside the constructor") };
         skin.set_panel_style(PanelStyle::TabBar, cx);
         dock.update(cx, |dock, cx| {
             let explorer = DockLayout::tabs()
@@ -182,6 +224,13 @@ impl EditorView {
             dock.set_dock_size(DockPlacement::Bottom, ui_px(200., cx), window, cx);
         });
 
+        // Moving tabs between groups changes the layout that the session saves.
+        let layout = cx.subscribe(&dock, |_, _, event: &DockEvent, cx| {
+            if matches!(event, DockEvent::LayoutChanged) {
+                cx.notify();
+            }
+        });
+        let [a, b, c, d, e, f, g] = subscriptions;
         Self {
             solution,
             debugger,
@@ -208,8 +257,11 @@ impl EditorView {
             terminals: Vec::new(),
             packages: None,
             documents: Vec::new(),
+            views: Vec::new(),
             active: None,
-            _subscriptions: subscriptions,
+            recent: Vec::new(),
+            tab_settings,
+            _subscriptions: [a, b, c, d, e, f, g, layout],
         }
     }
 
@@ -260,6 +312,8 @@ impl EditorView {
     }
 
     pub fn set_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
+        self.tab_settings.set(settings.tabs);
+        self.dock.update(cx, |_, cx| cx.notify());
         self.settings = settings;
         cx.notify();
     }

@@ -32,7 +32,7 @@ use olaria_core::{
     http,
 };
 
-use super::response::SendMarks;
+use super::{response::SendMarks, split::Split};
 use crate::{
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
@@ -55,6 +55,8 @@ pub enum DocumentEvent {
     Resolve(ConflictChoice),
     /// Zoom the code in or out with the mouse wheel.
     Zoom(bool),
+    /// The preview tab became a normal one, because it was edited.
+    Promoted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +83,23 @@ pub struct DocumentPanel {
     saved_at: Option<Zoned>,
     /// Send buttons in the gutter of an `.http` file.
     send_marks: Option<LineDecorationCollection>,
+    style: EditorStyle,
+    pub(super) tab: TabState,
+    /// The second editor of "Dividir", below the first.
+    pub(super) split: Option<Split>,
     _subscriptions: [Subscription; 2],
+}
+
+/// How the document's tab looks and behaves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TabState {
+    pub pinned: bool,
+    /// Opened with a single click: italic, on the right, replaced by the next preview.
+    pub preview: bool,
+    /// How many tabs show this document ("Nova Janela" adds one).
+    pub views: usize,
+    /// Index of the project the file is in, for "Colorir abas por projeto".
+    pub project: Option<usize>,
 }
 
 impl EventEmitter<DocumentEvent> for DocumentPanel {}
@@ -107,6 +125,10 @@ impl DocumentPanel {
         let subscriptions = [
             cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
+                    if this.tab.preview {
+                        this.tab.preview = false;
+                        cx.emit(DocumentEvent::Promoted);
+                    }
                     this.update_dirty(cx);
                     this.update_send_marks(cx);
                     cx.emit(DocumentEvent::Edited);
@@ -119,6 +141,9 @@ impl DocumentPanel {
         ];
         let mut this = Self {
             send_marks: None,
+            style,
+            tab: TabState { views: 1, ..TabState::default() },
+            split: None,
             document,
             editor,
             saved,
@@ -144,6 +169,47 @@ impl DocumentPanel {
 
     pub fn editor(&self) -> &Entity<EditorState> {
         &self.editor
+    }
+
+    /// Another editor of the same text, for "Dividir" and "Nova Janela", kept in step with this
+    /// one. The subscriptions keep the two linked; drop them to unlink.
+    pub fn new_view_editor<T: 'static>(
+        this: &Entity<Self>,
+        window: &mut Window,
+        cx: &mut Context<T>,
+    ) -> (Entity<EditorState>, [Subscription; 2]) {
+        let (source, text, language, style) = {
+            let this = this.read(cx);
+            let text = this.editor.read(cx).value();
+            (this.editor.clone(), text, language_of(&this.document), this.style)
+        };
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(language)
+                .line_number(true)
+                .soft_wrap(false)
+                .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
+                .default_value(text)
+        });
+        let links = super::mirror::link(&source, &editor, window, cx);
+        (editor, links)
+    }
+
+    pub fn tab(&self) -> TabState {
+        self.tab
+    }
+
+    pub fn is_preview(&self) -> bool {
+        self.tab.preview
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        self.tab.pinned
+    }
+
+    pub fn set_tab(&mut self, tab: TabState, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
     }
 
     pub fn text(&self, cx: &App) -> SharedString {
@@ -505,14 +571,15 @@ impl Render for DocumentPanel {
                 .absolute()
                 .size_full(),
             )
-            .child(
-                div().flex_1().min_h_0().child(
-                    // Without this, the editor would use the input fields' border, too strong for a panel.
-                    Editor::new(&self.editor)
-                        .h_full()
-                        .text_size(code_size(cx))
-                        .border_color(cx.theme().border),
-                ),
-            )
+            .map(|panel| match &self.split {
+                Some(split) => panel.child(split.render(&self.editor, cx)),
+                None => panel.child(div().flex_1().min_h_0().child(code_editor(&self.editor, cx))),
+            })
     }
+}
+
+/// The editor of a document, as drawn in a tab.
+pub(super) fn code_editor(editor: &Entity<EditorState>, cx: &App) -> Editor {
+    // Without this, the editor would use the input fields' border, too strong for a panel.
+    Editor::new(editor).h_full().text_size(code_size(cx)).border_color(cx.theme().border)
 }

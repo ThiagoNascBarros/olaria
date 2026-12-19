@@ -11,6 +11,7 @@ use std::{
 
 use gpui_kit::{AppContext as _, Context, Entity, SharedString, Window};
 use olaria_core::{
+    config::settings::OpenSource,
     dotnet::solution::list_dir,
     editing::{
         document::Document,
@@ -98,6 +99,34 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_file_as(editor, path, position, false, window, cx);
+    }
+
+    /// Opens a file from a single click or a search: in the preview tab, if the options say so.
+    pub(super) fn preview_file(
+        &mut self,
+        editor: &Entity<EditorView>,
+        path: PathBuf,
+        position: Option<(u32, u32)>,
+        source: OpenSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let preview = self.settings.tabs.previews(source);
+        self.open_file_as(editor, path, position, preview, window, cx);
+    }
+
+    /// Opens a file, or brings its tab to the front. `preview` opens it in the preview tab; an
+    /// already open preview opened again without it becomes a normal tab.
+    pub(super) fn open_file_as(
+        &mut self,
+        editor: &Entity<EditorView>,
+        path: PathBuf,
+        position: Option<(u32, u32)>,
+        preview: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let editor = editor.downgrade();
         let opening = cx.background_spawn({
             let path = path.clone();
@@ -107,7 +136,14 @@ impl Workspace {
             // An already open file is just brought to the front, with the text being edited.
             let activate = |editor: &mut EditorView, window: &mut Window, cx: &mut Context<_>| {
                 let Some(panel) = editor.find(&path, cx) else { return false };
-                editor.activate(&panel, window, cx);
+                match preview {
+                    // A click on the file in the tree shows it, but the focus stays in the tree.
+                    true => editor.show(&panel, window, cx),
+                    false => {
+                        editor.promote(&panel, cx);
+                        editor.activate(&panel, window, cx);
+                    }
+                }
                 if let Some(position) = position {
                     panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
                 }
@@ -121,7 +157,7 @@ impl Workspace {
                 // Another double click may have opened the same file during the read.
                 Ok(_) if activate(editor, window, cx) => None,
                 Ok((document, text)) => {
-                    let panel = editor.add_document(document, text, style, window, cx);
+                    let panel = editor.add_document(document, text, style, preview, window, cx);
                     if let Some(position) = position {
                         panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
                     }

@@ -158,7 +158,7 @@ impl Workspace {
                     if let Some(unsaved) = &open.unsaved {
                         document.set_disk_hash(unsaved.disk_hash);
                     }
-                    let panel = editor.add_document(document, text, style, window, cx);
+                    let panel = editor.add_document(document, text, style, false, window, cx);
                     panel.update(cx, |panel, cx| {
                         if let Some(unsaved) = open.unsaved {
                             panel.restore_unsaved(unsaved.text, window, cx);
