@@ -322,8 +322,9 @@ impl Ui {
         self.settle();
     }
 
+    /// Presses keys; a space separates the keys of a chord, like `ctrl-k ctrl-c`.
     pub fn press(&mut self, keys: &str) {
-        self.with(|window, cx| window.press(keys, cx));
+        self.with(|window, cx| keys.split(' ').for_each(|key| window.press(key, cx)));
         self.settle();
     }
 
@@ -347,6 +348,8 @@ impl Ui {
 
     pub fn shot(&mut self, name: &str) {
         let Some(dir) = self.shots.clone() else { return };
+        // An inactive window hides the editor's selections; a person sees the window in front.
+        self.with(|window, _| window.activate_window());
         self.settle();
         let image = self.cx.capture_screenshot(self.window).unwrap();
         fs::create_dir_all(&dir).unwrap();

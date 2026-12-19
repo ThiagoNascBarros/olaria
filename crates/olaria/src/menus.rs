@@ -24,6 +24,103 @@ pub struct MenuState {
     pub runs_outside: bool,
 }
 
+/// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
+fn advanced(
+    item: &impl Fn(AppIcon, Hsla, &str, Box<dyn Action>) -> Entry,
+    enabled: bool,
+    gray: Hsla,
+    blue: Hsla,
+    teal: Hsla,
+) -> Vec<Entry> {
+    let chord = |icon, color, label: &str, keys: &str, chord| Entry::Chord {
+        icon,
+        color,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    vec![
+        item(AppIcon::Copy, gray, "Duplicar", Box::new(DuplicateSelection)),
+        item(AppIcon::ArrowUp, gray, "Mover linhas para cima", Box::new(MoveLinesUp)),
+        item(AppIcon::ArrowDown, gray, "Mover linhas para baixo", Box::new(MoveLinesDown)),
+        item(AppIcon::Delete, gray, "Excluir linha", Box::new(DeleteLines)),
+        item(AppIcon::Cut, gray, "Recortar linha", Box::new(CutLines)),
+        item(AppIcon::Add, gray, "Abrir linha acima", Box::new(OpenLineAbove)),
+        item(AppIcon::Add, gray, "Abrir linha abaixo", Box::new(OpenLineBelow)),
+        chord(
+            AppIcon::NumberedList,
+            gray,
+            "Juntar linhas",
+            "Shift+Alt+L, Shift+Alt+J",
+            Chord::JoinLines,
+        ),
+        Entry::Separator,
+        item(AppIcon::Format, blue, "Colocar em maiúsculas", Box::new(MakeUppercase)),
+        item(AppIcon::Format, blue, "Colocar em minúsculas", Box::new(MakeLowercase)),
+        Entry::Separator,
+        chord(AppIcon::Code, teal, "Comentar seleção", "Ctrl+K, Ctrl+C", Chord::Comment),
+        chord(
+            AppIcon::Code,
+            teal,
+            "Remover comentário da seleção",
+            "Ctrl+K, Ctrl+U",
+            Chord::Uncomment,
+        ),
+        chord(
+            AppIcon::Code,
+            teal,
+            "Alternar comentário de linha",
+            "Ctrl+K, Ctrl+/",
+            Chord::ToggleLineComment,
+        ),
+        item(AppIcon::Braces, teal, "Alternar comentário de bloco", Box::new(ToggleBlockComment)),
+    ]
+}
+
+/// Editar › Vários cursores, like Visual Studio's Edit › Multiple Carets.
+fn carets(
+    item: &impl Fn(AppIcon, Hsla, &str, Box<dyn Action>) -> Entry,
+    enabled: bool,
+    blue: Hsla,
+) -> Vec<Entry> {
+    let chord = |icon, color, label: &str, keys: &str, chord| Entry::Chord {
+        icon,
+        color,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    vec![
+        item(
+            AppIcon::Add,
+            blue,
+            "Inserir cursor na próxima ocorrência",
+            Box::new(InsertNextMatchingCaret),
+        ),
+        item(
+            AppIcon::SelectAll,
+            blue,
+            "Inserir cursores em todas as ocorrências",
+            Box::new(InsertCaretsAtAllMatching),
+        ),
+        chord(
+            AppIcon::ArrowRight,
+            blue,
+            "Pular para a próxima ocorrência",
+            "Ctrl+K, Ctrl+D",
+            Chord::SkipMatch,
+        ),
+        item(
+            AppIcon::Subtract,
+            blue,
+            "Remover o último cursor",
+            Box::new(RemoveLastSecondaryCaret),
+        ),
+    ]
+}
+
 pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
     let colors = accents(cx);
     let (clay, amber, blue, teal, green) =
@@ -117,14 +214,27 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             any(AppIcon::Undo, gray, "Desfazer", Box::new(input::Undo)),
             any(AppIcon::Redo, gray, "Refazer", Box::new(input::Redo)),
             line(),
-            any(AppIcon::Cut, gray, "Recortar", Box::new(input::Cut)),
+            any(AppIcon::Cut, gray, "Recortar", Box::new(CutSelectionOrLine)),
             any(AppIcon::Copy, gray, "Copiar", Box::new(input::Copy)),
-            any(AppIcon::Paste, gray, "Colar", Box::new(input::Paste)),
+            any(AppIcon::Paste, gray, "Colar", Box::new(PasteSelectionOrLines)),
             any(AppIcon::SelectAll, gray, "Selecionar tudo", Box::new(input::SelectAll)),
             line(),
             any(AppIcon::Search, blue, "Localizar", Box::new(input::Search)),
             item(AppIcon::DocumentSearch, blue, "Localizar em arquivos", Box::new(FindInFiles)),
             item(AppIcon::Document, blue, "Ir para arquivo...", Box::new(GoToFile)),
+            line(),
+            submenu(
+                AppIcon::Code,
+                teal,
+                "Avançado".into(),
+                advanced(&item, state.has_editor, gray, blue, teal),
+            ),
+            submenu(
+                AppIcon::SelectAll,
+                blue,
+                "Vários cursores".into(),
+                carets(&item, state.has_editor, blue),
+            ),
             line(),
             item(AppIcon::Enter, teal, "Ir para definição", Box::new(input::GoToDefinition)),
             item(AppIcon::Link, teal, "Localizar referências", Box::new(FindReferences)),

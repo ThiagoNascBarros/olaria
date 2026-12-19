@@ -7,6 +7,7 @@ mod explorer;
 mod find;
 mod git;
 mod layout;
+mod multi_edit;
 mod output;
 mod packages;
 mod panels;
