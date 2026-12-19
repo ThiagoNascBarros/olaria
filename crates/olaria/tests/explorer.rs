@@ -194,6 +194,25 @@ fn new_folder_is_named_in_the_tree_and_selected() {
 }
 
 #[test]
+fn windows_name_warns_without_blocking_the_inline_field() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    ui.click("Adicionar");
+    ui.click("Nova pasta");
+    ui.type_text("CON");
+    // The warning does not stop the name (issue #34), and the row being named stays selected (#35).
+    assert!(ui.shows(olaria_core::files::names::WINDOWS_WARNING));
+    assert_ne!(ui.selected_in_tree().as_deref(), Some("Loja.Cli.csproj"));
+    ui.shot("120-aviso-windows");
+    ui.press("enter");
+
+    assert!(ui.home.join("projetos/Loja/Loja.Cli/CON").is_dir());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("CON"));
+}
+
+#[test]
 fn invalid_folder_name_keeps_the_field_and_escape_gives_up() {
     let mut ui = Ui::new();
     ui.project_without_tabs();

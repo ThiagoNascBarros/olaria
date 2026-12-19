@@ -284,19 +284,28 @@ impl Workspace {
     ) {
         let Some(editor) = self.editor().cloned() else { return };
         let path = editor.read(cx).solution().path.clone();
-        let solution = match Solution::open(&path) {
-            Ok(solution) => solution,
-            Err(error) => return notify_error(error.to_string(), window, cx),
-        };
-        editor.update(cx, |editor, cx| {
-            editor.set_solution(solution, cx);
-            if let Some(reveal) = reveal {
-                editor.explorer().update(cx, |explorer, cx| explorer.reveal(reveal, cx));
-            }
-        });
-        let choice = editor.read(cx).run_choice().clone();
-        self.load_run_options(&editor, choice, cx);
-        self.schedule_session_save(cx);
+        // Reading the solution touches the disk, so it happens in the background (issue #36).
+        let reading = cx.background_spawn(async move { Solution::open(&path) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = reading.await;
+            this.update_in(cx, |this, window, cx| {
+                let solution = match result {
+                    Ok(solution) => solution,
+                    Err(error) => return notify_error(error.to_string(), window, cx),
+                };
+                editor.update(cx, |editor, cx| {
+                    editor.set_solution(solution, cx);
+                    if let Some(reveal) = reveal {
+                        editor.explorer().update(cx, |explorer, cx| explorer.reveal(reveal, cx));
+                    }
+                });
+                let choice = editor.read(cx).run_choice().clone();
+                this.load_run_options(&editor, choice, cx);
+                this.schedule_session_save(cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 }
 
