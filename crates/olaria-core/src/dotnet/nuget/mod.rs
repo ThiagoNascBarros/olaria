@@ -6,6 +6,12 @@ use serde_json::Value;
 
 use crate::dotnet::{Dotnet, DotnetError};
 
+pub mod central;
+pub mod credentials;
+pub mod plan;
+pub mod solution;
+pub mod sources;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageSummary {
     pub id: String,
@@ -56,7 +62,7 @@ pub fn installed(dotnet: &Dotnet, project: &Path) -> Result<Vec<InstalledPackage
     Ok(packages)
 }
 
-fn json_body(text: &str) -> &str {
+pub(crate) fn json_body(text: &str) -> &str {
     // dotnet sometimes writes a warning before the JSON.
     text.find('{').map_or(text, |start| &text[start..])
 }
