@@ -154,6 +154,11 @@ impl Ready {
         Self(ExplorerCommand::Open.bit())
     }
 
+    /// What works in this version. Each feature adds its commands here in phase 3.
+    pub fn shipped() -> Self {
+        Self::only_open().with(ExplorerCommand::NewItem)
+    }
+
     pub fn all() -> Self {
         Self(ExplorerCommand::ALL.iter().fold(0, |bits, command| bits | command.bit()))
     }
@@ -169,7 +174,7 @@ impl Ready {
 
 impl Default for Ready {
     fn default() -> Self {
-        Self::only_open()
+        Self::shipped()
     }
 }
 

@@ -123,3 +123,46 @@ fn full_menus_follow_the_visual_studio_order() {
     assert!(ui.shows("Excluir"));
     ui.shot("84-menu-completo-arquivo");
 }
+
+/// "Adicionar > Novo item..." with the quick-add name: creates the folder, the class with its
+/// namespace, opens the tab and selects the file in the tree (OLARIA-012).
+#[test]
+fn new_item_creates_the_class_and_opens_it() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    assert!(ui.shows("Adicionar"));
+    ui.press("escape");
+    ui.click("Loja.Cli");
+    ui.press("ctrl-shift-a");
+    assert!(ui.shows("Buscar modelo"));
+    ui.shot("85-novo-item");
+
+    ui.fill("new-item-name", "Modelos/Pedido");
+    ui.press("enter");
+
+    let file = ui.home.join("projetos/Loja/Loja.Cli/Modelos/Pedido.cs");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text, "namespace Loja.Cli.Modelos;\n\ninternal class Pedido\n{\n}\n");
+    assert!(!ui.shows("Buscar modelo"));
+    assert_eq!(ui.open_tabs(), 1);
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Pedido.cs"));
+    ui.shot("86-novo-item-criado");
+}
+
+#[test]
+fn new_item_refuses_an_existing_name() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    ui.click("Loja.Cli");
+    ui.press("ctrl-shift-a");
+
+    ui.fill("new-item-name", "Program.cs");
+    ui.press("enter");
+
+    assert!(ui.shows("Buscar modelo"), "o diálogo continua aberto");
+    ui.shot("87-novo-item-nome-existente");
+    let program = ui.home.join("projetos/Loja/Loja.Cli/Program.cs");
+    assert!(std::fs::read_to_string(program).unwrap().contains("Hello, World!"));
+}

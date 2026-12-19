@@ -1,4 +1,6 @@
+pub mod items;
 pub mod msbuild;
+pub mod namespaces;
 pub mod nuget;
 pub mod project;
 pub mod solution;

@@ -71,6 +71,13 @@ pub fn initialize_params(root: &Path) -> Value {
                 "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]},
                 // Without dynamic registration, the server itself watches the project files.
                 "didChangeWatchedFiles": {"dynamicRegistration": false},
+                // The "Soluções" tree tells the server what it creates, renames and deletes.
+                "fileOperations": {
+                    "didCreate": true,
+                    "didRename": true,
+                    "didDelete": true,
+                    "willRename": true,
+                },
             },
             "textDocument": {
                 "synchronization": {"didSave": true},
@@ -89,6 +96,21 @@ pub fn initialize_params(root: &Path) -> Value {
             },
         },
     })
+}
+
+/// Parameters of `workspace/didCreateFiles` and `workspace/didDeleteFiles`.
+pub fn files_params(paths: &[PathBuf]) -> Value {
+    let files: Vec<Value> = paths.iter().map(|path| json!({"uri": path_to_uri(path)})).collect();
+    json!({"files": files})
+}
+
+/// Parameters of `workspace/willRenameFiles` and `workspace/didRenameFiles`.
+pub fn rename_files_params(renames: &[(PathBuf, PathBuf)]) -> Value {
+    let files: Vec<Value> = renames
+        .iter()
+        .map(|(old, new)| json!({"oldUri": path_to_uri(old), "newUri": path_to_uri(new)}))
+        .collect();
+    json!({"files": files})
 }
 
 /// Notification that makes the server load the solution: method and parameters.
@@ -155,6 +177,19 @@ pub fn log_dir(state: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_operation_params_use_uris() {
+        let created = files_params(&[PathBuf::from("/a b/Pedido.cs")]);
+        assert_eq!(created, json!({"files": [{"uri": "file:///a%20b/Pedido.cs"}]}));
+        let renamed = rename_files_params(&[(PathBuf::from("/a/A.cs"), PathBuf::from("/a/B.cs"))]);
+        assert_eq!(
+            renamed,
+            json!({"files": [{"oldUri": "file:///a/A.cs", "newUri": "file:///a/B.cs"}]})
+        );
+        let capabilities = initialize_params(Path::new("/a"));
+        assert_eq!(capabilities["capabilities"]["workspace"]["fileOperations"]["willRename"], true);
+    }
 
     #[test]
     fn uris_round_trip() {

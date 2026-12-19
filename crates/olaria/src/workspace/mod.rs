@@ -8,6 +8,7 @@ mod files;
 mod git;
 mod go_to_file;
 mod language;
+mod new_item;
 mod new_project;
 mod preferences;
 mod render;
@@ -94,6 +95,10 @@ pub struct Workspace {
     run: RunState,
     git: GitState,
     go_to_file: Option<Open<GoToFileView>>,
+    /// "Adicionar novo item" while it is open.
+    new_item: Option<Open<crate::views::new_item::NewItemView>>,
+    /// The preview being planned; a newer one drops it, so only the last answer is shown.
+    new_item_preview: Option<Task<()>>,
     /// Cancels the previous search when another one starts.
     search_cancel: Arc<AtomicBool>,
     sessions: SessionStore,
@@ -178,6 +183,8 @@ impl Workspace {
             run: RunState::default(),
             git: GitState::default(),
             go_to_file: None,
+            new_item: None,
+            new_item_preview: None,
             search_cancel: Arc::default(),
             last_session: Session::default(),
             session_task: None,
