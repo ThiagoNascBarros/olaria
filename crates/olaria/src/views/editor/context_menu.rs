@@ -176,6 +176,9 @@ impl Ready {
             .with(ExplorerCommand::ManagePackages)
             .with(ExplorerCommand::EditProjectFile)
             .with(ExplorerCommand::RenameSolution)
+            .with(ExplorerCommand::NewProject)
+            .with(ExplorerCommand::ExistingProject)
+            .with(ExplorerCommand::RemoveFromSolution)
     }
 
     pub fn all() -> Self {

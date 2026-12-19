@@ -41,8 +41,10 @@ impl Workspace {
             ExplorerCommand::NewSolutionFolder => {
                 self.new_solution_folder(editor, target, window, cx)
             }
-            ExplorerCommand::NewProject => {}      // OLARIA-019
-            ExplorerCommand::ExistingProject => {} // OLARIA-019
+            ExplorerCommand::NewProject => self.add_new_project(editor, target, window, cx),
+            ExplorerCommand::ExistingProject => {
+                self.add_existing_project(editor, target, window, cx)
+            }
             ExplorerCommand::Rename => self.rename_item(editor, target, window, cx),
             ExplorerCommand::Delete => self.delete_item(editor, target, window, cx),
             ExplorerCommand::Copy => self.copy_item(editor, target, cx),
@@ -61,7 +63,9 @@ impl Workspace {
             }
             ExplorerCommand::SetAsStartup => {}     // OLARIA-020
             ExplorerCommand::ConfigureStartup => {} // OLARIA-020
-            ExplorerCommand::RemoveFromSolution => {} // OLARIA-019
+            ExplorerCommand::RemoveFromSolution => {
+                self.remove_from_solution(editor, target, window, cx)
+            }
             ExplorerCommand::RenameSolution => {
                 self.rename_solution_item(editor, target, window, cx)
             }

@@ -111,6 +111,16 @@ pub async fn ask_move_conflict(
     ask(format!("Mover {name}"), message, choices, cx).await.flatten()
 }
 
+/// "Remover da solução": the project leaves the solution, its files stay.
+pub async fn confirm_remove_project(name: &str, cx: &mut AsyncWindowContext) -> bool {
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Remover", Tone::Danger, true),
+    ];
+    let message = "O projeto sai da solução; os arquivos ficam no disco.";
+    ask(format!("Remover {name}"), message, choices, cx).await.unwrap_or(false)
+}
+
 /// Checks a name while it is typed: the error to show, or `None` if it is fine.
 pub type Validate = Rc<dyn Fn(&str) -> Option<String>>;
 

@@ -20,6 +20,7 @@ mod rename;
 mod render;
 mod run;
 mod session;
+mod solution_projects;
 mod start;
 mod testing;
 

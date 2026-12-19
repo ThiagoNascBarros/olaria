@@ -45,9 +45,12 @@ impl Workspace {
         match event {
             NewProjectEvent::Cancel => self.leave_new_project(window, cx),
             NewProjectEvent::Browse => self.pick_location(view.clone(), window, cx),
-            NewProjectEvent::Create(project) => {
-                self.create_project(view.clone(), project.clone(), window, cx);
-            }
+            NewProjectEvent::Create(project) => match view.read(cx).adding_to().cloned() {
+                Some(adding) => {
+                    self.create_in_solution(view.clone(), project.clone(), adding, window, cx);
+                }
+                None => self.create_project(view.clone(), project.clone(), window, cx),
+            },
         }
     }
 

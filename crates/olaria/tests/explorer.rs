@@ -67,7 +67,7 @@ fn project_menu_hides_commands_of_later_features() {
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Loja.Cli"));
     assert!(!ui.shows("Abrir"));
     assert!(ui.shows("Recompilar"));
-    assert!(!ui.shows("Remover da solução"));
+    assert!(ui.shows("Remover da solução"));
     assert!(!ui.shows("Definir como projeto de inicialização"));
 }
 
