@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0
+
+### What's new
+
+Right-clicking a node in the `Soluções` (Solutions) tree opens a context menu, like Visual Studio's:
+
+- **New item** (`Ctrl+Shift+A`): a dialog with 28 templates, a preview and a suggested name, that follows the project's `.editorconfig`
+- **New folder** and **New solution folder**, named right in the tree
+- **Rename** (`F2`) files and folders; renaming a `.cs` offers to rename its type and references too
+- **Delete** (`Delete`) sends files and folders to the Linux trash, after asking
+- **Copy**, **Cut** and **Paste** (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`) files and folders, asking what to do when the name already exists. Open tabs and breakpoints follow a moved file
+- **Solution and project actions:** build, rebuild, clean, restore and manage NuGet packages, edit the project file, copy the full path, open the folder in the file manager or in a terminal, rename the solution
+- **Add a new or existing project** to the solution, and **remove** one from it
+- **Startup project:** choose which project `Iniciar` (Start) runs, or let it follow the open file. The choice is saved with the solution
+
+### Install
+
+Download the `.deb` below and install it with `sudo apt install ./olaria_0.3.0_amd64.deb`. Requires Wayland with Vulkan, on Ubuntu 24.04, Debian 13 or newer, and the .NET SDK 10. Everything else Olaria does is in the [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0) notes.
+
 ## 0.2.0
 
 ### What's new
