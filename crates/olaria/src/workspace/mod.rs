@@ -5,6 +5,7 @@ mod clipboard;
 mod closing;
 mod debug;
 mod delete;
+mod dependencies;
 mod documents;
 mod explorer_filter;
 mod files;
@@ -114,6 +115,10 @@ pub struct Workspace {
     /// The solution tree's search and filters.
     tree_search: explorer_filter::TreeSearch,
     templates: new_project::Templates,
+    dependencies: dependencies::DependencyState,
+    /// "Gerenciador de Referências" while it is open.
+    reference_manager:
+        Option<(Entity<crate::views::reference_manager::ReferenceManager>, Subscription)>,
     sessions: SessionStore,
     last_session: Session,
     /// Scheduled session save.
@@ -182,6 +187,8 @@ impl Workspace {
             sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
             templates: new_project::Templates::new(dirs.recent_templates_file()),
+            dependencies: Default::default(),
+            reference_manager: None,
             recents_revision: 0,
             dirs,
             dotnet,
@@ -217,6 +224,7 @@ impl Workspace {
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.discover_tests(cx);
         self.refresh_git(cx);
+        self.refresh_dependencies(cx);
     }
 
     pub fn editor(&self) -> Option<&Entity<EditorView>> {
@@ -285,6 +293,7 @@ impl Workspace {
             EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
+            EditorEvent::UndoReference => self.undo_reference(editor, window, cx),
             EditorEvent::ApplyEdits(edits, before) => {
                 self.apply_file_edits(edits.clone(), before, window, cx);
             }

@@ -200,6 +200,13 @@ impl EditorView {
     }
 
     /// Shows the packages panel; with `project`, on that project.
+    /// The "Instalados" tab of the packages panel, where the updates are.
+    pub fn show_installed_packages(&mut self, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = &self.packages {
+            panel.clone().update(cx, |panel, cx| panel.show_installed(cx));
+        }
+    }
+
     pub fn show_packages(
         &mut self,
         dotnet: Dotnet,

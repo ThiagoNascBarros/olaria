@@ -163,6 +163,8 @@ impl Workspace {
             this.run = RunState { _debugger: Some(debugging), ..RunState::default() };
             this.start_language(&editor, cx);
             this.discover_tests(cx);
+            this.dependencies = Default::default();
+            this.refresh_dependencies(cx);
             this.start_git(window, cx);
             this.show(Screen::Editor, window, cx);
             editor

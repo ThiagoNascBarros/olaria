@@ -11,7 +11,10 @@ use gpui_kit::{
     component::{StyledExt as _, h_flex, tree::TreeItem},
     div,
 };
-use olaria_core::dotnet::solution::{DirEntry, SolutionItem};
+use olaria_core::dotnet::{
+    dependencies::Dependencies,
+    solution::{DirEntry, SolutionItem},
+};
 
 use super::{Node, NodeKind, Nodes, filter::Shown, naming::pending_id};
 
@@ -20,6 +23,8 @@ use super::{Node, NodeKind, Nodes, filter::Shown, naming::pending_id};
 /// The identifier includes the parent's: the same folder can appear inside two projects.
 pub(super) struct Builder<'a> {
     pub(super) dirs: &'a HashMap<PathBuf, Result<Vec<DirEntry>, SharedString>>,
+    /// What each project uses, by its `.csproj`, for the "Dependências" node.
+    pub(super) dependencies: &'a HashMap<PathBuf, Dependencies>,
     pub(super) expanded: &'a HashSet<SharedString>,
     /// While searching or filtering: what to show instead of the folders read.
     pub(super) shown: Option<&'a Shown>,
@@ -118,15 +123,26 @@ impl Builder<'_> {
                     ));
                 }
                 let outer = self.project.replace(project.file.clone());
-                let children = self.dir(&id, project.dir());
+                let mut children = self.dir(&id, project.dir());
+                if self.is_open(&id)
+                    && let Some(dependencies) = self.dependencies(&id)
+                {
+                    children.insert(0, dependencies);
+                }
                 self.project = outer;
-                Some(self.item(
-                    id,
+                let item = self.item(
+                    id.clone(),
                     project.name.clone(),
                     NodeKind::Project,
                     &project.file,
                     children,
-                ))
+                );
+                // As in Visual Studio, a package warning goes up to the project.
+                let warning = self.dependencies.get(&project.file).and_then(Dependencies::warning);
+                if let Some(node) = self.nodes.get_mut(&id) {
+                    node.extra.warning = warning;
+                }
+                Some(item)
             }
         }
     }

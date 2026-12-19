@@ -45,6 +45,8 @@ case "$1 $2" in
       add) sed -i "s#</Solution>#<Project Path=\"$4\" /></Solution>#" "$2"; echo "projeto adicionado" ;;
       remove) sed -i "s#<Project Path=\"$4\" />##" "$2"; echo "projeto removido" ;;
     esac ;;
+  restore*) echo "restauração concluída" ;;
+  "list "*) cat "$(dirname "$0")/audit$4.json" || exit 1 ;;
   build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
   msbuild*) case "$*" in
       *getProperty:LangVersion*) echo '{"Properties":{"LangVersion":"preview","Optimize":"false"}}' ;;
@@ -333,6 +335,13 @@ impl Ui {
             window.dispatch_event(PlatformInput::MouseDown(down), cx);
             window.dispatch_event(PlatformInput::MouseUp(up), cx);
         });
+        self.settle();
+    }
+
+    /// Rests the pointer on the element with this accessible name, so that its hint shows.
+    pub fn hover(&mut self, label: &str) {
+        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        self.with(|window, cx| window.pointer_move(position, None, cx));
         self.settle();
     }
 

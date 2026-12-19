@@ -311,6 +311,7 @@ impl Workspace {
                 });
                 let choice = editor.read(cx).run_choice().clone();
                 this.load_run_options(&editor, choice, cx);
+                this.refresh_dependencies(cx);
                 this.schedule_session_save(cx);
             })
             .ok();

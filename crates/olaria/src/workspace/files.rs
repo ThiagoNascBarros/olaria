@@ -20,7 +20,10 @@ use olaria_core::{
 };
 
 use super::{Workspace, notify_error, run::BuildKind};
-use crate::views::editor::{EditorView, ExplorerCommand, Target};
+use crate::views::{
+    editor::{EditorView, ExplorerCommand, Target},
+    reference_manager::ReferenceTab,
+};
 
 impl Workspace {
     /// One branch per command of the tree's menu. The empty ones belong to the feature that
@@ -70,8 +73,21 @@ impl Workspace {
                 self.rename_solution_item(editor, target, window, cx)
             }
             ExplorerCommand::Properties => self.show_project_properties(editor, target, window, cx),
-            // The tree changes its own root.
-            ExplorerCommand::ScopeToThis => {}
+            ExplorerCommand::AddProjectReference => {
+                self.show_reference_manager(editor, target, ReferenceTab::Projects, window, cx)
+            }
+            ExplorerCommand::AddAssemblyReference => {
+                self.show_reference_manager(editor, target, ReferenceTab::Browse, window, cx)
+            }
+            ExplorerCommand::UpdatePackage => self.manage_packages(editor, target, window, cx),
+            ExplorerCommand::UpdateAllPackages => {
+                self.update_all_packages(editor, target, window, cx)
+            }
+            ExplorerCommand::RemoveReference => self.remove_reference(editor, target, window, cx),
+            ExplorerCommand::OpenOnNuget => self.open_on_nuget(target, cx),
+            ExplorerCommand::InstallAsDirect => self.install_as_direct(editor, target, window, cx),
+            // The tree selects the project and changes its own root.
+            ExplorerCommand::GoToProject | ExplorerCommand::ScopeToThis => {}
         }
     }
 

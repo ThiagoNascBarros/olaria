@@ -75,6 +75,9 @@ impl Workspace {
                 Err(_) => "Falha ao restaurar os pacotes",
             };
             editor.update(cx, |editor, cx| editor.set_note(note, cx)).ok();
+            if result.is_ok() {
+                this.update(cx, |this, cx| this.refresh_dependencies(cx)).ok();
+            }
             if let Err(error) = result
                 && !matches!(error, DotnetError::Cancelled)
             {
@@ -95,9 +98,18 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let dotnet = self.dotnet.clone();
-        let project = (target.kind == TargetKind::Project).then_some(target.path);
+        let project = match target.kind {
+            TargetKind::Project => Some(target.path),
+            kind if kind.is_dependency() => target.project,
+            _ => None,
+        };
+        // "Atualizar..." of a package: the installed packages, where the updates are.
+        let installed = target.kind == TargetKind::Package;
         editor.update(cx, |editor, cx| {
             editor.show_packages(dotnet, project.as_deref(), window, cx);
+            if installed {
+                editor.show_installed_packages(cx);
+            }
         });
     }
 
