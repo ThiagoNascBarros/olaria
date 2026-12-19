@@ -22,8 +22,10 @@ use crate::{
         NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol,
         ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
         SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto,
-        StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme,
-        UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
+        StepOut, StepOver, Stop, ToggleBracketColors, ToggleBracketMatch, ToggleBreakpoint,
+        ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer, ToggleOutput,
+        ToggleReferenceHighlight, ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs,
+        UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -150,6 +152,31 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, action: &SetAutoSave, window, cx| {
                 this.set_auto_save(action.0, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleWhitespace, window, cx| {
+                this.toggle_editor_option(|o| &mut o.show_whitespace, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleDefaultWordWrap, window, cx| {
+                this.toggle_editor_option(|o| &mut o.word_wrap, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleWrapGlyphs, window, cx| {
+                this.toggle_editor_option(|o| &mut o.wrap_glyphs, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleTrailingWhitespace, window, cx| {
+                this.toggle_editor_option(|o| &mut o.highlight_trailing_whitespace, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBracketColors, window, cx| {
+                this.toggle_editor_option(|o| &mut o.bracket_colors, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBracketMatch, window, cx| {
+                this.toggle_editor_option(|o| &mut o.bracket_match, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleReferenceHighlight, window, cx| {
+                this.toggle_editor_option(|o| &mut o.highlight_references, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ToggleColumnGuide, window, cx| {
+                let column = action.0;
+                this.change_settings(|s| s.editor.toggle_guide(column), window, cx);
             }))
             .when(self.screen == Screen::Editor, |root| {
                 root.on_action(cx.listener(|this, action: &RunOutside, _, cx| {

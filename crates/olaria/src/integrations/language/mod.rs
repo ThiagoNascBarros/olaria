@@ -227,6 +227,7 @@ impl CSharp {
         }
         let provider = Rc::new(Provider { service: cx.weak_entity(), path: path.clone() });
         let show_document = panel.downgrade();
+        panel.update(cx, |panel, _| panel.set_reference_source(Some(provider.clone())));
         panel.read(cx).editor().clone().update(cx, |editor, _| {
             let lsp = editor.lsp_mut();
             lsp.completion_provider = Some(provider.clone());
