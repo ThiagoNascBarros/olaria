@@ -94,6 +94,23 @@ pub async fn ask_rename_type(
     ask("Renomear arquivo", what, choices, cx).await.flatten()
 }
 
+/// Pasting a cut item where its name is taken: "Substituir" sends the other to the trash, "Manter
+/// os dois" gives the moved item a new name. `None` is "Cancelar".
+pub async fn ask_move_conflict(
+    name: &str,
+    cx: &mut AsyncWindowContext,
+) -> Option<olaria_core::files::ConflictChoice> {
+    use olaria_core::files::ConflictChoice;
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, None),
+        Choice::new("Substituir", Tone::Danger, Some(ConflictChoice::Replace)),
+        Choice::new("Manter os dois", Tone::Primary, Some(ConflictChoice::KeepBoth)),
+    ];
+    let message =
+        format!("Já existe {name} nesta pasta. Substituir manda o que está aqui para a lixeira.");
+    ask(format!("Mover {name}"), message, choices, cx).await.flatten()
+}
+
 /// Checks a name while it is typed: the error to show, or `None` if it is fine.
 pub type Validate = Rc<dyn Fn(&str) -> Option<String>>;
 
@@ -131,6 +148,16 @@ pub async fn confirm_losing_changes(cx: &mut AsyncWindowContext) -> bool {
     let choices = vec![
         Choice::new("Cancelar", Tone::Neutral, false),
         Choice::new("Excluir", Tone::Danger, true),
+    ];
+    ask("Alterações não salvas", message, choices, cx).await == Some(true)
+}
+
+/// Second question, when "Substituir" would close tabs with unsaved changes.
+pub async fn confirm_replace_losing_changes(cx: &mut AsyncWindowContext) -> bool {
+    let message = "Há alterações não salvas no arquivo que será substituído. Elas serão perdidas.";
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Substituir", Tone::Danger, true),
     ];
     ask("Alterações não salvas", message, choices, cx).await == Some(true)
 }

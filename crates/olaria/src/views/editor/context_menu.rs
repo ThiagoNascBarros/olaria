@@ -163,6 +163,7 @@ impl Ready {
             .with(ExplorerCommand::NewSolutionFolder)
             .with(ExplorerCommand::Rename)
             .with(ExplorerCommand::Delete)
+            .with(ExplorerCommand::Cut)
             .with(ExplorerCommand::Copy)
             .with(ExplorerCommand::Paste)
     }

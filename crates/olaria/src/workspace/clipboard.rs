@@ -1,4 +1,4 @@
-//! "Copiar" and "Colar" in the tree.
+//! "Copiar", "Recortar" and "Colar" in the tree.
 
 use std::path::{Path, PathBuf};
 
@@ -22,6 +22,20 @@ impl Workspace {
         explorer.update(cx, |explorer, cx| explorer.set_clipboard(Clip::Copy(target.path), cx));
     }
 
+    /// Keeps the item to move it on "Colar"; until then it is shown faded.
+    pub(super) fn cut_item(
+        &mut self,
+        editor: &Entity<EditorView>,
+        target: Target,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(target.kind, TargetKind::File | TargetKind::Folder) {
+            return;
+        }
+        let explorer = editor.read(cx).explorer().clone();
+        explorer.update(cx, |explorer, cx| explorer.set_clipboard(Clip::Cut(target.path), cx));
+    }
+
     /// Pastes into the folder clicked, or into the folder of the file clicked.
     pub(super) fn paste_item(
         &mut self,
@@ -38,10 +52,12 @@ impl Workspace {
         };
         let explorer = editor.read(cx).explorer().clone();
         let Some(clip) = explorer.read(cx).clipboard().cloned() else { return };
-        let Clip::Copy(source) = clip else {
-            // Moving arrives with OLARIA-017.
-            return;
-        };
+        if let Clip::Cut(source) = clip {
+            // Moving still needs a checked folder, as before the background paste.
+            let Some(dest) = dest.filter(|dest| dest.is_dir()) else { return };
+            return self.move_item(editor, source, dest, window, cx);
+        }
+        let Clip::Copy(source) = clip else { return };
         // The folder and the copied item are checked in the background: the disk is not read here.
         let copying = cx.background_spawn(async move {
             match dest {

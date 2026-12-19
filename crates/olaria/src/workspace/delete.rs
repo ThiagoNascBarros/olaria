@@ -83,7 +83,7 @@ impl Workspace {
     }
 
     /// Closes the tabs of what was deleted, without asking again, and forgets its breakpoints.
-    fn on_deleted(
+    pub(super) fn on_deleted(
         &mut self,
         editor: &Entity<EditorView>,
         path: &Path,
