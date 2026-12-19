@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Render, Window,
+    AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
     component::dock::{DockPlacement, PanelId, panel_handle},
 };
 use olaria_core::{
@@ -304,6 +304,17 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.dock.update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
+    }
+
+    /// Sets the size of one dock, such as the bottom one.
+    pub fn resize_dock(
+        &mut self,
+        placement: DockPlacement,
+        size: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock.update(cx, |dock, cx| dock.set_dock_size(placement, size, window, cx));
     }
 
     /// Keeps the side panels' proportions when the scale changes.

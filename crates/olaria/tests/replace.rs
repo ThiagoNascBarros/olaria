@@ -7,7 +7,7 @@ mod common;
 use std::{fs, path::PathBuf};
 
 use common::Ui;
-use gpui_kit::{Entity, test::TestWindowExt as _};
+use gpui_kit::{Entity, component::dock::DockPlacement, px, test::TestWindowExt as _};
 use olaria::{
     actions::UndoReplaceInFiles,
     views::editor::{DocumentPanel, QuickScope, QuickStatus},
@@ -200,6 +200,13 @@ fn replace_in_files_previews_applies_the_checked_and_undoes() {
     });
     assert_eq!(first, (0, "Pedido".to_owned()), "o texto da aba entra na prévia");
     ui.click("Substituir na linha 2");
+    // A taller bottom dock so the print shows every file of the preview.
+    ui.with(|window, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| {
+            editor.resize_dock(DockPlacement::Bottom, px(620.), window, cx)
+        });
+    });
     ui.shot("222-substituir-em-arquivos");
 
     ui.click("Aplicar substituição");
