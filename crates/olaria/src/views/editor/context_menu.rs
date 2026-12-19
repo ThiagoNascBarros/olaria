@@ -162,6 +162,7 @@ impl Ready {
             .with(ExplorerCommand::NewFolder)
             .with(ExplorerCommand::NewSolutionFolder)
             .with(ExplorerCommand::Rename)
+            .with(ExplorerCommand::Delete)
     }
 
     pub fn all() -> Self {

@@ -157,6 +157,24 @@ impl Debugger {
         cx.notify();
     }
 
+    /// Drops the breakpoints of a deleted file, or of the files in a deleted folder.
+    pub fn forget_under(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let gone: Vec<PathBuf> = self
+            .breakpoints
+            .iter()
+            .filter(|point| point.path.starts_with(path))
+            .map(|point| point.path.clone())
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.breakpoints.retain(|point| !point.path.starts_with(path));
+        for path in gone {
+            self.send_breakpoints(&path, cx);
+        }
+        cx.notify();
+    }
+
     pub fn toggle_breakpoint(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
         let before = self.breakpoints.len();
         self.breakpoints.retain(|point| !(point.line == line && point.path == path));

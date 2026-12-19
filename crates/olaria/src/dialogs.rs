@@ -97,6 +97,55 @@ pub async fn ask_rename_type(
 /// Checks a name while it is typed: the error to show, or `None` if it is fine.
 pub type Validate = Rc<dyn Fn(&str) -> Option<String>>;
 
+/// What "Excluir" says before sending to the trash: the name, and for a folder how many files
+/// go with it.
+pub fn delete_message(name: &str, folder: Option<usize>) -> String {
+    match folder {
+        None => format!("{name} será movido para a lixeira."),
+        Some(0) => format!("A pasta {name} será movida para a lixeira."),
+        Some(1) => format!("A pasta {name} e o arquivo dentro dela serão movidos para a lixeira."),
+        Some(count) => {
+            format!(
+                "A pasta {name} e os {count} arquivos dentro dela serão movidos para a lixeira."
+            )
+        }
+    }
+}
+
+/// Confirms sending `name` to the trash. `true` to go ahead.
+pub async fn confirm_delete(
+    name: &str,
+    folder: Option<usize>,
+    cx: &mut AsyncWindowContext,
+) -> bool {
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Excluir", Tone::Danger, true),
+    ];
+    ask(format!("Excluir {name}"), delete_message(name, folder), choices, cx).await == Some(true)
+}
+
+/// Second question, when open tabs inside have unsaved changes.
+pub async fn confirm_losing_changes(cx: &mut AsyncWindowContext) -> bool {
+    let message = "Há alterações não salvas nos arquivos excluídos. Elas serão perdidas.";
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Excluir", Tone::Danger, true),
+    ];
+    ask("Alterações não salvas", message, choices, cx).await == Some(true)
+}
+
+/// The trash is on another disk: deleting cannot be undone.
+pub async fn confirm_delete_permanently(name: &str, cx: &mut AsyncWindowContext) -> bool {
+    let message =
+        format!("A lixeira fica em outro disco. {name} será excluído de vez, sem como desfazer.");
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Excluir de vez", Tone::Danger, true),
+    ];
+    ask("Excluir de vez", message, choices, cx).await == Some(true)
+}
+
 /// Asks for a short text, which may be empty. `None` if the user gives up.
 pub async fn ask_text(
     title: impl Into<SharedString>,
@@ -156,4 +205,23 @@ pub async fn ask_text(
     })
     .ok()?;
     receiver.recv().await.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_message_names_the_item_and_counts_files() {
+        assert_eq!(delete_message("Pedido.cs", None), "Pedido.cs será movido para a lixeira.");
+        assert_eq!(delete_message("Vazia", Some(0)), "A pasta Vazia será movida para a lixeira.");
+        assert_eq!(
+            delete_message("Modelos", Some(1)),
+            "A pasta Modelos e o arquivo dentro dela serão movidos para a lixeira."
+        );
+        assert_eq!(
+            delete_message("Modelos", Some(3)),
+            "A pasta Modelos e os 3 arquivos dentro dela serão movidos para a lixeira."
+        );
+    }
 }

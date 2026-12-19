@@ -96,6 +96,11 @@ impl AppDirs {
         self.config.join("settings.json")
     }
 
+    /// The user's trash: next to Olaria's own data, in `$XDG_DATA_HOME/Trash`.
+    pub fn trash(&self) -> crate::files::Trash {
+        crate::files::Trash::new(self.data.parent().unwrap_or(&self.data).join("Trash"))
+    }
+
     /// Programs that Olaria downloads, like the C# server.
     pub fn tools_dir(&self) -> PathBuf {
         self.data.join("tools")
