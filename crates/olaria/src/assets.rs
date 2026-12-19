@@ -113,6 +113,9 @@ app_icons! {
     DocumentCode => "document-code",
     Settings => "settings",
     Reset => "arrow-counterclockwise",
+    Home => "home",
+    CollapseAll => "subtract-square-multiple",
+    ShowAll => "document-multiple",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

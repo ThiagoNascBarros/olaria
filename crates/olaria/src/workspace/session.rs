@@ -38,6 +38,7 @@ impl Workspace {
                 active,
                 run: editor.run_choice().clone(),
                 breakpoints: editor.debugger().read(cx).breakpoints().to_vec(),
+                show_all_files: editor.explorer().read(cx).show_all(),
             },
         ))
     }
@@ -131,9 +132,20 @@ impl Workspace {
                     (open, document, text, style)
                 })
                 .collect();
-            (documents, session.active, session.run, session.breakpoints, recovered, problem)
+            let show_all = session.show_all_files;
+            (
+                documents,
+                session.active,
+                session.run,
+                session.breakpoints,
+                show_all,
+                recovered,
+                problem,
+            )
         });
-        let (documents, active, run, breakpoints, recovered, problem) = loading.await;
+        let (documents, active, run, breakpoints, show_all, recovered, problem) = loading.await;
+        let explorer = editor.read_with(cx, |editor, _| editor.explorer().clone());
+        explorer.update(cx, |explorer, cx| explorer.set_show_all(show_all, cx));
         cx.update(|window, cx| {
             for file in recovered {
                 let message = format!(

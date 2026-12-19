@@ -6,6 +6,7 @@ mod closing;
 mod debug;
 mod delete;
 mod documents;
+mod explorer_filter;
 mod files;
 mod git;
 mod go_to_file;
@@ -110,6 +111,8 @@ pub struct Workspace {
     new_item_preview: Option<Task<()>>,
     /// Cancels the previous search when another one starts.
     search_cancel: Arc<AtomicBool>,
+    /// The solution tree's search and filters.
+    tree_search: explorer_filter::TreeSearch,
     sessions: SessionStore,
     last_session: Session,
     /// Scheduled session save.
@@ -195,6 +198,7 @@ impl Workspace {
             new_item: None,
             new_item_preview: None,
             search_cancel: Arc::default(),
+            tree_search: explorer_filter::TreeSearch::default(),
             last_session: Session::default(),
             session_task: None,
             save_lock: Arc::default(),
@@ -257,6 +261,10 @@ impl Workspace {
     ) {
         match event {
             EditorEvent::LoadDir(path) => self.load_dir(editor, path.clone(), cx),
+            EditorEvent::ExplorerFilter(request) => {
+                self.filter_explorer(editor, request.clone(), cx);
+            }
+            EditorEvent::ExplorerShowAll => self.schedule_session_save(cx),
             EditorEvent::OpenFile(path) => self.open_file(editor, path.clone(), None, window, cx),
             EditorEvent::ExplorerCommand(command, target) => {
                 self.on_explorer_command(editor, *command, target.clone(), window, cx);

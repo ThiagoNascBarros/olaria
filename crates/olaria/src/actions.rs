@@ -67,6 +67,16 @@ actions!([
     ExplorerProperties,
 ]);
 
+// Search, filters and views of the "Soluções" tree. They work from anywhere, as in Visual Studio.
+actions!([
+    ExplorerSearch,
+    ExplorerSyncActive,
+    ExplorerFilterPending,
+    ExplorerFilterOpen,
+    ExplorerCollapseAll,
+    ToggleTrackActive,
+]);
+
 /// Interface size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
@@ -141,6 +151,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-enter", ExplorerProperties, Some("Explorer")),
         // The Menu key, next to the right Ctrl, does what Shift+F10 does.
         KeyBinding::new("menu", menu::ShowContextMenu, Some("Explorer")),
+        KeyBinding::new("ctrl-;", ExplorerSearch, None),
+        KeyBinding::new("ctrl-[ s", ExplorerSyncActive, None),
+        KeyBinding::new("ctrl-[ p", ExplorerFilterPending, None),
+        KeyBinding::new("ctrl-[ o", ExplorerFilterOpen, None),
+        KeyBinding::new("ctrl-shift--", ExplorerCollapseAll, Some("Explorer")),
     ]);
     // In the terminal, these combinations belong to the running program.
     let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];

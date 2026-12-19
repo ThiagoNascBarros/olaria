@@ -18,16 +18,17 @@ use super::{Screen, Workspace, run::BuildKind};
 use crate::{
     actions::{
         Build, Clean, CloseDocument, CloseSolution, Debug, DecreaseScale, EditCondition,
-        FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages,
-        NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol,
-        ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
-        SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto,
-        StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme,
+        ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch, ExplorerSyncActive, FindInFiles,
+        FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages, NewProject,
+        NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, ResetScale, Run,
+        RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale, SetAutoSave, SetEditorZoom,
+        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
+        ToggleBreakpoint, ToggleExplorer, ToggleOutput, ToggleTrackActive, UseDarkTheme,
         UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
-    views::logo,
+    views::{editor::Only, logo},
 };
 
 impl Workspace {
@@ -251,6 +252,34 @@ impl Render for Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
                     this.show_go_to_file(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ExplorerSearch, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.search_explorer(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ExplorerSyncActive, _, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.sync_explorer(cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ExplorerFilterPending, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| {
+                            editor.toggle_explorer_filter(Only::Pending, window, cx);
+                        });
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ExplorerFilterOpen, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| {
+                            editor.toggle_explorer_filter(Only::Open, window, cx);
+                        });
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &ToggleTrackActive, window, cx| {
+                    let track = !this.settings.track_active;
+                    this.change_settings(|settings| settings.track_active = track, window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &ToggleExplorer, window, cx| {
                     this.toggle_dock(DockPlacement::Right, window, cx);

@@ -58,10 +58,11 @@ pub enum ExplorerCommand {
     RemoveFromSolution,
     RenameSolution,
     Properties,
+    ScopeToThis,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -87,6 +88,7 @@ impl ExplorerCommand {
         Self::RemoveFromSolution,
         Self::RenameSolution,
         Self::Properties,
+        Self::ScopeToThis,
     ];
 
     pub fn label(self) -> &'static str {
@@ -115,6 +117,7 @@ impl ExplorerCommand {
             Self::ConfigureStartup => "Configurar projetos de inicialização...",
             Self::RemoveFromSolution => "Remover da solução",
             Self::Properties => "Propriedades",
+            Self::ScopeToThis => "Escopo para este",
         }
     }
 
@@ -141,6 +144,7 @@ impl ExplorerCommand {
             Self::ConfigureStartup => AppIcon::PlayCircle,
             Self::RemoveFromSolution => AppIcon::Dismiss,
             Self::Properties => AppIcon::Settings,
+            Self::ScopeToThis => AppIcon::Layer,
         }
     }
 
@@ -186,6 +190,7 @@ impl Ready {
             .with(ExplorerCommand::SetAsStartup)
             .with(ExplorerCommand::ConfigureStartup)
             .with(ExplorerCommand::Properties)
+            .with(ExplorerCommand::ScopeToThis)
     }
 
     pub fn all() -> Self {
@@ -266,6 +271,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             let in_solution = ctx.solution_kind == SolutionKind::Solution;
             vec![
                 commands(&[Build, Rebuild, Clean]),
+                commands(&[ScopeToThis]),
                 vec![add(&[NewItem, NewFolder])],
                 commands(&[ManagePackages]),
                 match in_solution && ctx.is_runnable {
@@ -285,6 +291,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         }
         TargetKind::Folder => vec![
             vec![add(&[NewItem, NewFolder])],
+            commands(&[ScopeToThis]),
             commands(&[Cut, Copy, Paste, Delete, Rename]),
             commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
         ],
@@ -416,6 +423,8 @@ mod tests {
                 "Rebuild",
                 "Clean",
                 "-",
+                "ScopeToThis",
+                "-",
                 "Adicionar[NewItem,NewFolder]",
                 "-",
                 "ManagePackages",
@@ -454,6 +463,8 @@ mod tests {
             menu(TargetKind::Folder, Ready::all(), SolutionKind::Solution),
             [
                 "Adicionar[NewItem,NewFolder]",
+                "-",
+                "ScopeToThis",
                 "-",
                 "Cut",
                 "Copy",

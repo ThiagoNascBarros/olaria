@@ -113,6 +113,23 @@ impl EditorView {
         self.show_panel(&self.git.clone(), DockPlacement::Right, window, cx);
     }
 
+    /// Ctrl+;: shows the solution tree and puts the cursor in its search box.
+    pub fn search_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.explorer.clone(), DockPlacement::Right, window, cx);
+        self.explorer.update(cx, |explorer, cx| explorer.focus_search(window, cx));
+    }
+
+    /// Ctrl+[, P and Ctrl+[, O: the tree's filters, from anywhere.
+    pub fn toggle_explorer_filter(
+        &mut self,
+        only: super::Only,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(&self.explorer.clone(), DockPlacement::Right, window, cx);
+        self.explorer.update(cx, |explorer, cx| explorer.toggle_only(only, cx));
+    }
+
     pub fn show_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_panel(&self.history.clone(), DockPlacement::Bottom, window, cx);
     }

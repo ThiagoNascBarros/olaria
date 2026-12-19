@@ -34,7 +34,9 @@ pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEve
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
-pub use explorer::{Clip, ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
+pub use explorer::{
+    Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
+};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;
@@ -73,6 +75,10 @@ pub enum EditorEvent {
     SendRequest(Entity<DocumentPanel>, usize),
     /// Something changed on the properties tab of a project.
     ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
+    /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
+    ExplorerFilter(Option<FilterRequest>),
+    /// "Mostrar todos os arquivos" changed: it is kept in the session.
+    ExplorerShowAll,
 }
 
 /// What can be started in the solution.
@@ -129,7 +135,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), cx));
+        let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), window, cx));
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
@@ -151,12 +157,21 @@ impl EditorView {
             cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
                 cx.emit(EditorEvent::OpenAt(path.clone(), *position));
             }),
-            cx.subscribe(&explorer, |_, _, event: &ExplorerEvent, cx| {
+            cx.subscribe_in(&explorer, window, |this, _, event: &ExplorerEvent, window, cx| {
                 cx.emit(match event {
                     ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
                     ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
                     ExplorerEvent::Command(command, target) => {
                         EditorEvent::ExplorerCommand(*command, target.clone())
+                    }
+                    ExplorerEvent::Filter(request) => EditorEvent::ExplorerFilter(request.clone()),
+                    ExplorerEvent::ShowAll(_) => EditorEvent::ExplorerShowAll,
+                    ExplorerEvent::SyncActive => return this.sync_explorer(cx),
+                    ExplorerEvent::ReturnFocus => {
+                        if let Some(active) = this.active.clone() {
+                            active.update(cx, |active, cx| active.focus(window, cx));
+                        }
+                        return;
                     }
                 });
             }),

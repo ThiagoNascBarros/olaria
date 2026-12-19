@@ -134,6 +134,20 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Layer, teal, "Gerenciador de soluções", Box::new(ToggleExplorer)),
+            item(
+                AppIcon::Search,
+                teal,
+                "Pesquisar no Gerenciador de soluções",
+                Box::new(ExplorerSearch),
+            ),
+            entry(
+                AppIcon::Sync,
+                teal,
+                "Acompanhar item ativo",
+                Box::new(ToggleTrackActive),
+                false,
+                settings.track_active,
+            ),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             line(),

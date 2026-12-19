@@ -40,6 +40,8 @@ pub struct Settings {
     /// Size of the code, as a percentage, on top of the scale.
     pub editor_zoom: u16,
     pub auto_save: AutoSave,
+    /// "Acompanhar item ativo": the solution tree selects the file of each tab switched to.
+    pub track_active: bool,
 }
 
 impl Default for Settings {
@@ -49,6 +51,7 @@ impl Default for Settings {
             app_scale: 100,
             editor_zoom: 100,
             auto_save: AutoSave::default(),
+            track_active: false,
         }
     }
 }
