@@ -98,6 +98,42 @@ impl Workspace {
         .detach();
     }
 
+    /// "Fechar todos…": asks once about the ones with changes, then closes all of them.
+    pub(super) fn close_documents(
+        &mut self,
+        panels: Vec<Entity<DocumentPanel>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            Self::wait_for_saves(&this, cx).await;
+            let dirty: Vec<_> = panels
+                .iter()
+                .filter(|panel| panel.read_with(cx, |panel, _| panel.is_dirty()))
+                .cloned()
+                .collect();
+            if Self::confirm_discard(&this, dirty, cx).await {
+                this.update_in(cx, |this, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| {
+                            for panel in &panels {
+                                editor.remove_document(panel, window, cx);
+                            }
+                        });
+                        if editor.read(cx).documents().next().is_none() {
+                            this.focus_handle.focus(window, cx);
+                        }
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn close_solution(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editor.is_none() || window.has_active_dialog(cx) {
             return;

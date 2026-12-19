@@ -40,6 +40,85 @@ pub struct Settings {
     /// Size of the code, as a percentage, on top of the scale.
     pub editor_zoom: u16,
     pub auto_save: AutoSave,
+    /// "Abas e Janelas" options.
+    pub tabs: TabSettings,
+}
+
+/// Where the tabs of each editor group are.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TabPlacement {
+    #[default]
+    Top,
+    Left,
+    Right,
+}
+
+/// When the close button of a tab shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CloseButton {
+    #[default]
+    Always,
+    OnHover,
+}
+
+/// Options of Visual Studio's "Ferramentas › Opções › Ambiente › Abas e Janelas".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TabSettings {
+    pub placement: TabPlacement,
+    /// Tabs wrap onto more rows instead of scrolling.
+    pub multi_row: bool,
+    /// Pinned tabs get a row of their own.
+    pub pinned_row: bool,
+    /// A colored line under each tab, one color per project.
+    pub color_by_project: bool,
+    pub close_button: CloseButton,
+    /// New tabs go to the left, after the pinned ones, instead of the right.
+    pub insert_left: bool,
+    /// A single click opens a file in the preview tab.
+    pub preview: bool,
+    /// Where the preview tab is used: the "Soluções" tree, "Localizar" and "Ir para".
+    pub preview_from_explorer: bool,
+    pub preview_from_find: bool,
+    pub preview_from_go_to: bool,
+}
+
+impl Default for TabSettings {
+    fn default() -> Self {
+        Self {
+            placement: TabPlacement::Top,
+            multi_row: false,
+            pinned_row: false,
+            color_by_project: false,
+            close_button: CloseButton::Always,
+            insert_left: false,
+            preview: true,
+            preview_from_explorer: true,
+            preview_from_find: true,
+            preview_from_go_to: true,
+        }
+    }
+}
+
+/// What opened a file, which decides whether it opens in the preview tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenSource {
+    Explorer,
+    Find,
+    GoTo,
+}
+
+impl TabSettings {
+    pub fn previews(&self, source: OpenSource) -> bool {
+        self.preview
+            && match source {
+                OpenSource::Explorer => self.preview_from_explorer,
+                OpenSource::Find => self.preview_from_find,
+                OpenSource::GoTo => self.preview_from_go_to,
+            }
+    }
 }
 
 impl Default for Settings {
@@ -49,6 +128,7 @@ impl Default for Settings {
             app_scale: 100,
             editor_zoom: 100,
             auto_save: AutoSave::default(),
+            tabs: TabSettings::default(),
         }
     }
 }
@@ -128,5 +208,19 @@ mod tests {
             Settings { theme: ThemeChoice::Dark, editor_zoom: 150, ..Default::default() };
         settings.save(&file).unwrap();
         assert_eq!(Settings::load(&file).unwrap(), settings);
+    }
+
+    #[test]
+    fn tab_options_have_visual_studio_defaults_and_old_files_still_load() {
+        let old: Settings = serde_json::from_str(r#"{"theme":"dark","app_scale":125}"#).unwrap();
+        assert_eq!(old.tabs, TabSettings::default());
+        assert_eq!(old.app_scale, 125);
+        let partial: TabSettings = serde_json::from_str(r#"{"placement":"left"}"#).unwrap();
+        assert_eq!(partial.placement, TabPlacement::Left);
+        assert!(partial.preview && partial.previews(OpenSource::Explorer));
+        let off = TabSettings { preview_from_find: false, ..Default::default() };
+        assert!(!off.previews(OpenSource::Find) && off.previews(OpenSource::GoTo));
+        let none = TabSettings { preview: false, ..Default::default() };
+        assert!(!none.previews(OpenSource::Explorer));
     }
 }

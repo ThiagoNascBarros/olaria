@@ -24,6 +24,7 @@ mod solution_projects;
 mod start;
 mod startup;
 mod testing;
+mod window_menu;
 
 use std::{
     collections::HashMap,
@@ -279,6 +280,10 @@ impl Workspace {
             }
             EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
+            EditorEvent::CloseMany(panels) => self.close_documents(panels.clone(), window, cx),
+            EditorEvent::Preview(path, position, source) => {
+                self.preview_file(editor, path.clone(), *position, *source, window, cx);
+            }
         }
     }
 

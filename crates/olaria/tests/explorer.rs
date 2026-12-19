@@ -21,10 +21,14 @@ impl Ui {
         assert_eq!(self.open_tabs(), 0);
     }
 
+    /// Tabs the user opened. A single click in the tree only previews the file, as in VS.
     fn open_tabs(&mut self) -> usize {
         let workspace = self.workspace.clone();
         self.with(|_, cx| match workspace.read(cx).editor() {
-            Some(editor) => editor.read(cx).documents().count(),
+            Some(editor) => {
+                let documents = editor.read(cx).documents();
+                documents.filter(|document| !document.read(cx).is_preview()).count()
+            }
             None => 0,
         })
     }
