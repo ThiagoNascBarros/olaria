@@ -17,6 +17,7 @@ mod moving;
 mod new_folder;
 mod new_item;
 mod new_project;
+mod packages;
 mod preferences;
 mod project_actions;
 mod project_properties;
@@ -120,6 +121,8 @@ pub struct Workspace {
     templates: new_project::Templates,
     dependencies: dependencies::DependencyState,
     configs: configs::ConfigState,
+    /// The search of "NuGet - Solução"; a new one replaces it.
+    packages_search: Option<gpui_kit::Task<()>>,
     /// "Gerenciador de Referências" while it is open.
     reference_manager:
         Option<(Entity<crate::views::reference_manager::ReferenceManager>, Subscription)>,
@@ -193,6 +196,7 @@ impl Workspace {
             templates: new_project::Templates::new(dirs.recent_templates_file()),
             dependencies: Default::default(),
             configs: Default::default(),
+            packages_search: None,
             reference_manager: None,
             recents_revision: 0,
             dirs,
@@ -299,6 +303,9 @@ impl Workspace {
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
             EditorEvent::UndoReference => self.undo_reference(editor, window, cx),
+            EditorEvent::SolutionPackages(event) => {
+                self.on_solution_packages_event(event.clone(), window, cx);
+            }
             EditorEvent::SdkChosen(version) => {
                 self.choose_sdk(editor, version.clone(), window, cx);
             }

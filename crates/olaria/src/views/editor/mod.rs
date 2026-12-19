@@ -15,6 +15,7 @@ mod problems;
 mod response;
 mod run_options;
 mod sdk_picker;
+pub mod solution_packages;
 mod startup;
 mod tabs;
 mod terminal;
@@ -45,6 +46,7 @@ pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use response::ResponsePanel;
+pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 
@@ -63,6 +65,8 @@ pub enum EditorEvent {
     ConfigChosen,
     /// "Gerenciador de Configurações..." in a list.
     ConfigManager,
+    /// Something to do on the "NuGet - Solução" tab.
+    SolutionPackages(SolutionPackagesEvent),
     /// An SDK from the status bar; `None`: "Usar o mais novo instalado".
     SdkChosen(Option<String>),
     OpenFile(PathBuf),
@@ -135,6 +139,7 @@ pub struct EditorView {
     settings: Settings,
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
+    solution_packages: Option<(Entity<SolutionPackagesPanel>, Subscription)>,
     /// One "Propriedades" tab per project.
     properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
@@ -246,6 +251,7 @@ impl EditorView {
             settings: Settings::default(),
             terminals: Vec::new(),
             packages: None,
+            solution_packages: None,
             properties: Vec::new(),
             documents: Vec::new(),
             active: None,

@@ -254,6 +254,78 @@ pub async fn confirm_delete_global_json(cx: &mut AsyncWindowContext) -> bool {
     ask("Usar o mais novo SDK instalado", message, choices, cx).await == Some(true)
 }
 
+/// A package source answered 401: user and password (or token), as Visual Studio asks. It is the
+/// one form in a dialog, since it is a security question. `None` if the user gives up.
+pub async fn ask_credentials(
+    source: &str,
+    cx: &mut AsyncWindowContext,
+) -> Option<(String, String)> {
+    let message: SharedString =
+        format!("A fonte {source} pede login. A senha fica no chaveiro do sistema.").into();
+    let (sender, receiver) = async_channel::bounded(1);
+    cx.update(|window, cx| {
+        let user = cx.new(|cx| InputState::new(window, cx).placeholder("Usuário"));
+        let password = cx.new(|cx| InputState::new(window, cx).placeholder("Senha ou token"));
+        password.update(cx, |state, cx| state.set_masked(true, window, cx));
+        let submit = {
+            let (user, password) = (user.clone(), password.clone());
+            move |window: &mut Window, cx: &mut App| {
+                let answer = (
+                    user.read(cx).value().trim().to_owned(),
+                    password.read(cx).value().to_string(),
+                );
+                sender.try_send(answer).ok();
+                window.close_dialog(cx);
+            }
+        };
+        let (field, secret) = (user.clone(), password.clone());
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let submit = submit.clone();
+            dialog
+                .w(ui_px(440., cx))
+                .overlay_closable(false)
+                .title("Credenciais da fonte de pacotes")
+                .child(
+                    gpui_kit::component::v_flex()
+                        .gap_2()
+                        .child(div().child(message.clone()))
+                        .child(Input::new(&field).id("credential-user").aria_label("Usuário"))
+                        .child(
+                            Input::new(&secret)
+                                .id("credential-password")
+                                .aria_label("Senha")
+                                .mask_toggle(),
+                        ),
+                )
+                .footer(
+                    DialogFooter::new().child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("cancel")
+                                    .outline()
+                                    .label("Cancelar")
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("confirm")
+                                    .primary()
+                                    .label("Entrar")
+                                    .on_click(move |_, window, cx| submit(window, cx)),
+                            ),
+                    ),
+                )
+        });
+        user.update(cx, |input, cx| input.focus(window, cx));
+    })
+    .ok()?;
+    receiver
+        .recv()
+        .await
+        .ok()
+        .filter(|(user, password): &(String, String)| !user.is_empty() && !password.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

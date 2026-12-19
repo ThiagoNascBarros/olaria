@@ -45,7 +45,8 @@ fn solution_menu_follows_visual_studio_order() {
             "Clean",
             "-",
             "RestorePackages",
-            "ManagePackages",
+            "ManageSolutionPackages",
+            "ConvertToCentral",
             "-",
             "ConfigureStartup",
             "-",
@@ -249,7 +250,7 @@ fn build_commands_wait_while_something_builds_or_runs() {
     for command in [Build, Rebuild, Clean, RestorePackages] {
         assert_eq!(enabled(command), Some(false), "{command:?}");
     }
-    assert_eq!(enabled(ManagePackages), Some(true));
+    assert_eq!(enabled(ManageSolutionPackages), Some(true));
     assert_eq!(enabled(CopyFullPath), Some(true));
 }
 

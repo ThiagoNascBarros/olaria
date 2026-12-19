@@ -94,6 +94,8 @@ impl Workspace {
             }
             ExplorerCommand::UnloadOthers => self.unload_unrelated(editor, target, cx),
             ExplorerCommand::SaveAsFilter => self.save_as_filter(editor, window, cx),
+            ExplorerCommand::ManageSolutionPackages => self.show_solution_packages(window, cx),
+            ExplorerCommand::ConvertToCentral => self.convert_to_central(window, cx),
             ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded => {
                 self.schedule_session_save(cx)
             }

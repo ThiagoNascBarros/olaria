@@ -20,12 +20,12 @@ use crate::{
         Build, Clean, CloseDocument, CloseSolution, ConfigurationManager, Debug, DecreaseScale,
         EditCondition, ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch,
         ExplorerSyncActive, FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale,
-        ManagePackages, NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild,
-        RenameSymbol, ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest,
-        SetAppScale, SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests,
-        StepInto, StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput,
-        ToggleTrackActive, UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn,
-        ZoomEditorOut,
+        ManagePackages, ManageSolutionPackages, NewProject, NewTerminal, OpenFolder, OpenProject,
+        Pause, Quit, Rebuild, RenameSymbol, ResetScale, Run, RunOutside, RunTests, Save, SaveAll,
+        SendRequest, SetAppScale, SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems,
+        ShowTests, StepInto, StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer,
+        ToggleOutput, ToggleTrackActive, UseDarkTheme, UseLightTheme, UseSystemTheme, Watch,
+        ZoomEditorIn, ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -244,6 +244,9 @@ impl Render for Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &ManagePackages, window, cx| {
                     this.show_packages(window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ManageSolutionPackages, window, cx| {
+                    this.show_solution_packages(window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &RenameSymbol, window, cx| {
                     this.rename_symbol(window, cx);

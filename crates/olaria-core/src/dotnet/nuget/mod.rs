@@ -37,8 +37,34 @@ pub enum NuGetError {
 }
 
 pub fn search(dotnet: &Dotnet, text: &str, cwd: &Path) -> Result<Vec<PackageSummary>, NuGetError> {
-    let arguments =
-        ["package", "search", text, "--take", "30", "--format", "json", "--verbosity", "detailed"];
+    search_in(dotnet, text, cwd, None, false)
+}
+
+/// Searches one source (`None`: every enabled one), with previews when `prerelease`.
+pub fn search_in(
+    dotnet: &Dotnet,
+    text: &str,
+    cwd: &Path,
+    source: Option<&str>,
+    prerelease: bool,
+) -> Result<Vec<PackageSummary>, NuGetError> {
+    let mut arguments = vec![
+        "package",
+        "search",
+        text,
+        "--take",
+        "30",
+        "--format",
+        "json",
+        "--verbosity",
+        "detailed",
+    ];
+    if let Some(source) = source {
+        arguments.extend(["--source", source]);
+    }
+    if prerelease {
+        arguments.push("--prerelease");
+    }
     Ok(parse_search(&dotnet.capture(&arguments, cwd)?)?)
 }
 

@@ -10,7 +10,10 @@ use std::{
 use serde_json::Value;
 
 use super::{InstalledPackage, NuGetError, json_body};
-use crate::dotnet::{Dotnet, dependencies::PackageFlag};
+use crate::dotnet::{
+    Dotnet,
+    dependencies::{PackageFlag, audit},
+};
 
 /// One package of the solution.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -107,35 +110,51 @@ pub fn to_consolidate(rows: &[SolutionPackageRow]) -> Vec<&SolutionPackageRow> {
     rows.iter().filter(|row| row.needs_consolidation()).collect()
 }
 
-/// `dotnet list <solução> package --format json`: every project in one call.
+/// `dotnet list <solução> package`: every project in one call, with the newest versions
+/// (`prerelease` includes previews) and the vulnerabilities when the sources answer.
 pub fn installed_in_solution(
     dotnet: &Dotnet,
     solution: &Path,
-    outdated: bool,
-) -> Result<Vec<(PathBuf, Vec<InstalledPackage>)>, NuGetError> {
+    prerelease: bool,
+) -> Result<Vec<SolutionPackageRow>, NuGetError> {
     let folder = solution.parent().unwrap_or(solution);
     let file = solution.to_string_lossy();
-    let list = |extra: &[&str]| {
-        let mut arguments = vec!["list", &file, "package", "--format", "json"];
-        arguments.extend(extra);
+    let list = |check: Option<&str>| {
+        let mut arguments = vec!["list", &file, "package"];
+        arguments.extend(check);
+        arguments.extend(["--format", "json"]);
+        if prerelease && check == Some("--outdated") {
+            arguments.push("--include-prerelease");
+        }
         dotnet.capture(&arguments, folder)
     };
-    let mut projects = parse_projects(&list(&[])?)?;
-    if outdated {
-        // Without network, what is installed is still shown.
-        let newer = list(&["--outdated"]).ok().and_then(|text| parse_projects(&text).ok());
-        for (project, packages) in newer.unwrap_or_default() {
-            let Some((_, known)) = projects.iter_mut().find(|(path, _)| *path == project) else {
-                continue;
-            };
-            for package in packages {
-                if let Some(old) = known.iter_mut().find(|old| old.id == package.id) {
-                    old.latest = package.latest;
-                }
+    let mut projects = parse_projects(&list(None)?)?;
+    // Without network, what is installed is still shown.
+    let newer = list(Some("--outdated")).ok().and_then(|text| parse_projects(&text).ok());
+    for (project, packages) in newer.unwrap_or_default() {
+        let Some((_, known)) = projects.iter_mut().find(|(path, _)| *path == project) else {
+            continue;
+        };
+        for package in packages {
+            if let Some(old) = known.iter_mut().find(|old| old.id == package.id) {
+                old.latest = package.latest;
             }
         }
     }
-    Ok(projects)
+    let mut rows = aggregate(&projects);
+    let flags = list(Some("--vulnerable")).map(|text| audit::parse(json_body(&text)));
+    apply_flags(&mut rows, &flags.unwrap_or_default());
+    Ok(rows)
+}
+
+/// The vulnerabilities of the audit, on the rows of their packages.
+pub fn apply_flags(rows: &mut [SolutionPackageRow], flags: &[(String, PackageFlag)]) {
+    for (id, flag) in flags {
+        let row = rows.iter_mut().find(|row| row.id.eq_ignore_ascii_case(id));
+        if let Some(row) = row.filter(|row| !row.flags.contains(flag)) {
+            row.flags.push(flag.clone());
+        }
+    }
 }
 
 /// The `projects` of `dotnet list package --format json`, by project file.
