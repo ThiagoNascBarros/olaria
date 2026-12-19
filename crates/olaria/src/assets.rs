@@ -111,6 +111,8 @@ app_icons! {
     DocumentJavaScript => "document-javascript",
     GlobeArrow => "globe-arrow-forward",
     DocumentCode => "document-code",
+    Settings => "settings",
+    Reset => "arrow-counterclockwise",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

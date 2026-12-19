@@ -30,6 +30,7 @@ use olaria_core::{
     editing::search::SearchQuery,
 };
 
+pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
@@ -70,6 +71,8 @@ pub enum EditorEvent {
     ExplorerCommand(ExplorerCommand, Target),
     /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
+    /// Something changed on the properties tab of a project.
+    ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
 }
 
 /// What can be started in the solution.
@@ -110,6 +113,8 @@ pub struct EditorView {
     settings: Settings,
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
+    /// One "Propriedades" tab per project.
+    properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
     _subscriptions: [Subscription; 7],
@@ -207,6 +212,7 @@ impl EditorView {
             settings: Settings::default(),
             terminals: Vec::new(),
             packages: None,
+            properties: Vec::new(),
             documents: Vec::new(),
             active: None,
             _subscriptions: subscriptions,

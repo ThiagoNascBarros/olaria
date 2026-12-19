@@ -16,6 +16,7 @@ mod new_item;
 mod new_project;
 mod preferences;
 mod project_actions;
+mod project_properties;
 mod rename;
 mod render;
 mod run;
@@ -279,6 +280,9 @@ impl Workspace {
             }
             EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
+            EditorEvent::ProjectProperties(panel, event) => {
+                self.on_properties_event(editor, panel, event, window, cx);
+            }
         }
     }
 

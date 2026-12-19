@@ -57,10 +57,11 @@ pub enum ExplorerCommand {
     ConfigureStartup,
     RemoveFromSolution,
     RenameSolution,
+    Properties,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -85,6 +86,7 @@ impl ExplorerCommand {
         Self::ConfigureStartup,
         Self::RemoveFromSolution,
         Self::RenameSolution,
+        Self::Properties,
     ];
 
     pub fn label(self) -> &'static str {
@@ -112,6 +114,7 @@ impl ExplorerCommand {
             Self::SetAsStartup => "Definir como projeto de inicialização",
             Self::ConfigureStartup => "Configurar projetos de inicialização...",
             Self::RemoveFromSolution => "Remover da solução",
+            Self::Properties => "Propriedades",
         }
     }
 
@@ -137,6 +140,7 @@ impl ExplorerCommand {
             Self::SetAsStartup => AppIcon::Play,
             Self::ConfigureStartup => AppIcon::PlayCircle,
             Self::RemoveFromSolution => AppIcon::Dismiss,
+            Self::Properties => AppIcon::Settings,
         }
     }
 
@@ -181,6 +185,7 @@ impl Ready {
             .with(ExplorerCommand::RemoveFromSolution)
             .with(ExplorerCommand::SetAsStartup)
             .with(ExplorerCommand::ConfigureStartup)
+            .with(ExplorerCommand::Properties)
     }
 
     pub fn all() -> Self {
@@ -272,6 +277,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
                     false => commands(&[Paste]),
                 },
                 commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
+                commands(&[Properties]),
             ]
         }
         TargetKind::MissingProject => {
@@ -423,6 +429,8 @@ mod tests {
                 "CopyFullPath",
                 "OpenInFileManager",
                 "OpenInTerminal",
+                "-",
+                "Properties",
             ]
         );
     }

@@ -42,7 +42,7 @@ use super::context_menu::{
 use crate::{
     actions::{
         ExplorerCancelCut, ExplorerCopy, ExplorerCut, ExplorerDelete, ExplorerNewItem,
-        ExplorerOpen, ExplorerPaste, ExplorerRename,
+        ExplorerOpen, ExplorerPaste, ExplorerProperties, ExplorerRename,
     },
     assets::AppIcon,
     theme::{accents, ui},
@@ -670,6 +670,9 @@ impl Render for ExplorerPanel {
             }))
             .on_action(cx.listener(|this, _: &ExplorerPaste, _, cx| {
                 this.run_on_selected(ExplorerCommand::Paste, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExplorerProperties, _, cx| {
+                this.run_on_selected(ExplorerCommand::Properties, cx);
             }))
             .on_action(cx.listener(|this, _: &ExplorerCancelCut, _, cx| match this.clipboard {
                 Some(Clip::Cut(_)) => this.clear_clipboard(cx),
