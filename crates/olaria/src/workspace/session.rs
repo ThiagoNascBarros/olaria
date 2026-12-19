@@ -38,6 +38,7 @@ impl Workspace {
                 active,
                 run: editor.run_choice().clone(),
                 breakpoints: editor.debugger().read(cx).breakpoints().to_vec(),
+                layout: None,
             },
         ))
     }
