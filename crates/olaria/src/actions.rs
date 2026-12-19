@@ -1,7 +1,10 @@
-//! Ações e atalhos do aplicativo.
+//! Application actions and shortcuts.
 
-use gpui_kit::{Action, App, KeyBinding, NoAction, actions, component::input};
-use olaria_core::settings::AutoSave;
+use gpui_kit::{
+    Action, App, KeyBinding, NoAction, actions,
+    component::{input, menu},
+};
+use olaria_core::config::settings::AutoSave;
 
 actions!([
     NewProject,
@@ -50,12 +53,25 @@ actions!([
     ZoomEditorOut,
 ]);
 
-/// Tamanho da interface, em porcentagem.
+// Shortcuts of the "Soluções" tree. They only act with the focus on it, so they do not take
+// Ctrl+C from the editor.
+actions!([
+    ExplorerOpen,
+    ExplorerNewItem,
+    ExplorerRename,
+    ExplorerDelete,
+    ExplorerCopy,
+    ExplorerCut,
+    ExplorerPaste,
+    ExplorerCancelCut,
+]);
+
+/// Interface size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
 pub struct SetAppScale(pub u16);
 
-/// Tamanho do código, em porcentagem.
+/// Code size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
 pub struct SetEditorZoom(pub u16);
@@ -64,7 +80,7 @@ pub struct SetEditorZoom(pub u16);
 #[action(namespace = olaria, no_json)]
 pub struct SetAutoSave(pub AutoSave);
 
-/// Se os programas rodam no terminal do Linux, e não no da Olaria.
+/// Whether programs run in the Linux terminal rather than Olaria's.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
 pub struct RunOutside(pub bool);
@@ -98,20 +114,33 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f11", StepInto, None),
         KeyBinding::new("shift-f11", StepOut, None),
         KeyBinding::new("ctrl-`", NewTerminal, None),
-        // Em muitos teclados o `+` fica com o `=`, com ou sem Shift.
+        // On many keyboards `+` shares the key with `=`, with or without Shift.
         KeyBinding::new("ctrl-=", IncreaseScale, None),
         KeyBinding::new("ctrl-+", IncreaseScale, None),
         KeyBinding::new("ctrl-shift-=", IncreaseScale, None),
         KeyBinding::new("ctrl--", DecreaseScale, None),
         KeyBinding::new("ctrl-0", ResetScale, None),
-        KeyBinding::new("f2", RenameSymbol, None),
+        // Only in the code: in the tree, F2 renames the file.
+        KeyBinding::new("f2", RenameSymbol, Some("Input")),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("shift-alt-f", FormatDocument, None),
         KeyBinding::new("f12", input::GoToDefinition, Some("Input")),
         KeyBinding::new("ctrl-space", input::ShowCompletions, Some("Input")),
         KeyBinding::new("alt-enter", input::ToggleCodeActions, Some("Input")),
     ]);
-    // No terminal, estas combinações são do programa que está rodando.
+    cx.bind_keys([
+        KeyBinding::new("enter", ExplorerOpen, Some("Explorer")),
+        KeyBinding::new("ctrl-shift-a", ExplorerNewItem, Some("Explorer")),
+        KeyBinding::new("f2", ExplorerRename, Some("Explorer")),
+        KeyBinding::new("delete", ExplorerDelete, Some("Explorer")),
+        KeyBinding::new("ctrl-c", ExplorerCopy, Some("Explorer")),
+        KeyBinding::new("ctrl-x", ExplorerCut, Some("Explorer")),
+        KeyBinding::new("ctrl-v", ExplorerPaste, Some("Explorer")),
+        KeyBinding::new("escape", ExplorerCancelCut, Some("Explorer")),
+        // The Menu key, next to the right Ctrl, does what Shift+F10 does.
+        KeyBinding::new("menu", menu::ShowContextMenu, Some("Explorer")),
+    ]);
+    // In the terminal, these combinations belong to the running program.
     let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];
     cx.bind_keys(keys.map(|key| KeyBinding::new(key, NoAction, Some("Terminal"))));
 }

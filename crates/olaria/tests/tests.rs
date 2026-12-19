@@ -1,4 +1,4 @@
-//! Gerenciador de Testes com o SDK e o xUnit de verdade.
+//! Test Explorer with the real SDK and xUnit.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
@@ -7,8 +7,8 @@ mod common;
 use std::{fs, process::Command};
 
 use common::Ui;
-use olaria::{actions::ShowTests, debugger::Debugger, views::editor::TestsPanel};
-use olaria_core::{dotnet::Dotnet, testing::Outcome};
+use olaria::{actions::ShowTests, integrations::debugger::Debugger, views::editor::TestsPanel};
+use olaria_core::dotnet::{Dotnet, testing::Outcome};
 
 const TESTS: &str = "namespace Loja.Testes;
 
@@ -68,7 +68,7 @@ fn finds_runs_and_debugs_tests() {
     ui.click("PedidoTestes.cs, linha 15");
     ui.settle();
 
-    // Depurar um teste para dentro dele, sem rodar os outros.
+    // Debug into a test, without running the others.
     let path = folder.join("PedidoTestes.cs");
     let workspace = ui.workspace.clone();
     ui.with(|_, cx| {

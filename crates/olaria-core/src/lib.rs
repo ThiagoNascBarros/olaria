@@ -1,29 +1,16 @@
-//! Backend da Olaria: projetos, soluções, documentos e preferências.
+//! Olaria backend: projects, solutions, documents and preferences.
 //!
-//! Não depende da interface. Tudo aqui é síncrono e pode bloquear em disco ou no `dotnet`;
-//! quem chama decide em que thread rodar.
+//! Does not depend on the UI. Everything here is synchronous and may block on disk or on `dotnet`;
+//! the caller decides which thread to run it on.
 
-pub mod breakpoint;
-pub mod csharp;
-pub mod dap;
-pub mod document;
+pub mod config;
+pub mod debug;
 pub mod dotnet;
-pub mod editorconfig;
-pub mod edits;
-mod fsutil;
-pub mod fuzzy;
-pub mod git;
+pub mod editing;
+pub mod files;
 pub mod http;
-pub mod msbuild;
-pub mod nuget;
-pub mod problem;
-pub mod process;
-pub mod project;
-pub mod recent;
-pub mod rpc;
-pub mod search;
-pub mod session;
-pub mod settings;
-pub mod solution;
+pub mod language;
+pub mod protocol;
+pub mod support;
 pub mod terminal;
-pub mod testing;
+pub mod vcs;

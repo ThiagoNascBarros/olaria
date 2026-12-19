@@ -1,8 +1,8 @@
-//! Programas em uma janela do terminal do sistema, fora da Olaria.
+//! Programs in a system terminal window, outside Olaria.
 //!
-//! Muitos terminais entregam o pedido a um processo que já está aberto, então o que a Olaria
-//! inicia não é quem roda o programa. Um pequeno roteiro dentro da janela conta o que acontece
-//! por arquivos em uma pasta temporária.
+//! Many terminals hand the request to a process that is already open, so what Olaria
+//! starts is not what runs the program. A small script inside the window reports what happens
+//! through files in a temporary folder.
 
 use std::{
     collections::HashMap,
@@ -17,10 +17,10 @@ use std::{
 use rustix::process::{Pid, Signal, getpgid, getpgrp, kill_process_group};
 use tempfile::TempDir;
 
-/// Roda de um arquivo, depois de um `set --` com a pasta das mensagens, o título, a pasta do programa
-/// e o comando. Sem comando, a janela só fica à disposição do depurador.
+/// Runs from a file, after a `set --` with the messages folder, the title, the program's folder
+/// and the command. Without a command, the window just stays available for the debugger.
 ///
-/// Nada disso vai como argumento do terminal: o Ptyxis, por exemplo, troca `$$` por `$` neles.
+/// None of this goes as a terminal argument: Ptyxis, for example, replaces `$$` with `$` in them.
 const SCRIPT: &str = r#"
 dir=$1; title=$2; folder=$3; shift 3
 printf '\033]0;%s\007' "$title"
@@ -48,8 +48,8 @@ printf '\n\033[2m%s\nPressione Enter para fechar esta janela.\033[0m' "$message"
 read -r _
 "#;
 
-/// Como cada terminal recebe um comando, na ordem de preferência. O primeiro respeita o terminal
-/// escolhido nas configurações do sistema.
+/// How each terminal receives a command, in order of preference. The first one respects the terminal
+/// chosen in the system settings.
 const KNOWN: [(&str, &[&str]); 8] = [
     ("xdg-terminal-exec", &[]),
     ("ptyxis", &["--"]),
@@ -73,7 +73,7 @@ impl SystemTerminal {
         Self { program: program.into(), arguments }
     }
 
-    /// Procura o terminal do sistema. `None` se nenhum conhecido está instalado.
+    /// Looks for the system terminal. `None` if no known one is installed.
     pub fn find() -> Option<Self> {
         let path = env::var_os("PATH")?;
         KNOWN.iter().find_map(|(name, arguments)| {
@@ -82,7 +82,7 @@ impl SystemTerminal {
         })
     }
 
-    /// Abre uma janela. Sem `command`, ela espera pelo depurador.
+    /// Opens a window. Without `command`, it waits for the debugger.
     pub fn open(
         &self,
         title: &str,
@@ -106,7 +106,7 @@ impl SystemTerminal {
         argument(title.as_ref());
         argument(folder.as_os_str());
         if let Some((program, arguments)) = command {
-            // O processo que já está aberto não receberia as variáveis de outro jeito.
+            // The already open process would not receive the variables any other way.
             argument("env".as_ref());
             for (name, value) in environment {
                 argument(format!("{name}={value}").as_ref());
@@ -121,7 +121,7 @@ impl SystemTerminal {
         terminal.args(&self.arguments).arg("/bin/sh").arg(file);
         let null = || Stdio::null();
         let mut child = terminal.stdin(null()).stdout(null()).stderr(null()).spawn()?;
-        // Alguns terminais terminam logo e outros só com a janela; alguém precisa recolhê-los.
+        // Some terminals exit right away and others only with the window; someone has to reap them.
         std::thread::spawn(move || child.wait());
         Ok(ExternalProgram { dir: Some(dir), process: None })
     }
@@ -130,14 +130,14 @@ impl SystemTerminal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExternalState {
     Starting,
-    /// Com o terminal da janela, como `/dev/pts/3`.
+    /// With the window's terminal, like `/dev/pts/3`.
     Running(PathBuf),
     Exited(i32),
-    /// A janela foi fechada.
+    /// The window was closed.
     Closed,
 }
 
-/// Um programa em outra janela. Descartar o encerra, se ele ainda estiver rodando.
+/// A program in another window. Dropping it ends it, if it is still running.
 #[derive(Debug)]
 pub struct ExternalProgram {
     dir: Option<TempDir>,
@@ -145,7 +145,7 @@ pub struct ExternalProgram {
 }
 
 impl ExternalProgram {
-    /// Situação atual. Consulte de tempos em tempos.
+    /// Current state. Poll it from time to time.
     pub fn poll(&mut self) -> ExternalState {
         let Some(dir) = self.dir.as_ref().map(TempDir::path) else { return ExternalState::Closed };
         if let Ok(code) = fs::read_to_string(dir.join("exit"))
@@ -168,13 +168,13 @@ impl ExternalProgram {
         ExternalState::Running(lines.next().unwrap_or_default().into())
     }
 
-    /// Termina a espera pelo depurador, com uma mensagem na janela.
+    /// Ends the wait for the debugger, with a message in the window.
     pub fn finish(mut self, message: &str) -> io::Result<()> {
-        // Uma janela já fechada não leria a mensagem nem apagaria a pasta.
+        // An already closed window would neither read the message nor delete the folder.
         let is_open = matches!(self.poll(), ExternalState::Running(_));
         self.process = None;
         if let Some(dir) = self.dir.take().filter(|_| is_open) {
-            // Quem apaga a pasta é o roteiro, depois de ler a mensagem.
+            // The script deletes the folder, after reading the message.
             let dir = dir.keep();
             fs::write(dir.join("new"), message)?;
             fs::rename(dir.join("new"), dir.join("ended"))?;
@@ -186,7 +186,7 @@ impl ExternalProgram {
 impl Drop for ExternalProgram {
     fn drop(&mut self) {
         self.poll();
-        // O grupo inclui o roteiro e tudo que o programa abriu. Nunca o da própria Olaria.
+        // The group includes the script and everything the program opened. Never Olaria's own.
         if let Some(group) = self.process.and_then(|process| getpgid(Some(process)).ok())
             && group != getpgrp()
         {
@@ -201,10 +201,10 @@ mod tests {
 
     use super::*;
 
-    /// Um terminal sem janela: roda o comando em um pseudoterminal e guarda o que apareceu.
+    /// A terminal without a window: runs the command in a pseudoterminal and keeps what appeared.
     fn fake(dir: &Path) -> SystemTerminal {
         let script = dir.join("terminal.sh");
-        // Como o Ptyxis, troca `$$` por `$` no que recebe.
+        // Like Ptyxis, replaces `$$` with `$` in what it receives.
         let text = r#"sleep 15 | script -qfec "$(echo "$*" | sed 's/[$][$]/$/g')" "$(dirname "$0")/tela" >/dev/null"#;
         fs::write(&script, text).unwrap();
         SystemTerminal::new("/bin/sh", &[script.to_str().unwrap()])

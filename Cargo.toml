@@ -3,10 +3,12 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ThiagoNascBarros/olaria"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -23,7 +25,7 @@ strip = "symbols"
 [profile.dev]
 debug = "line-tables-only"
 
-# Sem isto o framework roda sem otimização no modo de desenvolvimento e a interface engasga.
+# Without this, the framework runs unoptimized in development mode and the UI stutters.
 [profile.dev.package]
 gpui = { opt-level = 3 }
 gpui-base = { opt-level = 3 }

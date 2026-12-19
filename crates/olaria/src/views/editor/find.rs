@@ -1,4 +1,4 @@
-//! Painel "Localizar": busca em todos os arquivos da solução.
+//! "Find" panel: searches all files in the solution.
 
 use std::{path::PathBuf, rc::Rc};
 
@@ -19,7 +19,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, uniform_list,
 };
-use olaria_core::search::{LineMatch, SearchQuery, SearchResults};
+use olaria_core::editing::search::{LineMatch, SearchQuery, SearchResults};
 
 use crate::{
     assets::AppIcon,
@@ -87,7 +87,7 @@ impl FindPanel {
         }
     }
 
-    /// Leva o foco ao campo. Um texto selecionado no editor vira a busca.
+    /// Moves focus to the field. Text selected in the editor becomes the search.
     pub fn start(&mut self, selected: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let is_word = !selected.is_empty() && !selected.contains('\n');
         self.text.update(cx, |text, cx| {
@@ -113,7 +113,7 @@ impl FindPanel {
         cx.notify();
     }
 
-    /// Mostra lugares do código que não vieram de uma busca por texto, como as referências.
+    /// Shows places in the code that did not come from a text search, like references.
     pub fn show_locations(&mut self, title: &str, results: SearchResults, cx: &mut Context<Self>) {
         let status = format!("{title}: {}", summary(&results));
         self.rows = Rc::new(self.to_rows(results));

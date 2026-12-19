@@ -1,4 +1,4 @@
-//! Depurar: iniciar com o depurador, passo a passo e pontos de interrupção.
+//! Debug: start with the debugger, step through and breakpoints.
 
 use std::{
     collections::HashMap,
@@ -7,15 +7,15 @@ use std::{
 
 use gpui_kit::{AppContext as _, AsyncWindowContext, Context, Entity, WeakEntity, Window};
 use olaria_core::{
-    dap::Launch,
-    msbuild::{self, LaunchProfile},
-    session::RunChoice,
+    config::session::RunChoice,
+    debug::dap::Launch,
+    dotnet::msbuild::{self, LaunchProfile},
 };
 
 use super::{Workspace, notify_error, run::BuildKind};
 use crate::{
-    debugger::{Debugger, DebuggerEvent},
     dialogs::ask_text,
+    integrations::debugger::{Debugger, DebuggerEvent},
     views::editor::{DebugPanelKind, TerminalCommand},
 };
 
@@ -24,7 +24,7 @@ impl Workspace {
         Some(self.editor()?.read(cx).debugger().clone())
     }
 
-    /// Continua o programa parado, ou compila e inicia um novo com o depurador.
+    /// Continues the paused program, or builds and starts a new one with the debugger.
     pub(super) fn debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(debugger) = self.debugger(cx) else { return };
         if debugger.read(cx).is_active() {
@@ -70,7 +70,7 @@ impl Workspace {
         }));
     }
 
-    /// Baixa o depurador se for a primeira vez. Devolve `false`, com um aviso, se não deu.
+    /// Downloads the debugger the first time. Returns `false`, with a notice, if it failed.
     pub(super) async fn ensure_debugger(
         this: &WeakEntity<Self>,
         debugger: &Entity<Debugger>,
@@ -98,13 +98,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Outro programa pode ter sido iniciado enquanto este era preparado.
+        // Another program may have been started while this one was being prepared.
         self.stop_running(cx);
         let Some(editor) = self.editor().cloned() else { return };
         let folder = project.parent().unwrap_or(project).to_path_buf();
         let name = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        // Quem ocupa o terminal só espera: o programa é iniciado pelo depurador e usa este
-        // terminal. Ctrl+C encerra quem espera, e com isso a depuração.
+        // Whoever holds the terminal just waits: the program is started by the debugger and uses this
+        // terminal. Ctrl+C ends the waiting process, and with it the debugging session.
         let command = TerminalCommand {
             title: name.into(),
             folder: folder.clone(),
@@ -126,12 +126,12 @@ impl Workspace {
             return self.update_running(cx);
         }
         let terminal = editor.update(cx, |editor, cx| {
-            // O terminal vem por último para ficar à frente: o programa pode pedir algo nele.
+            // The terminal comes last so it is in front: the program may ask for input there.
             editor.set_debugging(true, window, cx);
             editor.add_terminal(command, window, cx)
         });
         let Some(device) = terminal.read(cx).device().map(Into::into) else {
-            // O próprio terminal mostra por que não abriu.
+            // The terminal itself shows why it did not open.
             return editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
         };
         self.run.program = Some(terminal);
@@ -155,7 +155,7 @@ impl Workspace {
         }
     }
 
-    /// Projeto e opções escolhidos na barra. Avisa se não há o que iniciar.
+    /// Project and options chosen in the toolbar. Warns if there is nothing to start.
     pub(super) fn startup_choice(
         &self,
         window: &mut Window,
@@ -182,7 +182,7 @@ impl Workspace {
                 self.open_file(&editor, path.clone(), Some(*position), window, cx);
             }
             DebuggerEvent::Stopped => {
-                // Depois da primeira parada, vale o painel que o usuário escolheu.
+                // After the first stop, the panel the user chose applies.
                 if !std::mem::replace(&mut self.run.has_stopped, true) {
                     editor.update(cx, |editor, cx| {
                         editor.show_debug_panel(DebugPanelKind::Locals, window, cx);
@@ -216,7 +216,7 @@ impl Workspace {
         }
     }
 
-    /// Arquivo e linha do cursor, a partir de 0.
+    /// File and line of the cursor, 0-based.
     fn cursor_line(&self, cx: &gpui_kit::App) -> Option<(PathBuf, usize)> {
         let active = self.editor()?.read(cx).active()?.read(cx);
         let line = usize::try_from(active.cursor(cx).0).ok()?.checked_sub(1)?;

@@ -1,10 +1,12 @@
-//! Telas. Exibem os dados que recebem e emitem eventos; quem acessa o disco é o `Workspace`.
+//! Screens. They show the data they receive and emit events; the `Workspace` accesses the disk.
 
 pub mod editor;
 pub mod go_to_file;
 pub mod menu_bar;
+pub mod new_item;
 pub mod new_project;
 pub mod start;
+pub mod startup_projects;
 
 use std::path::Path;
 
@@ -15,7 +17,7 @@ use gpui_kit::{
 
 use crate::theme::ui;
 
-/// O pote da Olaria, desenhado com as cores do tema.
+/// The Olaria pot, drawn with the theme colors.
 pub fn logo(side: f32, cx: &App) -> impl IntoElement {
     let (clay, stripe) = (cx.theme().primary, cx.theme().primary_foreground);
     div().flex_none().size(ui(side)).child(
@@ -47,7 +49,7 @@ pub fn logo(side: f32, cx: &App) -> impl IntoElement {
     )
 }
 
-/// Caminho para leitura, com `~` no lugar da pasta pessoal.
+/// Path for reading, with `~` in place of the home folder.
 pub fn display_path(path: &Path, home: &Path) -> String {
     match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),

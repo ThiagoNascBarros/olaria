@@ -1,4 +1,4 @@
-//! Uma aba do editor.
+//! An editor tab.
 
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
@@ -24,34 +24,36 @@ use gpui_kit::{
 use jiff::Zoned;
 use lsp_types::{Position, Range as LspRange, TextEdit};
 use olaria_core::{
-    document::Document,
-    editorconfig::EditorStyle,
-    edits::{self, PositionEdit},
+    editing::{
+        document::Document,
+        editorconfig::EditorStyle,
+        edits::{self, PositionEdit},
+    },
     http,
 };
 
 use super::response::SendMarks;
 use crate::{
     assets::AppIcon,
-    language::{FileEdits, OpenTexts},
+    integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocumentEvent {
-    /// A aba passou a ser a que recebe os comandos.
+    /// The tab became the one that receives commands.
     Activated,
     CloseRequested,
     Edited,
-    /// Mostrar outro lugar do código, como a definição de um símbolo.
+    /// Show another place in the code, like a symbol's definition.
     Open(PathBuf, (u32, u32)),
-    /// Trocas, talvez em vários arquivos, pedidas por uma refatoração.
+    /// Edits, possibly across several files, requested by a refactoring.
     ApplyEdits(FileEdits, OpenTexts),
-    /// Clique na margem, ao lado desta linha, a partir de 0.
+    /// Click in the gutter, next to this line, starting at 0.
     GutterClicked(usize),
-    /// Como resolver o que impediu o salvamento automático.
+    /// How to resolve what stopped autosave.
     Resolve(ConflictChoice),
-    /// Aumentar ou diminuir o código com a roda do mouse.
+    /// Zoom the code in or out with the mouse wheel.
     Zoom(bool),
 }
 
@@ -62,7 +64,7 @@ pub enum ConflictChoice {
     KeepMine,
 }
 
-/// Por que o salvamento automático parou nesta aba.
+/// Why autosave stopped in this tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveProblem {
     ChangedOnDisk,
@@ -72,12 +74,12 @@ pub enum SaveProblem {
 pub struct DocumentPanel {
     document: Document,
     editor: Entity<EditorState>,
-    /// Texto que está no disco, para saber se há alteração a salvar.
+    /// Text that is on disk, to know whether there are changes to save.
     saved: SharedString,
     dirty: bool,
     problem: Option<SaveProblem>,
     saved_at: Option<Zoned>,
-    /// Botões de enviar na margem de um arquivo `.http`.
+    /// Send buttons in the gutter of an `.http` file.
     send_marks: Option<LineDecorationCollection>,
     _subscriptions: [Subscription; 2],
 }
@@ -112,7 +114,7 @@ impl DocumentPanel {
                 InputEvent::Focus => cx.emit(DocumentEvent::Activated),
                 InputEvent::Blur | InputEvent::PressEnter { .. } => {}
             }),
-            // Não há evento de cursor; o editor só avisa que algo mudou.
+            // There is no cursor event; the editor only reports that something changed.
             cx.observe(&editor, |_, _, cx| cx.notify()),
         ];
         let mut this = Self {
@@ -133,6 +135,13 @@ impl DocumentPanel {
         &self.document
     }
 
+    /// The file was renamed: the tab keeps its text, cursor and undo history under the new name.
+    pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.document.set_path(path);
+        cx.emit(PanelEvent::LayoutChanged);
+        cx.notify();
+    }
+
     pub fn editor(&self) -> &Entity<EditorState> {
         &self.editor
     }
@@ -150,7 +159,7 @@ impl DocumentPanel {
         cx.notify();
     }
 
-    /// Hora da última gravação desde que a aba foi aberta.
+    /// Time of the last save since the tab was opened.
     pub fn saved_at(&self) -> Option<&Zoned> {
         self.saved_at.as_ref()
     }
@@ -164,14 +173,14 @@ impl DocumentPanel {
         path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into()
     }
 
-    /// Troca o texto sem marcar como salvo. Serve para devolver o que estava em edição.
+    /// Replaces the text without marking it as saved. Used to restore what was being edited.
     pub fn restore_unsaved(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.editor.update(cx, |editor, cx| editor.replace_all(text, window, cx));
         self.update_dirty(cx);
         cx.emit(DocumentEvent::Edited);
     }
 
-    /// Aplica trocas dadas em bytes do texto atual, mantendo o cursor no mesmo lugar do código.
+    /// Applies edits given as byte offsets of the current text, keeping the cursor at the same place in the code.
     pub fn apply_edits(
         &mut self,
         mut edits: Vec<(Range<usize>, String)>,
@@ -181,7 +190,7 @@ impl DocumentPanel {
         if edits.is_empty() {
             return;
         }
-        // Do fim para o começo, para uma troca não deslocar as posições das seguintes.
+        // From end to start, so one edit does not shift the positions of the following ones.
         edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
         self.editor.update(cx, |editor, cx| {
             let mut cursor = editor.cursor();
@@ -204,7 +213,7 @@ impl DocumentPanel {
         cx.emit(DocumentEvent::Edited);
     }
 
-    /// Trocas com posições do servidor de linguagem.
+    /// Edits with positions from the language server.
     pub fn apply_position_edits(
         &mut self,
         edits: &[PositionEdit],
@@ -226,7 +235,7 @@ impl DocumentPanel {
         });
     }
 
-    /// Aplica as regras do `.editorconfig` que valem na hora de salvar.
+    /// Applies the `.editorconfig` rules that take effect on save.
     pub fn apply_style(
         &mut self,
         style: &EditorStyle,
@@ -241,7 +250,7 @@ impl DocumentPanel {
         self.apply_edits(edits, window, cx);
     }
 
-    /// Leva o cursor a uma linha e coluna, a partir de 0, e mostra o trecho.
+    /// Moves the cursor to a line and column, starting at 0, and scrolls to it.
     pub fn go_to(
         &mut self,
         (line, column): (u32, u32),
@@ -257,13 +266,13 @@ impl DocumentPanel {
         editor.text().word_at(editor.cursor())
     }
 
-    /// Largura do recuo e se ele usa tabulações.
+    /// Indent width and whether it uses tabs.
     pub fn indent(&self, cx: &App) -> (usize, bool) {
         let tab = self.editor.read(cx).indent_tab_size();
         (tab.tab_size, tab.hard_tabs)
     }
 
-    /// Linha e coluna do cursor, a partir de 1.
+    /// Cursor line and column, starting at 1.
     pub fn cursor(&self, cx: &App) -> (u32, u32) {
         let position = self.editor.read(cx).cursor_position();
         (position.line + 1, position.character + 1)
@@ -273,7 +282,7 @@ impl DocumentPanel {
         self.editor.update(cx, |editor, cx| editor.focus(window, cx));
     }
 
-    /// Registra que `text` foi gravado. O usuário pode ter digitado mais durante a gravação.
+    /// Records that `text` was saved. The user may have typed more during the save.
     pub fn mark_saved(&mut self, document: Document, text: SharedString, cx: &mut Context<Self>) {
         self.saved_at = Some(Zoned::now());
         self.set_saved(document, text, cx);
@@ -286,7 +295,7 @@ impl DocumentPanel {
         self.update_dirty(cx);
     }
 
-    /// Descarta o texto em edição e mostra o que está no disco.
+    /// Discards the text being edited and shows what is on disk.
     pub fn replace(
         &mut self,
         document: Document,
@@ -365,7 +374,7 @@ impl DocumentPanel {
         let rope = self.editor.read(cx).text();
         self.dirty = rope.len() != self.saved.len() || *rope != *self.saved;
         if !self.dirty {
-            // Não sobrou nada para salvar.
+            // Nothing left to save.
             self.problem = None;
         }
         cx.notify();
@@ -376,9 +385,9 @@ fn language_of(document: &Document) -> &'static str {
     match document.path().extension().and_then(OsStr::to_str) {
         Some("cs" | "csx") => "csharp",
         Some("json") => "json",
-        // shortcut: sem cores para o C# dentro das páginas; isso pediria uma gramática de Razor.
+        // shortcut: no highlighting for the C# inside pages; that would need a Razor grammar.
         Some("razor" | "cshtml" | "html" | "htm") => "html",
-        // O XML é parecido o bastante para as cores do HTML servirem.
+        // XML is similar enough for the HTML highlighting to work.
         Some("xml" | "csproj" | "fsproj" | "vbproj" | "props" | "targets" | "slnx" | "config") => {
             "html"
         }
@@ -397,7 +406,7 @@ impl BasePanel for DocumentPanel {
         "document"
     }
 
-    /// O dock fecha sem perguntar. Aqui quem fecha é o botão do título, que passa pela confirmação.
+    /// The dock closes without asking. Here closing goes through the title button, which asks for confirmation.
     fn closable(&self, _: &App) -> bool {
         false
     }
@@ -419,7 +428,7 @@ impl Panel for DocumentPanel {
                 title.child(div().size(ui(7.)).rounded_full().bg(cx.theme().primary))
             })
             .child(
-                // Sem isto, o clique no botão também seleciona ou arrasta a aba.
+                // Without this, clicking the button also selects or drags the tab.
                 div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(
                     Button::new("close")
                         .ghost()
@@ -465,7 +474,7 @@ impl Render for DocumentPanel {
                 if let Some(hit) = hit
                     && event.button == MouseButton::Left
                     && let InputHitArea::Gutter { column, .. } = hit.area
-                    // A coluna de dobrar código tem o clique dela.
+                    // The code folding column has its own click.
                     && column != Some(GutterColumn::FoldIcons)
                     && let Some(row) = hit.row
                 {
@@ -474,7 +483,7 @@ impl Render for DocumentPanel {
                 }
             }))
             .child(
-                // Antes do editor, que de outro modo rolaria o texto junto com o zoom.
+                // Before the editor, which would otherwise scroll the text along with the zoom.
                 canvas(
                     |bounds, _, _| bounds,
                     move |_, bounds, window, _| {
@@ -498,7 +507,7 @@ impl Render for DocumentPanel {
             )
             .child(
                 div().flex_1().min_h_0().child(
-                    // Sem isto, o editor usaria a borda dos campos, forte demais para um painel.
+                    // Without this, the editor would use the input fields' border, too strong for a panel.
                     Editor::new(&self.editor)
                         .h_full()
                         .text_size(code_size(cx))

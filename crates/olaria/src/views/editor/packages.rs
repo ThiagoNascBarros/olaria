@@ -1,6 +1,9 @@
-//! Aba "Pacotes NuGet": procurar, instalar, atualizar e remover.
+//! "NuGet Packages" tab: search, install, update and remove.
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
@@ -20,8 +23,8 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::{
-    dotnet::Dotnet,
+use olaria_core::dotnet::{
+    Dotnet,
     nuget::{self, InstalledPackage, PackageSummary},
     solution::Project,
 };
@@ -54,7 +57,7 @@ pub struct PackagesPanel {
     message: Option<SharedString>,
     searching: Option<Task<()>>,
     listing: Option<Task<()>>,
-    /// Pacote sendo instalado ou removido.
+    /// Package being installed or removed.
     changing: Option<(String, Task<()>)>,
     focus_handle: FocusHandle,
     _subscription: Subscription,
@@ -95,6 +98,25 @@ impl PackagesPanel {
         this
     }
 
+    /// Chooses the project that receives the packages, as "Gerenciar pacotes NuGet" of a project
+    /// does.
+    pub fn select_project(&mut self, file: &Path, cx: &mut Context<Self>) {
+        let Some(index) = self.projects.iter().position(|project| project.file == file) else {
+            return;
+        };
+        if index != self.project {
+            self.project = index;
+            self.installed.clear();
+            self.list(cx);
+        }
+        cx.notify();
+    }
+
+    /// The project that receives the packages.
+    pub fn project(&self) -> Option<&Path> {
+        self.projects.get(self.project).map(|project| project.file.as_path())
+    }
+
     fn search(&mut self, cx: &mut Context<Self>) {
         let text = self.query.read(cx).value().trim().to_owned();
         let Some(folder) = self.projects.get(self.project).map(|p| p.dir().to_path_buf()) else {
@@ -108,7 +130,7 @@ impl PackagesPanel {
             return cx.notify();
         }
         let dotnet = self.dotnet.clone();
-        // Trocar a tarefa descarta a busca anterior, inclusive a espera dela.
+        // Replacing the task discards the previous search, including its wait.
         self.searching = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(400)).await;
             let search =
@@ -147,7 +169,7 @@ impl PackagesPanel {
         cx.notify();
     }
 
-    /// Instala `version` do pacote, ou o remove quando ela é `None`.
+    /// Installs `version` of the package, or removes it when it is `None`.
     fn change(&mut self, id: String, version: Option<String>, cx: &mut Context<Self>) {
         let Some(project) = self.projects.get(self.project) else { return };
         if self.changing.is_some() {
@@ -307,7 +329,7 @@ impl Panel for PackagesPanel {
                     .xsmall()
                     .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                     .accessibility_label("Fechar Pacotes NuGet")
-                    // Reabrir a aba permitiria uma segunda alteração no mesmo projeto.
+                    // Reopening the tab would allow a second change to the same project.
                     .disabled(self.changing.is_some())
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.stop_propagation();

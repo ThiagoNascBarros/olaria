@@ -1,4 +1,6 @@
-//! Perguntas ao usuário que podem ser aguardadas em código assíncrono.
+//! Questions to the user that can be awaited in async code.
+
+use std::rc::Rc;
 
 use gpui_kit::{
     App, AppContext as _, AsyncWindowContext, ParentElement as _, SharedString, Styled as _,
@@ -35,7 +37,7 @@ impl<T> Choice<T> {
     }
 }
 
-/// Mostra uma pergunta e espera a resposta. `None` se o usuário fechar sem escolher.
+/// Shows a question and waits for the answer. `None` if the user closes without choosing.
 pub async fn ask<T: Copy + 'static>(
     title: impl Into<SharedString>,
     message: impl Into<SharedString>,
@@ -43,7 +45,7 @@ pub async fn ask<T: Copy + 'static>(
     cx: &mut AsyncWindowContext,
 ) -> Option<T> {
     let (title, message) = (title.into(), message.into());
-    // Quando o diálogo some, por qualquer motivo, o remetente some junto e a espera termina.
+    // When the dialog goes away, for whatever reason, the sender goes with it and the wait ends.
     let (sender, receiver) = async_channel::bounded(1);
     cx.update(|window, cx| {
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -72,7 +74,116 @@ pub async fn ask<T: Copy + 'static>(
     receiver.recv().await.ok()
 }
 
-/// Pede um texto curto, que pode vir vazio. `None` se o usuário desistir.
+/// After renaming `Pedido.cs`, whether to rename the type `Pedido` and its references too, as
+/// Visual Studio asks. `Some(true)` is "Sim", `Some(false)` "Não", `None` "Cancelar".
+pub async fn ask_rename_type(
+    type_name: &str,
+    references: usize,
+    cx: &mut AsyncWindowContext,
+) -> Option<bool> {
+    let what = match references {
+        0 => format!("Renomear também o tipo {type_name}?"),
+        1 => format!("Renomear também o tipo {type_name} e 1 referência?"),
+        count => format!("Renomear também o tipo {type_name} e {count} referências?"),
+    };
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, None),
+        Choice::new("Não", Tone::Neutral, Some(false)),
+        Choice::new("Sim", Tone::Primary, Some(true)),
+    ];
+    ask("Renomear arquivo", what, choices, cx).await.flatten()
+}
+
+/// Pasting a cut item where its name is taken: "Substituir" sends the other to the trash, "Manter
+/// os dois" gives the moved item a new name. `None` is "Cancelar".
+pub async fn ask_move_conflict(
+    name: &str,
+    cx: &mut AsyncWindowContext,
+) -> Option<olaria_core::files::ConflictChoice> {
+    use olaria_core::files::ConflictChoice;
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, None),
+        Choice::new("Substituir", Tone::Danger, Some(ConflictChoice::Replace)),
+        Choice::new("Manter os dois", Tone::Primary, Some(ConflictChoice::KeepBoth)),
+    ];
+    let message =
+        format!("Já existe {name} nesta pasta. Substituir manda o que está aqui para a lixeira.");
+    ask(format!("Mover {name}"), message, choices, cx).await.flatten()
+}
+
+/// "Remover da solução": the project leaves the solution, its files stay.
+pub async fn confirm_remove_project(name: &str, cx: &mut AsyncWindowContext) -> bool {
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Remover", Tone::Danger, true),
+    ];
+    let message = "O projeto sai da solução; os arquivos ficam no disco.";
+    ask(format!("Remover {name}"), message, choices, cx).await.unwrap_or(false)
+}
+
+/// Checks a name while it is typed: the error to show, or `None` if it is fine.
+pub type Validate = Rc<dyn Fn(&str) -> Option<String>>;
+
+/// What "Excluir" says before sending to the trash: the name, and for a folder how many files
+/// go with it.
+pub fn delete_message(name: &str, folder: Option<usize>) -> String {
+    match folder {
+        None => format!("{name} será movido para a lixeira."),
+        Some(0) => format!("A pasta {name} será movida para a lixeira."),
+        Some(1) => format!("A pasta {name} e o arquivo dentro dela serão movidos para a lixeira."),
+        Some(count) => {
+            format!(
+                "A pasta {name} e os {count} arquivos dentro dela serão movidos para a lixeira."
+            )
+        }
+    }
+}
+
+/// Confirms sending `name` to the trash. `true` to go ahead.
+pub async fn confirm_delete(
+    name: &str,
+    folder: Option<usize>,
+    cx: &mut AsyncWindowContext,
+) -> bool {
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Excluir", Tone::Danger, true),
+    ];
+    ask(format!("Excluir {name}"), delete_message(name, folder), choices, cx).await == Some(true)
+}
+
+/// Second question, when open tabs inside have unsaved changes.
+pub async fn confirm_losing_changes(cx: &mut AsyncWindowContext) -> bool {
+    let message = "Há alterações não salvas nos arquivos excluídos. Elas serão perdidas.";
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Excluir", Tone::Danger, true),
+    ];
+    ask("Alterações não salvas", message, choices, cx).await == Some(true)
+}
+
+/// Second question, when "Substituir" would close tabs with unsaved changes.
+pub async fn confirm_replace_losing_changes(cx: &mut AsyncWindowContext) -> bool {
+    let message = "Há alterações não salvas no arquivo que será substituído. Elas serão perdidas.";
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Substituir", Tone::Danger, true),
+    ];
+    ask("Alterações não salvas", message, choices, cx).await == Some(true)
+}
+
+/// The trash is on another disk: deleting cannot be undone.
+pub async fn confirm_delete_permanently(name: &str, cx: &mut AsyncWindowContext) -> bool {
+    let message =
+        format!("A lixeira fica em outro disco. {name} será excluído de vez, sem como desfazer.");
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Excluir de vez", Tone::Danger, true),
+    ];
+    ask("Excluir de vez", message, choices, cx).await == Some(true)
+}
+
+/// Asks for a short text, which may be empty. `None` if the user gives up.
 pub async fn ask_text(
     title: impl Into<SharedString>,
     confirm: &'static str,
@@ -131,4 +242,23 @@ pub async fn ask_text(
     })
     .ok()?;
     receiver.recv().await.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_message_names_the_item_and_counts_files() {
+        assert_eq!(delete_message("Pedido.cs", None), "Pedido.cs será movido para a lixeira.");
+        assert_eq!(delete_message("Vazia", Some(0)), "A pasta Vazia será movida para a lixeira.");
+        assert_eq!(
+            delete_message("Modelos", Some(1)),
+            "A pasta Modelos e o arquivo dentro dela serão movidos para a lixeira."
+        );
+        assert_eq!(
+            delete_message("Modelos", Some(3)),
+            "A pasta Modelos e os 3 arquivos dentro dela serão movidos para a lixeira."
+        );
+    }
 }
