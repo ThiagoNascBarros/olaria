@@ -17,6 +17,8 @@ pub enum FileOpError {
     Name(#[from] FileNameError),
     #[error("Já existe {0} aqui.")]
     Exists(String),
+    #[error("Não é possível colar uma pasta dentro dela mesma.")]
+    IntoItself,
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
 }

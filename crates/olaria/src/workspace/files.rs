@@ -45,22 +45,22 @@ impl Workspace {
             ExplorerCommand::ExistingProject => {} // OLARIA-019
             ExplorerCommand::Rename => self.rename_item(editor, target, window, cx),
             ExplorerCommand::Delete => self.delete_item(editor, target, window, cx),
-            ExplorerCommand::Copy => {}               // OLARIA-016
-            ExplorerCommand::Cut => {}                // OLARIA-017
-            ExplorerCommand::Paste => {}              // OLARIA-016 and OLARIA-017
-            ExplorerCommand::CopyFullPath => {}       // OLARIA-018
-            ExplorerCommand::OpenInFileManager => {}  // OLARIA-018
-            ExplorerCommand::OpenInTerminal => {}     // OLARIA-018
-            ExplorerCommand::Build => {}              // OLARIA-018
-            ExplorerCommand::Rebuild => {}            // OLARIA-018
-            ExplorerCommand::Clean => {}              // OLARIA-018
-            ExplorerCommand::RestorePackages => {}    // OLARIA-018
-            ExplorerCommand::ManagePackages => {}     // OLARIA-018
-            ExplorerCommand::EditProjectFile => {}    // OLARIA-018
-            ExplorerCommand::SetAsStartup => {}       // OLARIA-020
-            ExplorerCommand::ConfigureStartup => {}   // OLARIA-020
+            ExplorerCommand::Copy => self.copy_item(editor, target, cx),
+            ExplorerCommand::Cut => {} // OLARIA-017
+            ExplorerCommand::Paste => self.paste_item(editor, target, window, cx),
+            ExplorerCommand::CopyFullPath => {}      // OLARIA-018
+            ExplorerCommand::OpenInFileManager => {} // OLARIA-018
+            ExplorerCommand::OpenInTerminal => {}    // OLARIA-018
+            ExplorerCommand::Build => {}             // OLARIA-018
+            ExplorerCommand::Rebuild => {}           // OLARIA-018
+            ExplorerCommand::Clean => {}             // OLARIA-018
+            ExplorerCommand::RestorePackages => {}   // OLARIA-018
+            ExplorerCommand::ManagePackages => {}    // OLARIA-018
+            ExplorerCommand::EditProjectFile => {}   // OLARIA-018
+            ExplorerCommand::SetAsStartup => {}      // OLARIA-020
+            ExplorerCommand::ConfigureStartup => {}  // OLARIA-020
             ExplorerCommand::RemoveFromSolution => {} // OLARIA-019
-            ExplorerCommand::RenameSolution => {}     // OLARIA-018
+            ExplorerCommand::RenameSolution => {}    // OLARIA-018
         }
     }
 

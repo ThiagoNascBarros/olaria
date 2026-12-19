@@ -32,7 +32,7 @@ use olaria_core::{
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
-pub use explorer::{ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
+pub use explorer::{Clip, ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;

@@ -44,7 +44,7 @@ fn right_click_on_a_file_selects_it_and_offers_open() {
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
     assert!(ui.shows("Abrir"));
     // Commands not ready yet stay hidden.
-    assert!(!ui.shows("Copiar"));
+    assert!(!ui.shows("Recortar"));
     assert!(ui.shows("Renomear"));
     assert!(ui.shows("Excluir"));
 
@@ -91,7 +91,7 @@ fn shortcuts_of_unready_commands_do_nothing() {
     ui.project_without_tabs();
     ui.click("Program.cs");
 
-    for keys in ["ctrl-c", "ctrl-x", "ctrl-v", "ctrl-shift-a"] {
+    for keys in ["ctrl-x", "ctrl-shift-a"] {
         ui.press(keys);
         assert_eq!(ui.open_tabs(), 0, "{keys}");
         assert!(ui.home.join("projetos/Loja/Loja.Cli/Program.cs").exists(), "{keys}");
@@ -383,4 +383,74 @@ fn cancel_keeps_the_folder() {
     ui.click("Cancelar");
     assert!(folder.join("Pedido.cs").exists());
     assert!(!ui.shows("Excluir Modelos"));
+}
+
+#[test]
+fn copy_and_paste_in_the_same_folder_and_in_another() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let project = ui.home.join("projetos/Loja/Loja.Cli");
+    std::fs::create_dir(project.join("Modelos")).unwrap();
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+    });
+    ui.settle();
+
+    ui.click("Program.cs");
+    ui.press("ctrl-c");
+    ui.press("ctrl-v");
+    let copy = project.join("Program - Cópia.cs");
+    assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(project.join("Program.cs")).unwrap());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Program - Cópia.cs"));
+    ui.shot("101-copia-na-mesma-pasta");
+
+    ui.right_click("Modelos");
+    assert!(ui.shows("Colar"));
+    ui.shot("102-colar-em-pasta");
+    ui.click("Colar");
+    assert!(project.join("Modelos/Program.cs").is_file());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("Program.cs"));
+}
+
+#[test]
+fn a_folder_is_not_pasted_inside_itself() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let folder = ui.home.join("projetos/Loja/Loja.Cli/Modelos");
+    std::fs::create_dir(&folder).unwrap();
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+    });
+    ui.settle();
+
+    ui.click("Modelos");
+    ui.press("ctrl-c");
+    ui.press("ctrl-v");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+    ui.shot("103-colar-pasta-nela-mesma");
+}
+
+#[test]
+fn paste_on_the_solution_node_pastes_next_to_the_sln() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+    let solution_dir = ui.home.join("projetos/Loja");
+    let workspace = ui.workspace.clone();
+    ui.with(|_, cx| {
+        let editor = workspace.read(cx).editor().unwrap().clone();
+        editor.update(cx, |editor, cx| editor.explorer().update(cx, |tree, cx| tree.reload(cx)));
+    });
+    ui.settle();
+
+    ui.click("Program.cs");
+    ui.press("ctrl-c");
+    ui.right_click("Solução Loja");
+    assert!(ui.shows("Colar"));
+    ui.click("Colar");
+    assert!(solution_dir.join("Program.cs").is_file());
+    ui.shot("104-colar-na-solucao");
 }
