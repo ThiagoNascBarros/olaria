@@ -63,14 +63,14 @@ pub enum Found {
     Unknown(String),
 }
 
-static WITH_PLATFORM: LazyLock<Regex> = LazyLock::new(|| {
+static WITH_PLATFORM: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
         r"(?i)^\s*'\s*\$\(\s*Configuration\s*\)\s*\|\s*\$\(\s*Platform\s*\)\s*'\s*==\s*'([^'|]*)\|([^'|]*)'\s*$",
     )
-    .expect("regex")
+    .ok()
 });
-static CONFIG_ONLY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\s*'\s*\$\(\s*Configuration\s*\)\s*'\s*==\s*'([^'|]*)'\s*$").expect("regex")
+static CONFIG_ONLY: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*'\s*\$\(\s*Configuration\s*\)\s*'\s*==\s*'([^'|]*)'\s*$").ok()
 });
 
 /// Reads a `Condition` attribute; `None` (no attribute) means [`Scope::All`].
@@ -79,10 +79,10 @@ pub fn parse_condition(condition: Option<&str>) -> Found {
     if text.trim().is_empty() {
         return Found::Scope(Scope::All);
     }
-    if let Some(found) = WITH_PLATFORM.captures(text) {
+    if let Some(found) = WITH_PLATFORM.as_ref().and_then(|r| r.captures(text)) {
         return Found::Scope(Scope::config(found[1].trim(), Some(found[2].trim())));
     }
-    if let Some(found) = CONFIG_ONLY.captures(text) {
+    if let Some(found) = CONFIG_ONLY.as_ref().and_then(|r| r.captures(text)) {
         return Found::Scope(Scope::config(found[1].trim(), None));
     }
     Found::Unknown(text.to_owned())

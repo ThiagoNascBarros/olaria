@@ -203,7 +203,7 @@ fn remove_property(text: &str, name: &str, scope: &Scope) -> Result<String, Cspr
     let document = parse_project(text)?;
     let root = document.root_element();
     let Some(element) = property_element(root, name, scope) else { return Ok(text.to_owned()) };
-    let group = element.parent().expect("a property is inside a group");
+    let Some(group) = element.parent() else { return Ok(text.to_owned()) };
     let alone = elements(group).count() == 1 && !group.children().any(|c| c.is_comment());
     let target = if alone && group.attribute("Condition").is_some() { group } else { element };
     Ok(replace(text, removal(text, target.range()), ""))
@@ -314,7 +314,7 @@ fn remove_item(text: &str, kind: &str, include: &str) -> Result<String, CsprojEr
     let document = parse_project(text)?;
     let root = document.root_element();
     let Some(element) = item_element(root, kind, include) else { return Ok(text.to_owned()) };
-    let group = element.parent().expect("an item is inside a group");
+    let Some(group) = element.parent() else { return Ok(text.to_owned()) };
     let alone = elements(group).count() == 1 && !group.children().any(|c| c.is_comment());
     let target = if alone { group } else { element };
     Ok(replace(text, removal(text, target.range()), ""))

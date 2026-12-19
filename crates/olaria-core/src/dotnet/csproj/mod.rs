@@ -1,7 +1,10 @@
 //! The project file (`.csproj`) as the properties screen sees it: read the values and change
 //! them without touching the rest of the file.
 
+mod catalog;
 mod edit;
+mod evaluate;
+pub mod launch;
 mod scope;
 
 use std::{
@@ -12,7 +15,11 @@ use std::{
 use roxmltree::{Document, Node};
 use thiserror::Error;
 
+pub use catalog::{
+    CATALOG, Control, Page, PropertySpec, evaluated_names, sections, spec, validate,
+};
 pub use edit::{CsprojEdit, apply};
+pub use evaluate::{Evaluated, Origin, build_props, evaluate, parse_output, with_origins};
 pub use scope::{Found, Scope, combine, parse_condition};
 
 use crate::support::fs::write_atomic;
