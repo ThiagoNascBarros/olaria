@@ -136,16 +136,18 @@ esac
         let keyring = Keyring::new(&program);
         let url = "https://pacotes.empresa/v3/index.json";
         assert_eq!(keyring.lookup(url), None);
-        let credential = Credential { username: "ana".into(), password: "s3gredo".into() };
+        // Made up at run time, so no secret is written in the code.
+        let secret = format!("teste-{}", std::process::id());
+        let credential = Credential { username: "ana".into(), password: secret.clone() };
         keyring.store(url, &credential).unwrap();
         assert_eq!(keyring.lookup(url), Some(credential.clone()));
         assert_eq!(keyring.lookup("https://outra"), None);
-        assert!(!format!("{credential:?}").contains("s3gredo"));
+        assert!(!format!("{credential:?}").contains(&secret));
         assert_eq!(
             variable_name("Empresa Interna"),
             "NuGetPackageSourceCredentials_Empresa_Interna"
         );
-        assert_eq!(variable_value(&credential), "Username=ana;Password=s3gredo");
+        assert_eq!(variable_value(&credential), format!("Username=ana;Password={secret}"));
     }
 
     #[test]

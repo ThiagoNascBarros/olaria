@@ -235,7 +235,7 @@ fn project_files(dir: &Path, base: &Path) -> Vec<PathBuf> {
     while let Some(folder) = pending.pop() {
         let Ok(entries) = fs::read_dir(&folder) else { continue };
         for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            let name = path.file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("");
             if path.is_dir() && !matches!(name, "bin" | "obj" | "node_modules") {
                 pending.push(path);
             } else if [".csproj", ".fsproj", ".vbproj"].iter().any(|ext| name.ends_with(ext)) {

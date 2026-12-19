@@ -73,7 +73,7 @@ pub fn packages(sdk_dir: Option<&Path>, installed: &Path) -> Vec<Package> {
         found.extend(paths.into_iter().map(|path| Package { source: source(&path), path }));
     };
     if let Some(dir) = sdk_dir {
-        let version = dir.file_name().and_then(|name| name.to_str()).unwrap_or("").to_owned();
+        let version = dir.file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("").to_owned();
         add(dir, &|_| TemplateSource::Sdk(version.clone()));
     }
     add(installed, &|path| TemplateSource::Installed(path.to_path_buf()));
