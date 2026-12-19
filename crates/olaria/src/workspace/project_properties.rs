@@ -167,15 +167,7 @@ impl Workspace {
     ) {
         let editor = editor.clone();
         let path = file.clone();
-        let created = cx.background_spawn(async move {
-            if path.exists() {
-                return Ok(());
-            }
-            if let Some(folder) = path.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            std::fs::write(&path, "{\n  \"profiles\": {}\n}\n")
-        });
+        let created = cx.background_spawn(async move { create_launch_settings(&path) });
         cx.spawn_in(window, async move |this, cx| {
             let created = created.await;
             this.update_in(cx, |this, window, cx| match created {
@@ -243,4 +235,15 @@ impl Workspace {
         })
         .detach();
     }
+}
+
+/// Creates an empty `launchSettings.json`, if there is none, so the tab has something to open.
+fn create_launch_settings(path: &std::path::Path) -> std::io::Result<()> {
+    if path.exists() {
+        return Ok(());
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(path, "{\n  \"profiles\": {}\n}\n")
 }

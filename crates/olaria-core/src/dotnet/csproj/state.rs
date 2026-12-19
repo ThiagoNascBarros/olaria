@@ -117,10 +117,10 @@ fn fold(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' => 'a',
+            'à'..='ã' => 'a',
             'é' | 'ê' => 'e',
             'í' => 'i',
-            'ó' | 'ô' | 'õ' => 'o',
+            'ó'..='õ' => 'o',
             'ú' => 'u',
             'ç' => 'c',
             other => other,
