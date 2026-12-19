@@ -95,7 +95,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         entry(
             AppIcon::TextWrap,
             blue,
-            "Quebra automática de linha (Ctrl+E, Ctrl+W)",
+            "Quebra automática de linha",
             Box::new(ToggleWordWrap),
             !state.has_editor,
             state.word_wrap,
@@ -104,23 +104,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             AppIcon::Whitespace,
             gray,
             "Exibir espaço em branco (Ctrl+R, Ctrl+W)",
-            Box::new(ToggleWhitespace),
+            Box::new(SetShowWhitespace(!editor.show_whitespace)),
             editor.show_whitespace,
         ),
         line(),
-        item(AppIcon::Braces, amber, "Ir para o par (Ctrl+])", Box::new(GoToMatchingBrace)),
-        item(
-            AppIcon::ArrowDown,
-            gray,
-            "Próxima referência (Ctrl+Shift+↓)",
-            Box::new(NextReference),
-        ),
-        item(
-            AppIcon::ArrowUp,
-            gray,
-            "Referência anterior (Ctrl+Shift+↑)",
-            Box::new(PreviousReference),
-        ),
+        item(AppIcon::Braces, amber, "Ir para o par", Box::new(GoToMatchingBrace)),
+        item(AppIcon::ArrowDown, gray, "Próxima referência", Box::new(NextReference)),
+        item(AppIcon::ArrowUp, gray, "Referência anterior", Box::new(PreviousReference)),
     ];
     // Until the Options screen exists, the editor options live in Ferramentas.
     let editor_options = vec![

@@ -149,8 +149,12 @@ fn word_wrap_is_per_tab_and_whitespace_is_global() {
     // The menu shows the state of the tab.
     ui.click("Editar");
     ui.click("Avançado");
-    assert!(ui.shows("Quebra automática de linha (Ctrl+E, Ctrl+W)"));
-    assert!(ui.shows("Ir para o par (Ctrl+])"));
+    assert!(ui.shows("Quebra automática de linha"));
+    assert!(ui.shows("Ir para o par"));
+    ui.click("Exibir espaço em branco (Ctrl+R, Ctrl+W)");
+    assert!(ui.settings().editor.all.show_whitespace);
+    ui.click("Editar");
+    ui.click("Avançado");
     ui.shot("285-menu-avancado");
     ui.press("escape");
 }

@@ -68,6 +68,11 @@ actions!([
     ToggleReferenceHighlight,
 ]);
 
+/// The menu's way to show spaces: the kit's menu would show only the first key of Ctrl+R, Ctrl+W.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetShowWhitespace(pub bool);
+
 /// Adds a column guide, or removes it if it is there.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]

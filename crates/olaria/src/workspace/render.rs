@@ -21,9 +21,9 @@ use crate::{
         FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages,
         NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol,
         ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
-        SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto,
-        StepOut, StepOver, Stop, ToggleBracketColors, ToggleBracketMatch, ToggleBreakpoint,
-        ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer, ToggleOutput,
+        SetAutoSave, SetEditorZoom, SetShowWhitespace, ShowGit, ShowHistory, ShowProblems,
+        ShowTests, StepInto, StepOut, StepOver, Stop, ToggleBracketColors, ToggleBracketMatch,
+        ToggleBreakpoint, ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer, ToggleOutput,
         ToggleReferenceHighlight, ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs,
         UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
     },
@@ -155,6 +155,10 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &ToggleWhitespace, window, cx| {
                 this.toggle_editor_option(|o| &mut o.show_whitespace, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetShowWhitespace, window, cx| {
+                let show = action.0;
+                this.change_settings(|s| s.editor.all.show_whitespace = show, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleDefaultWordWrap, window, cx| {
                 this.toggle_editor_option(|o| &mut o.word_wrap, window, cx);
