@@ -1,5 +1,7 @@
 //! An editor tab.
 
+mod quick;
+
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
@@ -12,8 +14,8 @@ use gpui_kit::{
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{
-            Editor, EditorState, GutterColumn, InputEvent, InputHitArea, LineDecorationCollection,
-            RopeExt as _, TabSize,
+            self, Editor, EditorState, GutterColumn, InputEvent, InputHitArea,
+            LineDecorationCollection, RopeExt as _, TabSize,
         },
         v_flex,
     },
@@ -32,8 +34,11 @@ use olaria_core::{
     http,
 };
 
-use super::response::SendMarks;
+pub use quick::FindElsewhere;
+
+use super::{QuickScope, response::SendMarks};
 use crate::{
+    actions::{FindNext, FindPrevious},
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
@@ -55,6 +60,14 @@ pub enum DocumentEvent {
     Resolve(ConflictChoice),
     /// Zoom the code in or out with the mouse wheel.
     Zoom(bool),
+    /// The quick bar went past this file's last match in a search of many files.
+    FindElsewhere(FindElsewhere),
+    /// "Replace all" of the quick bar in many files, which goes through the preview.
+    ReplaceInFiles {
+        query: olaria_core::editing::search::SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +94,8 @@ pub struct DocumentPanel {
     saved_at: Option<Zoned>,
     /// Send buttons in the gutter of an `.http` file.
     send_marks: Option<LineDecorationCollection>,
+    /// Created the first time the user searches in the tab.
+    quick: Option<quick::QuickBar>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -101,6 +116,8 @@ impl DocumentPanel {
                 .language(language_of(&document))
                 .line_number(true)
                 .soft_wrap(false)
+                // Olaria's own bar takes Ctrl+F and Ctrl+H, with regex and scopes.
+                .searchable(false)
                 .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
                 .default_value(saved.clone())
         });
@@ -119,6 +136,7 @@ impl DocumentPanel {
         ];
         let mut this = Self {
             send_marks: None,
+            quick: None,
             document,
             editor,
             saved,
@@ -466,8 +484,21 @@ impl Render for DocumentPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
         let this = cx.entity();
+        let bar = self.quick_find().cloned();
         v_flex()
             .size_full()
+            .on_action(cx.listener(|this, _: &input::Search, window, cx| {
+                this.open_quick_find(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &input::Replace, window, cx| {
+                this.open_quick_find(true, window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &FindNext, window, cx| this.find_next(true, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.find_next(false, window, cx);
+            }))
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
             .capture_any_mouse_down(cx.listener(move |_, event: &MouseDownEvent, _, cx| {
                 let hit = editor.read(cx).hit_test(event.position);
@@ -506,13 +537,19 @@ impl Render for DocumentPanel {
                 .size_full(),
             )
             .child(
-                div().flex_1().min_h_0().child(
-                    // Without this, the editor would use the input fields' border, too strong for a panel.
-                    Editor::new(&self.editor)
-                        .h_full()
-                        .text_size(code_size(cx))
-                        .border_color(cx.theme().border),
-                ),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        // Without this, the editor would use the input fields' border, too strong for a panel.
+                        Editor::new(&self.editor)
+                            .h_full()
+                            .text_size(code_size(cx))
+                            .border_color(cx.theme().border),
+                    )
+                    // Clear of the scrollbar, with its marks.
+                    .children(bar.map(|bar| div().absolute().top_1().right(ui(22.)).child(bar))),
             )
     }
 }

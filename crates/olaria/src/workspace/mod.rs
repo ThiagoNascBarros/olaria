@@ -18,6 +18,7 @@ mod preferences;
 mod project_actions;
 mod rename;
 mod render;
+mod replace;
 mod run;
 mod session;
 mod solution_projects;
@@ -109,6 +110,8 @@ pub struct Workspace {
     new_item_preview: Option<Task<()>>,
     /// Cancels the previous search when another one starts.
     search_cancel: Arc<AtomicBool>,
+    /// The last replacement in files, to undo.
+    replace: replace::ReplaceState,
     sessions: SessionStore,
     last_session: Session,
     /// Scheduled session save.
@@ -194,6 +197,7 @@ impl Workspace {
             new_item: None,
             new_item_preview: None,
             search_cancel: Arc::default(),
+            replace: replace::ReplaceState::default(),
             last_session: Session::default(),
             session_task: None,
             save_lock: Arc::default(),
@@ -277,10 +281,20 @@ impl Workspace {
             EditorEvent::ApplyEdits(edits, before) => {
                 self.apply_file_edits(edits.clone(), before, window, cx);
             }
-            EditorEvent::Search(query, _) => self.search(editor, query.clone(), cx),
-            EditorEvent::PreviewReplace { .. }
-            | EditorEvent::ApplyReplace(_)
-            | EditorEvent::UndoReplace => {}
+            EditorEvent::Search(query, scope) => self.search(editor, query.clone(), *scope, cx),
+            EditorEvent::PreviewReplace { query, replacement, scope } => {
+                self.preview_replace(editor, query.clone(), replacement.clone(), *scope, cx);
+            }
+            EditorEvent::ApplyReplace(plan) => self.apply_replace(editor, plan.clone(), window, cx),
+            EditorEvent::UndoReplace => self.undo_replace(window, cx),
+            EditorEvent::FindElsewhere(panel, next) => {
+                self.find_elsewhere(editor, panel, next.clone(), window, cx);
+            }
+            EditorEvent::ReplaceInFiles { query, replacement, scope } => {
+                editor.update(cx, |editor, cx| {
+                    editor.show_replace_preview(query, replacement, *scope, window, cx);
+                });
+            }
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
         }
     }

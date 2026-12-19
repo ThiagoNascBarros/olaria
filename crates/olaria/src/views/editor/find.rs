@@ -274,6 +274,14 @@ impl FindPanel {
         cx.notify();
     }
 
+    /// What the status line says, after a search or a replacement.
+    pub fn message(&self) -> Option<&SharedString> {
+        match &self.status {
+            Status::Done(text) | Status::Failed(text) => Some(text),
+            Status::Idle | Status::Searching => None,
+        }
+    }
+
     pub fn preview_plan(&self) -> Option<&ReplacePlan> {
         self.preview.as_ref().map(Preview::plan)
     }
@@ -667,6 +675,7 @@ impl Render for FindPanel {
                     )
                     .children(replace_row),
             )
+            .children(self.render_changed(cx))
             .children(results)
     }
 }

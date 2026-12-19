@@ -20,10 +20,11 @@ use crate::{
         Build, Clean, CloseDocument, CloseSolution, Debug, DecreaseScale, EditCondition,
         FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages,
         NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol,
-        ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
-        SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto,
-        StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput, UseDarkTheme,
-        UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
+        ReplaceInFiles, ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest,
+        SetAppScale, SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests,
+        StepInto, StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput,
+        UndoReplaceInFiles, UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn,
+        ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -180,6 +181,14 @@ impl Render for Workspace {
                     if let Some(editor) = this.editor().cloned() {
                         editor.update(cx, |editor, cx| editor.show_find(window, cx));
                     }
+                }))
+                .on_action(cx.listener(|this, _: &ReplaceInFiles, window, cx| {
+                    if let Some(editor) = this.editor().cloned() {
+                        editor.update(cx, |editor, cx| editor.show_replace(window, cx));
+                    }
+                }))
+                .on_action(cx.listener(|this, _: &UndoReplaceInFiles, window, cx| {
+                    this.undo_replace(window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
                     if let Some(editor) = this.editor().cloned() {

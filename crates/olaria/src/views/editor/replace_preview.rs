@@ -183,7 +183,10 @@ impl FindPanel {
         )
     }
 
-    fn render_changed(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    pub(super) fn render_changed(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         if self.changed.is_empty() {
             return None;
         }
@@ -219,7 +222,9 @@ impl FindPanel {
                         .on_click(cx.listener(|this, _, _, cx| {
                             let changed = std::mem::take(&mut this.changed);
                             this.update_preview(|preview| preview.drop_files(&changed), cx);
+                            // Without a preview the rest was already applied: only the notice goes.
                             this.apply(cx);
+                            cx.notify();
                         })),
                 )
                 .child(

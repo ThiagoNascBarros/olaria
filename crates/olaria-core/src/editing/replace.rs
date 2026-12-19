@@ -84,16 +84,17 @@ fn expand_groups(replacement: &str, captures: &Captures<'_>) -> String {
     out
 }
 
-/// `pedido`→`encomenda`, `Pedido`→`Encomenda`, `PEDIDO`→`ENCOMENDA`; anything else as typed.
+/// `pedido`→`encomenda`, `Pedido`→`Encomenda`, `PEDIDO`→`ENCOMENDA`, `PedidoItem` starts with a
+/// capital; anything else as typed.
 pub fn apply_case(found: &str, replacement: &str) -> String {
     let letters: Vec<char> = found.chars().filter(|c| c.is_alphabetic()).collect();
     let Some(first) = letters.first() else { return replacement.to_owned() };
-    let rest_lower = letters[1..].iter().all(|c| !c.is_uppercase());
     if letters.iter().all(|c| !c.is_uppercase()) {
         replacement.to_lowercase()
     } else if letters.len() > 1 && letters.iter().all(|c| !c.is_lowercase()) {
         replacement.to_uppercase()
-    } else if first.is_uppercase() && rest_lower {
+    } else if first.is_uppercase() {
+        // Like `PedidoItem`: the word starts capitalized, as in VS Code.
         let mut chars = replacement.chars();
         chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
     } else {
@@ -356,6 +357,7 @@ mod tests {
         assert_eq!(apply_case("pEDido", "Encomenda"), "Encomenda");
         assert_eq!(apply_case("123", "Abc"), "Abc");
         assert_eq!(apply_case("A", "nome"), "Nome");
+        assert_eq!(apply_case("PedidoItem", "encomendaItem"), "EncomendaItem");
     }
 
     #[test]

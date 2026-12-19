@@ -84,6 +84,8 @@ pub enum QuickStatus {
     /// Matches in other files, counted when the user goes there.
     Elsewhere,
     Error(SharedString),
+    /// After "Replace all" in the document.
+    Replaced(usize),
 }
 
 pub struct QuickFind {
@@ -161,6 +163,21 @@ impl QuickFind {
             find.select_all(window, cx);
         });
         cx.emit(QuickFindEvent::Changed);
+        cx.notify();
+    }
+
+    /// Takes the search from another tab, when a search in many files moves on to this one.
+    pub fn continue_with(
+        &mut self,
+        query: &SearchQuery,
+        scope: QuickScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        (self.match_case, self.whole_word, self.regex, self.preserve_case) =
+            (query.match_case, query.whole_word, query.regex, query.preserve_case);
+        self.scope = scope;
+        self.find.update(cx, |find, cx| find.set_value(query.text.clone(), window, cx));
         cx.notify();
     }
 
@@ -332,6 +349,8 @@ impl QuickFind {
             QuickStatus::Count { current: 0, total } => format!("? de {total}").into(),
             QuickStatus::Count { current, total } => format!("{current} de {total}").into(),
             QuickStatus::Elsewhere => "Em outros arquivos".into(),
+            QuickStatus::Replaced(1) => "1 substituída".into(),
+            QuickStatus::Replaced(count) => format!("{count} substituídas").into(),
         };
         let none = matches!(self.status, QuickStatus::Count { total: 0, .. });
         Some(

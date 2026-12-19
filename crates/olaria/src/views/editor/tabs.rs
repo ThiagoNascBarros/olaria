@@ -88,6 +88,16 @@ impl EditorView {
                     cx.emit(EditorEvent::ResolveSave(panel, *choice));
                 }
                 DocumentEvent::Zoom(larger) => cx.emit(EditorEvent::Zoom(*larger)),
+                DocumentEvent::FindElsewhere(next) => {
+                    cx.emit(EditorEvent::FindElsewhere(panel, next.clone()));
+                }
+                DocumentEvent::ReplaceInFiles { query, replacement, scope } => {
+                    cx.emit(EditorEvent::ReplaceInFiles {
+                        query: query.clone(),
+                        replacement: replacement.clone(),
+                        scope: *scope,
+                    });
+                }
             }),
             cx.observe(&panel, |_, _, cx| cx.notify()),
         ];

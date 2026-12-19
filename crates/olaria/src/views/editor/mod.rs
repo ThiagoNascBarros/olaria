@@ -34,7 +34,7 @@ use olaria_core::{
 
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
-pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
+pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, SaveProblem};
 pub use explorer::{Clip, ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
@@ -66,6 +66,14 @@ pub enum EditorEvent {
     },
     ApplyReplace(ReplacePlan),
     UndoReplace,
+    /// The quick bar of this tab moves on to another file.
+    FindElsewhere(Entity<DocumentPanel>, FindElsewhere),
+    /// "Replace all" of the quick bar in many files: shows the preview in the panel.
+    ReplaceInFiles {
+        query: SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
     CloseRequested(Entity<DocumentPanel>),
     ApplyEdits(FileEdits, OpenTexts),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
@@ -123,6 +131,8 @@ pub struct EditorView {
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
+    /// The last replacement in files, while "Desfazer" can bring it back.
+    replace_undo: Option<SharedString>,
     _subscriptions: [Subscription; 7],
 }
 
@@ -229,6 +239,7 @@ impl EditorView {
             packages: None,
             documents: Vec::new(),
             active: None,
+            replace_undo: None,
             _subscriptions: subscriptions,
         }
     }
@@ -295,6 +306,13 @@ impl EditorView {
 
     pub fn find_panel(&self) -> &Entity<FindPanel> {
         &self.find
+    }
+
+    /// Shows "Desfazer substituição" in the status bar and the panel, or hides it.
+    pub fn set_replace_undo(&mut self, undo: Option<SharedString>, cx: &mut Context<Self>) {
+        self.replace_undo = undo.clone();
+        self.find.update(cx, |find, cx| find.set_undo(undo, cx));
+        cx.notify();
     }
 
     pub fn set_dir(

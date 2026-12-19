@@ -8,14 +8,14 @@ use gpui_kit::{
 };
 use olaria_core::{
     dotnet::Dotnet,
-    editing::search::SearchResults,
+    editing::search::{SearchQuery, SearchResults},
     vcs::git::{Branch, Commit, Status},
 };
 
 use super::{
     DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent,
-    OpenBreakpoint, PackagesEvent, PackagesPanel, ResponsePanel, TerminalCommand, TerminalEvent,
-    TerminalPanel,
+    OpenBreakpoint, PackagesEvent, PackagesPanel, QuickScope, ResponsePanel, TerminalCommand,
+    TerminalEvent, TerminalPanel,
 };
 
 impl EditorView {
@@ -255,6 +255,30 @@ impl EditorView {
             self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
         self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
         self.find.update(cx, |find, cx| find.start(selected.unwrap_or_default(), window, cx));
+    }
+
+    /// Ctrl+Shift+H: the panel on its "Replace" tab.
+    pub fn show_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected =
+            self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find
+            .update(cx, |find, cx| find.start_replace(selected.unwrap_or_default(), window, cx));
+    }
+
+    /// The preview of a replacement that the quick bar started in many files.
+    pub fn show_replace_preview(
+        &mut self,
+        query: &SearchQuery,
+        replacement: &str,
+        scope: QuickScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find.update(cx, |find, cx| {
+            find.start_preview(query, replacement, scope, window, cx);
+        });
     }
 
     pub(super) fn show_panel<P: Render>(
