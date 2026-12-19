@@ -53,8 +53,8 @@ impl Workspace {
         let explorer = editor.read(cx).explorer().clone();
         let Some(clip) = explorer.read(cx).clipboard().cloned() else { return };
         if let Clip::Cut(source) = clip {
-            // Moving still needs a checked folder, as before the background paste.
-            let Some(dest) = dest.filter(|dest| dest.is_dir()) else { return };
+            // The move plan checks the folder in the background: the disk is not read here.
+            let Some(dest) = dest else { return };
             return self.move_item(editor, source, dest, window, cx);
         }
         let Clip::Copy(source) = clip else { return };
