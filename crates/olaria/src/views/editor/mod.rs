@@ -11,6 +11,8 @@ mod output;
 mod packages;
 mod panels;
 mod problems;
+mod quick_find;
+mod replace_preview;
 mod response;
 mod run_options;
 mod startup;
@@ -27,7 +29,7 @@ use gpui_kit::{
 use olaria_core::{
     config::{session::RunChoice, settings::Settings},
     dotnet::solution::{DirEntry, Project, Solution},
-    editing::search::SearchQuery,
+    editing::{replace::ReplacePlan, search::SearchQuery},
 };
 
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
@@ -39,6 +41,7 @@ pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
+pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use response::ResponsePanel;
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
@@ -54,7 +57,15 @@ pub enum EditorEvent {
     LoadDir(PathBuf),
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
-    Search(SearchQuery),
+    Search(SearchQuery, QuickScope),
+    /// Plan a replacement in files, for the preview.
+    PreviewReplace {
+        query: SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
+    ApplyReplace(ReplacePlan),
+    UndoReplace,
     CloseRequested(Entity<DocumentPanel>),
     ApplyEdits(FileEdits, OpenTexts),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
@@ -157,8 +168,17 @@ impl EditorView {
             }),
             cx.subscribe(&find, |_, _, event: &FindEvent, cx| {
                 cx.emit(match event {
-                    FindEvent::Search(query) => EditorEvent::Search(query.clone()),
+                    FindEvent::Search(query, scope) => EditorEvent::Search(query.clone(), *scope),
                     FindEvent::Open(path, position) => EditorEvent::OpenAt(path.clone(), *position),
+                    FindEvent::Preview { query, replacement, scope } => {
+                        EditorEvent::PreviewReplace {
+                            query: query.clone(),
+                            replacement: replacement.clone(),
+                            scope: *scope,
+                        }
+                    }
+                    FindEvent::Apply(plan) => EditorEvent::ApplyReplace(plan.clone()),
+                    FindEvent::Undo => EditorEvent::UndoReplace,
                 });
             }),
         ];

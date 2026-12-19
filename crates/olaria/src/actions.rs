@@ -51,6 +51,21 @@ actions!([
     ResetScale,
     ZoomEditorIn,
     ZoomEditorOut,
+    FindNext,
+    FindPrevious,
+    ReplaceInFiles,
+    UndoReplaceInFiles,
+]);
+
+// Shortcuts of the quick find bar, active with the focus in it.
+actions!([
+    ToggleMatchCase,
+    ToggleWholeWord,
+    ToggleRegex,
+    TogglePreserveCase,
+    QuickReplaceNext,
+    QuickReplaceAll,
+    CloseQuickFind,
 ]);
 
 // Shortcuts of the "Soluções" tree. They only act with the focus on it, so they do not take
@@ -98,6 +113,17 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-o", ToggleOutput, None),
         KeyBinding::new("ctrl-alt-e", ShowProblems, None),
         KeyBinding::new("ctrl-shift-f", FindInFiles, None),
+        KeyBinding::new("ctrl-shift-h", ReplaceInFiles, None),
+        KeyBinding::new("f3", FindNext, None),
+        KeyBinding::new("shift-f3", FindPrevious, None),
+        KeyBinding::new("alt-c", ToggleMatchCase, Some("QuickFind")),
+        KeyBinding::new("alt-w", ToggleWholeWord, Some("QuickFind")),
+        KeyBinding::new("alt-e", ToggleRegex, Some("QuickFind")),
+        KeyBinding::new("alt-v", TogglePreserveCase, Some("QuickFind")),
+        KeyBinding::new("alt-r", QuickReplaceNext, Some("QuickFind")),
+        KeyBinding::new("alt-a", QuickReplaceAll, Some("QuickFind")),
+        // Deeper than the field's own Escape, so it closes the bar instead.
+        KeyBinding::new("escape", CloseQuickFind, Some("QuickFind > Input")),
         KeyBinding::new("ctrl-p", GoToFile, None),
         KeyBinding::new("ctrl-t", GoToFile, None),
         KeyBinding::new("ctrl-shift-b", Build, None),

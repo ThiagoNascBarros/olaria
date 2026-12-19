@@ -277,7 +277,10 @@ impl Workspace {
             EditorEvent::ApplyEdits(edits, before) => {
                 self.apply_file_edits(edits.clone(), before, window, cx);
             }
-            EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
+            EditorEvent::Search(query, _) => self.search(editor, query.clone(), cx),
+            EditorEvent::PreviewReplace { .. }
+            | EditorEvent::ApplyReplace(_)
+            | EditorEvent::UndoReplace => {}
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
         }
     }
