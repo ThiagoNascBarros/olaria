@@ -1,5 +1,6 @@
 //! Screens. They show the data they receive and emit events; the `Workspace` accesses the disk.
 
+pub mod config_manager;
 pub mod editor;
 pub mod go_to_file;
 pub mod menu_bar;

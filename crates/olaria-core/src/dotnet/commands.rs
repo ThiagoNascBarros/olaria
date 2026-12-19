@@ -55,7 +55,8 @@ mod tests {
             text(build_args(BuildKind::Build, project)),
             "build /p/Loja/Loja.Api.csproj -c Debug -nologo -v minimal -tl:off"
         );
-        let rebuild = text(build_args(BuildKind::Rebuild, &step("/p/Loja.slnx", "Release", "AnyCPU")));
+        let rebuild =
+            text(build_args(BuildKind::Rebuild, &step("/p/Loja.slnx", "Release", "AnyCPU")));
         assert_eq!(
             rebuild,
             "build /p/Loja.slnx -c Release -nologo -v minimal -tl:off --no-incremental"

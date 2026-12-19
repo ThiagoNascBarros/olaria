@@ -165,6 +165,9 @@ impl Workspace {
             this.discover_tests(cx);
             this.dependencies = Default::default();
             this.refresh_dependencies(cx);
+            this.configs = Default::default();
+            this.load_configs(cx);
+            this.load_sdk(&editor, cx);
             this.start_git(window, cx);
             this.show(Screen::Editor, window, cx);
             editor

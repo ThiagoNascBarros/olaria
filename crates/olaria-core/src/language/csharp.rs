@@ -123,6 +123,16 @@ pub fn rename_files_params(renames: &[(PathBuf, PathBuf)]) -> Value {
 /// Notification that makes the server load the solution: method and parameters.
 pub fn open_notification(solution: &Solution) -> Option<(&'static str, Value)> {
     match solution.kind {
+        // With unloaded projects, the server gets only the loaded ones.
+        SolutionKind::Solution if !solution.unloaded.is_empty() && solution.base.is_none() => {
+            let projects: Vec<_> = solution
+                .projects()
+                .into_iter()
+                .filter(|project| solution.is_loaded(&project.file))
+                .map(|project| path_to_uri(&project.file))
+                .collect();
+            Some(("project/open", json!({"projects": projects})))
+        }
         SolutionKind::Solution => {
             Some(("solution/open", json!({"solution": path_to_uri(&solution.path)})))
         }

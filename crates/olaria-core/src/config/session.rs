@@ -82,9 +82,10 @@ pub struct RunChoice {
 impl RunChoice {
     /// The active solution configuration and platform.
     pub fn build_config(&self) -> crate::dotnet::configs::BuildConfig {
-        let configuration = self.configuration.clone().unwrap_or_else(|| {
-            String::from(if self.release { "Release" } else { "Debug" })
-        });
+        let configuration = self
+            .configuration
+            .clone()
+            .unwrap_or_else(|| String::from(if self.release { "Release" } else { "Debug" }));
         let platform =
             self.platform.clone().unwrap_or_else(|| crate::dotnet::configs::ANY_CPU.to_owned());
         crate::dotnet::configs::BuildConfig { configuration, platform }

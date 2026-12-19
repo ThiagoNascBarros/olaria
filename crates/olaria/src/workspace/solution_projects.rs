@@ -53,7 +53,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let solution_file = editor.read(cx).solution().path.clone();
+        let solution_file = editor.read(cx).solution().solution_file().to_path_buf();
         let adding = AddTo { solution_file, folder: folder_of(&target) };
         self.show_new_project(window, cx);
         if let Some(view) = self.new_project().cloned() {
@@ -134,7 +134,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let solution_file = editor.read(cx).solution().path.clone();
+        let solution_file = editor.read(cx).solution().solution_file().to_path_buf();
         let folder = folder_of(&target);
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -203,7 +203,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let solution_file = editor.read(cx).solution().path.clone();
+        let solution_file = editor.read(cx).solution().solution_file().to_path_buf();
         let csproj = target.path;
         let name = csproj.file_stem().map(|stem| stem.to_string_lossy().into_owned());
         let name = name.unwrap_or_default();
@@ -312,6 +312,7 @@ impl Workspace {
                 let choice = editor.read(cx).run_choice().clone();
                 this.load_run_options(&editor, choice, cx);
                 this.refresh_dependencies(cx);
+                this.load_configs(cx);
                 this.schedule_session_save(cx);
             })
             .ok();

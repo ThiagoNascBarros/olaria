@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+mod configs;
 pub mod context_menu;
 mod debug;
 mod document;
@@ -13,6 +14,7 @@ mod panels;
 mod problems;
 mod response;
 mod run_options;
+mod sdk_picker;
 mod startup;
 mod tabs;
 mod terminal;
@@ -57,6 +59,12 @@ pub enum EditorEvent {
     LoadDir(PathBuf),
     /// "Desfazer" after removing a dependency.
     UndoReference,
+    /// The configuration or platform lists changed the active one.
+    ConfigChosen,
+    /// "Gerenciador de Configurações..." in a list.
+    ConfigManager,
+    /// An SDK from the status bar; `None`: "Usar o mais novo instalado".
+    SdkChosen(Option<String>),
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
     Search(SearchQuery),
@@ -111,6 +119,10 @@ pub struct EditorView {
     language: SharedString,
     run_options: RunOptions,
     run_choice: RunChoice,
+    /// The solution's configurations and platforms; `None` for a folder.
+    configurations: Option<(Vec<String>, Vec<String>)>,
+    /// The SDKs of the status bar; `None` until read.
+    sdk: Option<olaria_core::dotnet::global_json::SdkChoice>,
     busy: Option<&'static str>,
     /// How the last job ended, shown when nothing else is going on.
     note: Option<SharedString>,
@@ -224,6 +236,8 @@ impl EditorView {
             language: SharedString::default(),
             run_options: RunOptions::default(),
             run_choice: RunChoice::default(),
+            configurations: None,
+            sdk: None,
             busy: None,
             note: None,
             undo: None,

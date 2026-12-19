@@ -92,15 +92,20 @@ impl Workspace {
             Ok(reports) => reports,
             Err(error) => return notify_error(error.to_string(), window, cx),
         };
-        let configuration = if editor.read(cx).run_choice().release { "Release" } else { "Debug" };
         let mut files = Vec::new();
         let mut commands = Vec::new();
         for (index, (project, (total, chosen))) in projects.into_iter().enumerate() {
             let report = reports.path().join(format!("{index}.trx"));
             let folder = project.parent().unwrap_or(&project).to_path_buf();
             files.push((report.clone(), project.clone()));
+            let config = self.project_config(&project, cx);
+            let step = olaria_core::dotnet::configs::BuildStep::project(&project, &config);
             let mut arguments: Vec<OsString> = vec!["test".into(), project.into_os_string()];
-            arguments.extend(["-c", configuration, "-nologo", "-v", "minimal"].map(Into::into));
+            arguments.extend(["-c".into(), step.configuration.into()]);
+            if let Some(platform) = step.platform {
+                arguments.push(format!("-p:Platform={platform}").into());
+            }
+            arguments.extend(["-nologo", "-v", "minimal"].map(Into::into));
             let logger = format!("trx;LogFileName={}", report.display());
             arguments.extend(["--logger".into(), logger.into()]);
             if chosen.len() < total {

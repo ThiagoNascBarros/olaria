@@ -16,6 +16,8 @@ pub enum TargetKind {
     SolutionFolder,
     Project,
     MissingProject,
+    /// A project that is in the solution but not loaded.
+    UnloadedProject,
     Folder,
     File,
     /// The "Dependências" node of a project.
@@ -47,6 +49,7 @@ impl TargetKind {
                 | Self::SolutionFolder
                 | Self::Project
                 | Self::MissingProject
+                | Self::UnloadedProject
                 | Self::Folder
                 | Self::File
         )
@@ -102,10 +105,16 @@ pub enum ExplorerCommand {
     OpenOnNuget,
     InstallAsDirect,
     GoToProject,
+    UnloadProject,
+    UnloadOthers,
+    ReloadProject,
+    SaveAsFilter,
+    ShowUnloaded,
+    HideUnloaded,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 40] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -140,6 +149,12 @@ impl ExplorerCommand {
         Self::OpenOnNuget,
         Self::InstallAsDirect,
         Self::GoToProject,
+        Self::UnloadProject,
+        Self::UnloadOthers,
+        Self::ReloadProject,
+        Self::SaveAsFilter,
+        Self::ShowUnloaded,
+        Self::HideUnloaded,
     ];
 
     pub fn label(self) -> &'static str {
@@ -177,6 +192,12 @@ impl ExplorerCommand {
             Self::OpenOnNuget => "Abrir no nuget.org",
             Self::InstallAsDirect => "Instalar como dependência direta",
             Self::GoToProject => "Ir para o projeto",
+            Self::UnloadProject => "Descarregar projeto",
+            Self::UnloadOthers => "Descarregar projetos não relacionados",
+            Self::ReloadProject => "Recarregar projeto",
+            Self::SaveAsFilter => "Salvar como filtro de solução...",
+            Self::ShowUnloaded => "Mostrar projetos descarregados",
+            Self::HideUnloaded => "Ocultar projetos descarregados",
         }
     }
 
@@ -210,6 +231,10 @@ impl ExplorerCommand {
             Self::RemoveReference => AppIcon::Delete,
             Self::OpenOnNuget => AppIcon::Globe,
             Self::InstallAsDirect => AppIcon::Pin,
+            Self::UnloadProject | Self::UnloadOthers => AppIcon::Subtract,
+            Self::ReloadProject => AppIcon::Refresh,
+            Self::SaveAsFilter => AppIcon::Filter,
+            Self::ShowUnloaded | Self::HideUnloaded => AppIcon::ShowAll,
         }
     }
 
@@ -264,6 +289,12 @@ impl Ready {
             .with(ExplorerCommand::OpenOnNuget)
             .with(ExplorerCommand::InstallAsDirect)
             .with(ExplorerCommand::GoToProject)
+            .with(ExplorerCommand::UnloadProject)
+            .with(ExplorerCommand::UnloadOthers)
+            .with(ExplorerCommand::ReloadProject)
+            .with(ExplorerCommand::SaveAsFilter)
+            .with(ExplorerCommand::ShowUnloaded)
+            .with(ExplorerCommand::HideUnloaded)
     }
 
     pub fn all() -> Self {
@@ -298,6 +329,8 @@ pub struct MenuContext {
     pub is_busy: bool,
     /// The clicked project can be started: an executable.
     pub is_runnable: bool,
+    /// Opened from a solution filter (`.slnf`), and whether its unloaded projects show.
+    pub filter: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,6 +367,11 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             commands(&[Build, Rebuild, Clean]),
             commands(&[RestorePackages, ManagePackages]),
             commands(&[ConfigureStartup]),
+            match ctx.filter {
+                Some(true) => commands(&[SaveAsFilter, HideUnloaded]),
+                Some(false) => commands(&[SaveAsFilter, ShowUnloaded]),
+                None => commands(&[SaveAsFilter]),
+            },
             vec![add(&[NewProject, ExistingProject, NewSolutionFolder])],
             commands(&[Paste, RenameSolution]),
             commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
@@ -357,10 +395,19 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
                     true => commands(&[Paste, RemoveFromSolution]),
                     false => commands(&[Paste]),
                 },
+                match in_solution {
+                    true => commands(&[UnloadProject, UnloadOthers]),
+                    false => Vec::new(),
+                },
                 commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
                 commands(&[Properties]),
             ]
         }
+        TargetKind::UnloadedProject => vec![
+            commands(&[ReloadProject]),
+            commands(&[EditProjectFile, RemoveFromSolution]),
+            commands(&[CopyFullPath]),
+        ],
         TargetKind::MissingProject => {
             vec![commands(&[RemoveFromSolution]), commands(&[CopyFullPath])]
         }

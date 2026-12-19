@@ -11,7 +11,8 @@ use super::{
 const RULES: [&str; 3] = ["BuildType", "Platform", "Build"];
 
 fn parse(text: &str) -> Result<Document<'_>, ConfigError> {
-    let document = Document::parse(text).map_err(|error| ConfigError::Invalid(error.to_string()))?;
+    let document =
+        Document::parse(text).map_err(|error| ConfigError::Invalid(error.to_string()))?;
     if !document.root_element().has_tag_name("Solution") {
         return Err(ConfigError::Invalid("falta o elemento Solution".into()));
     }
@@ -38,7 +39,9 @@ pub(super) fn read(text: &str, root: &Path) -> Result<SolutionConfigs, ConfigErr
         .map(|path| project_path(root, path))
         .collect();
     let mut configs = SolutionConfigs::implicit(projects);
-    if let Some(block) = document.root_element().children().find(|n| n.has_tag_name("Configurations")) {
+    if let Some(block) =
+        document.root_element().children().find(|n| n.has_tag_name("Configurations"))
+    {
         let names = |tag: &str| -> Vec<String> {
             block
                 .children()
@@ -61,8 +64,10 @@ pub(super) fn read(text: &str, root: &Path) -> Result<SolutionConfigs, ConfigErr
     for node in project_nodes(&document) {
         let Some(path) = node.attribute("Path") else { continue };
         let file = project_path(root, path);
-        let rules: Vec<Node> =
-            node.children().filter(|child| RULES.iter().any(|tag| child.has_tag_name(*tag))).collect();
+        let rules: Vec<Node> = node
+            .children()
+            .filter(|child| RULES.iter().any(|tag| child.has_tag_name(*tag)))
+            .collect();
         if rules.is_empty() {
             continue;
         }
@@ -95,7 +100,11 @@ fn indent_at(text: &str, at: usize) -> &str {
     &before[..before.len() - before.trim_start().len()]
 }
 
-pub(super) fn write(text: &str, root: &Path, configs: &SolutionConfigs) -> Result<String, ConfigError> {
+pub(super) fn write(
+    text: &str,
+    root: &Path,
+    configs: &SolutionConfigs,
+) -> Result<String, ConfigError> {
     let document = parse(text)?;
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
@@ -109,9 +118,19 @@ pub(super) fn write(text: &str, root: &Path, configs: &SolutionConfigs) -> Resul
             (None, None) => "  ".into(),
         };
         let inner = format!("{indent}  ");
-        let mut block = vec![format!("<Configurations>")];
-        block.extend(configs.configurations.iter().map(|name| format!("{inner}<BuildType Name=\"{}\" />", escape(name))));
-        block.extend(configs.platforms.iter().map(|name| format!("{inner}<Platform Name=\"{}\" />", escape(name))));
+        let mut block = vec!["<Configurations>".to_owned()];
+        block.extend(
+            configs
+                .configurations
+                .iter()
+                .map(|name| format!("{inner}<BuildType Name=\"{}\" />", escape(name))),
+        );
+        block.extend(
+            configs
+                .platforms
+                .iter()
+                .map(|name| format!("{inner}<Platform Name=\"{}\" />", escape(name))),
+        );
         block.push(format!("{indent}</Configurations>"));
         let block = block.join(newline);
         match (existing, first) {
@@ -139,7 +158,8 @@ pub(super) fn write(text: &str, root: &Path, configs: &SolutionConfigs) -> Resul
             .filter(|child| !RULES.iter().any(|tag| child.has_tag_name(*tag)))
             .map(|child| text[child.range()].to_owned())
             .collect();
-        let had_rules = node.children().any(|child| RULES.iter().any(|tag| child.has_tag_name(*tag)));
+        let had_rules =
+            node.children().any(|child| RULES.iter().any(|tag| child.has_tag_name(*tag)));
         let mut rules = Vec::new();
         for pair in &pairs {
             let used = configs.project(pair, &file);
@@ -161,7 +181,8 @@ pub(super) fn write(text: &str, root: &Path, configs: &SolutionConfigs) -> Resul
         }
         children.extend(rules);
         let range = node.range();
-        let tag_end = text[range.clone()].find('>').map_or(range.end, |index| range.start + index + 1);
+        let tag_end =
+            text[range.clone()].find('>').map_or(range.end, |index| range.start + index + 1);
         let start_tag = &text[range.start..tag_end];
         let attributes = start_tag
             .trim_start_matches("<Project")
@@ -171,8 +192,12 @@ pub(super) fn write(text: &str, root: &Path, configs: &SolutionConfigs) -> Resul
         let element = match children.is_empty() {
             true => format!("<Project{attributes} />"),
             false => {
-                let body: Vec<String> = children.iter().map(|child| format!("{inner}{child}")).collect();
-                format!("<Project{attributes}>{newline}{}{newline}{indent}</Project>", body.join(newline))
+                let body: Vec<String> =
+                    children.iter().map(|child| format!("{inner}{child}")).collect();
+                format!(
+                    "<Project{attributes}>{newline}{}{newline}{indent}</Project>",
+                    body.join(newline)
+                )
             }
         };
         edits.push((range, element));
@@ -186,4 +211,3 @@ pub(super) fn write(text: &str, root: &Path, configs: &SolutionConfigs) -> Resul
     }
     Ok(out)
 }
-

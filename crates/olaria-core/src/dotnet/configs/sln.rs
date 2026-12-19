@@ -115,7 +115,8 @@ pub(super) fn write(
     }
     project.push("\tEndGlobalSection".into());
 
-    let mut lines: Vec<String> = text.lines().map(|line| line.trim_end_matches('\r').to_owned()).collect();
+    let mut lines: Vec<String> =
+        text.lines().map(|line| line.trim_end_matches('\r').to_owned()).collect();
     let solution_at = replace_section(&mut lines, SOLUTION_SECTION, solution.clone());
     let solution_at = match solution_at {
         Some(at) => at,

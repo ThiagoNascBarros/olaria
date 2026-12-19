@@ -37,7 +37,10 @@ done
 case "$*" in *--dry-run*) echo "File actions would have been taken:"; echo "  Create: ./$name.csproj"
   echo "  Create: ./Program.cs"; exit 0 ;; esac
 case "$1 $2" in
-  "--version ") echo 10.0.116 ;;
+  "--version ") v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' global.json 2>/dev/null | head -n 1)
+    case "${v:-10.0.116}" in 8.0.404|10.0.116) echo "${v:-10.0.116}" ;;
+      *) echo "SDK $v não encontrado" >&2; exit 145 ;; esac ;;
+  "--list-sdks ") printf '8.0.404 [/usr/share/dotnet/sdk]\n10.0.116 [/usr/lib/dotnet/sdk]\n' ;;
   "new sln") echo "<Solution></Solution>" > "$out/$name.slnx"; echo "solução criada" ;;
   "new console") mkdir -p "$out"; echo "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>" > "$out/$name.csproj"
     printf '\357\273\277Console.WriteLine("Hello, World!");\n' > "$out/Program.cs"; echo "projeto criado" ;;

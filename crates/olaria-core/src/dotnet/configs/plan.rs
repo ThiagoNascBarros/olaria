@@ -16,7 +16,8 @@ pub struct BuildStep {
 impl BuildStep {
     /// A project built on its own, with what the solution maps it to.
     pub fn project(target: &Path, config: &BuildConfig) -> Self {
-        let platform = (!same_platform(&config.platform, ANY_CPU)).then(|| config.project_platform());
+        let platform =
+            (!same_platform(&config.platform, ANY_CPU)).then(|| config.project_platform());
         Self { target: target.to_path_buf(), configuration: config.configuration.clone(), platform }
     }
 
@@ -26,10 +27,19 @@ impl BuildStep {
     }
 }
 
-pub fn build_plan(solution: &Path, configs: &SolutionConfigs, active: &BuildConfig) -> Vec<BuildStep> {
-    if configs.is_trivial(active) {
-        return vec![BuildStep::solution(solution, active)];
+pub fn build_plan(
+    solution: &Path,
+    configs: &SolutionConfigs,
+    active: &BuildConfig,
+) -> Vec<BuildStep> {
+    match configs.is_trivial(active) {
+        true => vec![BuildStep::solution(solution, active)],
+        false => each_project(configs, active),
     }
+}
+
+/// One build per project that "Compilar" marks, with what the solution maps it to.
+pub fn each_project(configs: &SolutionConfigs, active: &BuildConfig) -> Vec<BuildStep> {
     configs
         .projects
         .iter()

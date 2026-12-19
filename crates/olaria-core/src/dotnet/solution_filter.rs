@@ -44,11 +44,14 @@ impl SolutionFilter {
     pub fn read(path: &Path) -> Result<Self, FilterError> {
         let text = fs::read_to_string(path)
             .map_err(|source| FilterError::Read { path: path.to_path_buf(), source })?;
-        let invalid =
-            |message: &str| FilterError::Invalid { path: path.to_path_buf(), message: message.into() };
+        let invalid = |message: &str| FilterError::Invalid {
+            path: path.to_path_buf(),
+            message: message.into(),
+        };
         let json: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
             .map_err(|error| invalid(&error.to_string()))?;
-        let solution = json["solution"]["path"].as_str().ok_or_else(|| invalid("falta solution.path"))?;
+        let solution =
+            json["solution"]["path"].as_str().ok_or_else(|| invalid("falta solution.path"))?;
         let dir = path.parent().unwrap_or(Path::new("/"));
         let solution = absolute(dir, solution);
         let base = solution.parent().unwrap_or(Path::new("/")).to_path_buf();

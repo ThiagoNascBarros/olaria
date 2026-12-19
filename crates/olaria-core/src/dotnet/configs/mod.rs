@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use plan::{BuildStep, build_plan};
+pub use plan::{BuildStep, build_plan, each_project};
 
 use crate::support::fs::write_atomic;
 
@@ -238,7 +238,9 @@ impl SolutionConfigs {
             .pairs()
             .into_iter()
             .filter(|pair| part(pair, list) == new)
-            .flat_map(|pair| self.projects.iter().map(move |project| (pair.clone(), project.clone())))
+            .flat_map(|pair| {
+                self.projects.iter().map(move |project| (pair.clone(), project.clone()))
+            })
             .collect();
         let old_mapping = std::mem::take(&mut self.mapping);
         for ((mut pair, project), mut used) in old_mapping {
@@ -251,7 +253,9 @@ impl SolutionConfigs {
             self.mapping.insert((pair, project), used);
         }
         for (pair, project) in explicit {
-            self.mapping.entry((pair.clone(), project)).or_insert(ProjectConfig { config: pair, build: true });
+            self.mapping
+                .entry((pair.clone(), project))
+                .or_insert(ProjectConfig { config: pair, build: true });
         }
         self.implicit = false;
         Ok(())

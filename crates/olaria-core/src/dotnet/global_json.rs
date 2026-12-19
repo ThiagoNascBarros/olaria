@@ -82,7 +82,8 @@ impl GlobalJson {
         let path = dir.ancestors().map(|dir| dir.join(FILE)).find(|file| file.is_file())?;
         let object = read_object(&path).unwrap_or_default();
         let sdk = object.get("sdk");
-        let text = |key: &str| sdk.and_then(|sdk| sdk.get(key)).and_then(Json::as_str).map(str::to_owned);
+        let text =
+            |key: &str| sdk.and_then(|sdk| sdk.get(key)).and_then(Json::as_str).map(str::to_owned);
         Some(Self { version: text("version"), roll_forward: text("rollForward"), path })
     }
 }
@@ -126,6 +127,40 @@ pub fn unpin(file: &Path) -> Result<Unpinned, GlobalJsonError> {
     Ok(Unpinned::Removed)
 }
 
+/// What the SDK picker in the status bar shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SdkChoice {
+    pub installed: Vec<InstalledSdk>,
+    pub pinned: Option<GlobalJson>,
+    /// `dotnet --version` in the solution folder; `None` when the pinned SDK is not installed.
+    pub effective: Option<String>,
+}
+
+impl SdkChoice {
+    /// Reads the installed SDKs and the one that applies to `dir`. Runs `dotnet`: call it off the
+    /// UI thread.
+    pub fn read(dotnet: &Dotnet, dir: &Path) -> Self {
+        Self {
+            installed: list_sdks(dotnet, dir).unwrap_or_default(),
+            pinned: GlobalJson::find(dir),
+            effective: dotnet.sdk_version(dir).ok().map(|version| version.full),
+        }
+    }
+
+    /// The version `global.json` pins when no installed SDK satisfies it.
+    pub fn missing(&self) -> Option<&str> {
+        match self.effective {
+            Some(_) => None,
+            None => self.pinned.as_ref()?.version.as_deref(),
+        }
+    }
+
+    /// The `sdk` section pins a version.
+    pub fn is_pinned(&self) -> bool {
+        self.pinned.as_ref().is_some_and(|pinned| pinned.version.is_some())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +198,20 @@ mod tests {
         let file = pin(dir.path(), "10.0.100").unwrap();
         assert_eq!(unpin(&file).unwrap(), Unpinned::WouldBeEmpty);
         assert!(file.exists());
+    }
+
+    #[test]
+    fn a_pin_without_an_effective_sdk_is_missing() {
+        let pinned = GlobalJson {
+            path: PathBuf::from("/s/global.json"),
+            version: Some("9.0.100".into()),
+            roll_forward: None,
+        };
+        let mut choice = SdkChoice { pinned: Some(pinned), ..SdkChoice::default() };
+        assert_eq!(choice.missing(), Some("9.0.100"));
+        assert!(choice.is_pinned());
+        choice.effective = Some("9.0.100".into());
+        assert_eq!(choice.missing(), None);
+        assert_eq!(SdkChoice::default().missing(), None);
     }
 }

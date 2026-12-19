@@ -86,6 +86,17 @@ impl Workspace {
             ExplorerCommand::RemoveReference => self.remove_reference(editor, target, window, cx),
             ExplorerCommand::OpenOnNuget => self.open_on_nuget(target, cx),
             ExplorerCommand::InstallAsDirect => self.install_as_direct(editor, target, window, cx),
+            ExplorerCommand::UnloadProject => {
+                self.change_unloaded(editor, |set| _ = set.insert(target.path.clone()), cx)
+            }
+            ExplorerCommand::ReloadProject => {
+                self.change_unloaded(editor, |set| _ = set.remove(&target.path), cx)
+            }
+            ExplorerCommand::UnloadOthers => self.unload_unrelated(editor, target, cx),
+            ExplorerCommand::SaveAsFilter => self.save_as_filter(editor, window, cx),
+            ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded => {
+                self.schedule_session_save(cx)
+            }
             // The tree selects the project and changes its own root.
             ExplorerCommand::GoToProject | ExplorerCommand::ScopeToThis => {}
         }

@@ -13,6 +13,7 @@ fn context(ready: Ready, solution_kind: SolutionKind) -> MenuContext {
         is_startup: false,
         is_busy: false,
         is_runnable: true,
+        filter: None,
     }
 }
 
@@ -47,6 +48,8 @@ fn solution_menu_follows_visual_studio_order() {
             "ManagePackages",
             "-",
             "ConfigureStartup",
+            "-",
+            "SaveAsFilter",
             "-",
             "Adicionar[NewProject,ExistingProject,NewSolutionFolder]",
             "-",
@@ -88,6 +91,9 @@ fn project_menu_follows_visual_studio_order() {
             "-",
             "Paste",
             "RemoveFromSolution",
+            "-",
+            "UnloadProject",
+            "UnloadOthers",
             "-",
             "CopyFullPath",
             "OpenInFileManager",
@@ -187,6 +193,7 @@ fn paste_waits_for_the_clipboard_and_startup_is_not_set_twice() {
         is_startup: true,
         is_busy: false,
         is_runnable: true,
+        filter: None,
     };
     let items = menu_for(&target(TargetKind::Project), &ctx);
     let enabled = |wanted: ExplorerCommand| {
@@ -209,6 +216,7 @@ fn only_executables_can_be_the_startup_project() {
         is_startup: false,
         is_busy: false,
         is_runnable: false,
+        filter: None,
     };
     let offers = |ctx: &MenuContext| {
         menu_for(&target(TargetKind::Project), ctx)
@@ -229,6 +237,7 @@ fn build_commands_wait_while_something_builds_or_runs() {
         is_startup: false,
         is_busy: true,
         is_runnable: true,
+        filter: None,
     };
     let items = menu_for(&target(TargetKind::Solution), &ctx);
     let enabled = |wanted: ExplorerCommand| {
@@ -345,4 +354,19 @@ fn a_framework_without_a_folder_has_no_menu() {
         name: Some("Microsoft.NETCore.App".into()),
     };
     assert!(menu_for(&target, &ctx).is_empty());
+}
+
+#[test]
+fn unloaded_project_reloads_and_filter_toggles_unloaded() {
+    assert_eq!(
+        menu(TargetKind::UnloadedProject, Ready::all(), SolutionKind::Solution),
+        ["ReloadProject", "-", "EditProjectFile", "RemoveFromSolution", "-", "CopyFullPath"]
+    );
+    let mut ctx = context(Ready::all(), SolutionKind::Solution);
+    ctx.filter = Some(false);
+    let items = outline(&menu_for(&target(TargetKind::Solution), &ctx));
+    assert!(items.contains(&"ShowUnloaded".to_owned()), "{items:?}");
+    ctx.filter = Some(true);
+    let items = outline(&menu_for(&target(TargetKind::Solution), &ctx));
+    assert!(items.contains(&"HideUnloaded".to_owned()), "{items:?}");
 }

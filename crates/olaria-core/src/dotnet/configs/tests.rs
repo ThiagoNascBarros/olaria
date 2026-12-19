@@ -27,7 +27,7 @@ fn reads_the_sln_of_dotnet_new() {
     assert_eq!(configs.configurations, ["Debug", "Release"]);
     assert_eq!(configs.platforms, ["Any CPU", "x64", "x86"]);
     let project = dir.path().join("L/L.csproj");
-    assert_eq!(configs.projects, [project.clone()]);
+    assert_eq!(configs.projects, std::slice::from_ref(&project));
     let x64 = configs.project(&BuildConfig::new("Release", "x64"), &project);
     assert_eq!(x64, ProjectConfig { config: BuildConfig::new("Release", "Any CPU"), build: true });
     assert!(configs.is_trivial(&BuildConfig::debug()));
@@ -39,7 +39,10 @@ fn writing_the_sln_unchanged_keeps_every_byte() {
     let (_dir, file) = sln();
     let before = fs::read(&file).unwrap();
     SolutionConfigs::read(&file).unwrap().write(&file).unwrap();
-    assert_eq!(String::from_utf8_lossy(&fs::read(&file).unwrap()), String::from_utf8_lossy(&before));
+    assert_eq!(
+        String::from_utf8_lossy(&fs::read(&file).unwrap()),
+        String::from_utf8_lossy(&before)
+    );
 }
 
 #[test]
@@ -49,7 +52,11 @@ fn new_configuration_in_the_sln_copies_another() {
     configs.add(ConfigList::Configuration, "Staging", Some("Release"), false).unwrap();
     let project = dir.path().join("L/L.csproj");
     let staging = BuildConfig::new("Staging", "Any CPU");
-    configs.set_project(&staging, &project, ProjectConfig { config: BuildConfig::new("Release", "Any CPU"), build: false });
+    configs.set_project(
+        &staging,
+        &project,
+        ProjectConfig { config: BuildConfig::new("Release", "Any CPU"), build: false },
+    );
     configs.write(&file).unwrap();
     let text = fs::read_to_string(&file).unwrap();
     assert!(text.contains("\t\tStaging|Any CPU = Staging|Any CPU"), "{text}");
@@ -81,12 +88,22 @@ fn slnx_gets_its_configurations_and_project_rules() {
     configs.add(ConfigList::Configuration, "Staging", Some("Release"), true).unwrap();
     configs.add(ConfigList::Platform, "x64", Some("Any CPU"), false).unwrap();
     let release = BuildConfig::new("Release", "Any CPU");
-    configs.set_project(&release, &project, ProjectConfig { config: BuildConfig::debug(), build: false });
+    configs.set_project(
+        &release,
+        &project,
+        ProjectConfig { config: BuildConfig::debug(), build: false },
+    );
     configs.write(&file).unwrap();
     let text = fs::read_to_string(&file).unwrap();
-    assert!(text.starts_with("<Solution>\n  <Configurations>\n    <BuildType Name=\"Debug\" />"), "{text}");
+    assert!(
+        text.starts_with("<Solution>\n  <Configurations>\n    <BuildType Name=\"Debug\" />"),
+        "{text}"
+    );
     assert!(text.contains("<Platform Name=\"x64\" />"), "{text}");
-    assert!(text.contains("<BuildType Solution=\"Release|Any CPU\" Project=\"Debug\" />"), "{text}");
+    assert!(
+        text.contains("<BuildType Solution=\"Release|Any CPU\" Project=\"Debug\" />"),
+        "{text}"
+    );
     assert!(text.contains("<Build Solution=\"Release|Any CPU\" Project=\"false\" />"), "{text}");
     // x64 of the solution is Any CPU in the project, as "copy from Any CPU" said.
     assert!(text.contains("<Platform Solution=\"Debug|x64\" Project=\"Any CPU\" />"), "{text}");
@@ -118,8 +135,14 @@ fn rename_and_remove_follow_the_names() {
     assert_eq!(configs.configurations, ["Debug", "Producao"]);
     let used = configs.project(&BuildConfig::new("Producao", "x64"), &project);
     assert_eq!(used.config, BuildConfig::new("Producao", "Any CPU"));
-    assert!(matches!(configs.rename(ConfigList::Configuration, "Debug", "producao"), Err(ConfigError::Exists(_))));
-    assert!(matches!(configs.add(ConfigList::Platform, "a|b", None, false), Err(ConfigError::BadName)));
+    assert!(matches!(
+        configs.rename(ConfigList::Configuration, "Debug", "producao"),
+        Err(ConfigError::Exists(_))
+    ));
+    assert!(matches!(
+        configs.add(ConfigList::Platform, "a|b", None, false),
+        Err(ConfigError::BadName)
+    ));
     configs.remove(ConfigList::Platform, "x86").unwrap();
     configs.remove(ConfigList::Platform, "x64").unwrap();
     assert!(matches!(configs.remove(ConfigList::Platform, "Any CPU"), Err(ConfigError::LastOne)));
@@ -131,10 +154,20 @@ fn build_plan_builds_the_solution_or_each_project() {
     let project = dir.path().join("L/L.csproj");
     let mut configs = SolutionConfigs::read(&file).unwrap();
     let plan = build_plan(&file, &configs, &BuildConfig::new("Release", "Any CPU"));
-    assert_eq!(plan, [BuildStep { target: file.clone(), configuration: "Release".into(), platform: None }]);
+    assert_eq!(
+        plan,
+        [BuildStep { target: file.clone(), configuration: "Release".into(), platform: None }]
+    );
     let plan = build_plan(&file, &configs, &BuildConfig::new("Release", "x64"));
-    assert_eq!(plan, [BuildStep { target: project.clone(), configuration: "Release".into(), platform: None }]);
+    assert_eq!(
+        plan,
+        [BuildStep { target: project.clone(), configuration: "Release".into(), platform: None }]
+    );
     let staging = BuildConfig::new("Debug", "Any CPU");
-    configs.set_project(&staging, &project, ProjectConfig { config: staging.clone(), build: false });
+    configs.set_project(
+        &staging,
+        &project,
+        ProjectConfig { config: staging.clone(), build: false },
+    );
     assert!(build_plan(&file, &configs, &staging).is_empty());
 }

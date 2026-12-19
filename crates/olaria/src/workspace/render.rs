@@ -17,14 +17,15 @@ use olaria_core::config::settings::{AutoSave, ThemeChoice};
 use super::{Screen, Workspace, run::BuildKind};
 use crate::{
     actions::{
-        Build, Clean, CloseDocument, CloseSolution, Debug, DecreaseScale, EditCondition,
-        ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch, ExplorerSyncActive, FindInFiles,
-        FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages, NewProject,
-        NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild, RenameSymbol, ResetScale, Run,
-        RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale, SetAutoSave, SetEditorZoom,
-        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
-        ToggleBreakpoint, ToggleExplorer, ToggleOutput, ToggleTrackActive, UseDarkTheme,
-        UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
+        Build, Clean, CloseDocument, CloseSolution, ConfigurationManager, Debug, DecreaseScale,
+        EditCondition, ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch,
+        ExplorerSyncActive, FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale,
+        ManagePackages, NewProject, NewTerminal, OpenFolder, OpenProject, Pause, Quit, Rebuild,
+        RenameSymbol, ResetScale, Run, RunOutside, RunTests, Save, SaveAll, SendRequest,
+        SetAppScale, SetAutoSave, SetEditorZoom, ShowGit, ShowHistory, ShowProblems, ShowTests,
+        StepInto, StepOut, StepOver, Stop, ToggleBreakpoint, ToggleExplorer, ToggleOutput,
+        ToggleTrackActive, UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn,
+        ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -189,6 +190,9 @@ impl Render for Workspace {
                 }))
                 .on_action(cx.listener(|this, _: &Build, window, cx| {
                     this.build_solution(BuildKind::Build, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ConfigurationManager, window, cx| {
+                    this.show_config_manager(window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &Rebuild, window, cx| {
                     this.build_solution(BuildKind::Rebuild, window, cx);
