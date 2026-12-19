@@ -257,3 +257,20 @@ fn renaming_the_file_renames_the_type_and_its_references() {
     assert!(text_of(&mut ui, renamed).contains("class Encomenda"));
     ui.shot("97-tipo-renomeado");
 }
+
+/// Edit › Advanced reaches the language server: commenting out a broken line clears the error.
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn commenting_a_broken_line_clears_its_error() {
+    let (mut ui, _) = open_shop();
+    // Compiler errors; with the line commented, only a style suggestion (IDE0059) remains.
+    let has_error = |ui: &mut Ui| ui.errors().iter().any(|code| code.starts_with("CS"));
+    ui.press("ctrl-end");
+    ui.type_text("pedido.Nada()");
+    ui.wait_until("o erro aparecer", has_error);
+    ui.press("ctrl-k ctrl-c");
+    assert!(ui.text_and_cursor().0.ends_with("// pedido.Nada()"));
+    ui.wait_until("o erro sumir", |ui| !has_error(ui));
+    ui.press("ctrl-z");
+    ui.wait_until("o erro voltar", has_error);
+}

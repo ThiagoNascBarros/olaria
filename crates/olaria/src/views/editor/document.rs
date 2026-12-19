@@ -4,8 +4,9 @@ use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
-    ScrollEvent, SharedString, Styled as _, Subscription, Window, canvas,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement as _, Render, ScrollEvent, SharedString, Styled as _, Subscription, Window,
+    canvas,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -28,11 +29,12 @@ use olaria_core::{
         document::Document,
         editorconfig::EditorStyle,
         edits::{self, PositionEdit},
+        line_ops::Sel,
     },
     http,
 };
 
-use super::response::SendMarks;
+use super::{multi_edit::CursorMemory, response::SendMarks};
 use crate::{
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
@@ -81,6 +83,9 @@ pub struct DocumentPanel {
     saved_at: Option<Zoned>,
     /// Send buttons in the gutter of an `.http` file.
     send_marks: Option<LineDecorationCollection>,
+    pub(super) cursor_memory: CursorMemory,
+    /// Selections before a `Ctrl+Alt` press, restored with a new cursor if the press was a click.
+    ctrl_alt_press: Option<Vec<Sel>>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -119,6 +124,8 @@ impl DocumentPanel {
         ];
         let mut this = Self {
             send_marks: None,
+            cursor_memory: CursorMemory::default(),
+            ctrl_alt_press: None,
             document,
             editor,
             saved,
@@ -209,6 +216,23 @@ impl DocumentPanel {
             }
             editor.set_selected_range(cursor..cursor, cx);
         });
+        self.after_edit(cx);
+    }
+
+    /// A `Ctrl+Alt` press without a drag adds a cursor to the ones there were.
+    fn finish_ctrl_alt_click(&mut self, cx: &mut Context<Self>) {
+        let Some(mut before) = self.ctrl_alt_press.take() else { return };
+        let now = self.selections(cx);
+        if let [cursor] = now.as_slice()
+            && cursor.is_empty()
+        {
+            before.push(*cursor);
+            let ranges = before.iter().map(|sel| (sel.range(), sel.head < sel.anchor)).collect();
+            self.editor.update(cx, |editor, cx| editor.set_selections(ranges, cx));
+        }
+    }
+
+    pub(super) fn after_edit(&mut self, cx: &mut Context<Self>) {
         self.update_dirty(cx);
         cx.emit(DocumentEvent::Edited);
     }
@@ -466,11 +490,22 @@ impl Render for DocumentPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
         let this = cx.entity();
-        v_flex()
-            .size_full()
+        let root = self.on_advanced_actions(v_flex(), cx);
+        root.size_full()
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
-            .capture_any_mouse_down(cx.listener(move |_, event: &MouseDownEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 let hit = editor.read(cx).hit_test(event.position);
+                let modifiers = event.modifiers;
+                // In Visual Studio, Ctrl+Alt+click adds a cursor; the kit starts a block on Linux.
+                // The block still starts, for a drag; a plain click gets the cursor on release.
+                if event.button == MouseButton::Left
+                    && modifiers.control
+                    && modifiers.alt
+                    && !modifiers.shift
+                    && hit.is_some_and(|hit| matches!(hit.area, InputHitArea::Text { .. }))
+                {
+                    this.ctrl_alt_press = Some(this.selections(cx));
+                }
                 if let Some(hit) = hit
                     && event.button == MouseButton::Left
                     && let InputHitArea::Gutter { column, .. } = hit.area
@@ -487,6 +522,12 @@ impl Render for DocumentPanel {
                 canvas(
                     |bounds, _, _| bounds,
                     move |_, bounds, window, _| {
+                        let panel = this.clone();
+                        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                panel.update(cx, |panel, cx| panel.finish_ctrl_alt_click(cx));
+                            }
+                        });
                         window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
                             let is_zoom = phase == DispatchPhase::Capture
                                 && event.modifiers.control
