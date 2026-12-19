@@ -69,6 +69,7 @@ impl Workspace {
             ExplorerCommand::RenameSolution => {
                 self.rename_solution_item(editor, target, window, cx)
             }
+            ExplorerCommand::Properties => self.show_project_properties(editor, target, window, cx),
         }
     }
 

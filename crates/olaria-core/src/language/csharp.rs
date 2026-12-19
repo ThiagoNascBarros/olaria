@@ -104,6 +104,13 @@ pub fn files_params(paths: &[PathBuf]) -> Value {
     json!({"files": files})
 }
 
+/// Parameters of `workspace/didChangeWatchedFiles` for files changed on disk (type 2).
+pub fn changed_files_params(paths: &[PathBuf]) -> Value {
+    let changes: Vec<Value> =
+        paths.iter().map(|path| json!({"uri": path_to_uri(path), "type": 2})).collect();
+    json!({"changes": changes})
+}
+
 /// Parameters of `workspace/willRenameFiles` and `workspace/didRenameFiles`.
 pub fn rename_files_params(renames: &[(PathBuf, PathBuf)]) -> Value {
     let files: Vec<Value> = renames
