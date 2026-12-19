@@ -1,3 +1,4 @@
+pub mod commands;
 pub mod items;
 pub mod msbuild;
 pub mod namespaces;

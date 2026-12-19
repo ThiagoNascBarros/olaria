@@ -19,7 +19,7 @@ use olaria_core::{
     },
 };
 
-use super::{Workspace, notify_error};
+use super::{Workspace, notify_error, run::BuildKind};
 use crate::views::editor::{EditorView, ExplorerCommand, Target};
 
 impl Workspace {
@@ -48,19 +48,23 @@ impl Workspace {
             ExplorerCommand::Copy => self.copy_item(editor, target, cx),
             ExplorerCommand::Cut => self.cut_item(editor, target, cx),
             ExplorerCommand::Paste => self.paste_item(editor, target, window, cx),
-            ExplorerCommand::CopyFullPath => {}      // OLARIA-018
-            ExplorerCommand::OpenInFileManager => {} // OLARIA-018
-            ExplorerCommand::OpenInTerminal => {}    // OLARIA-018
-            ExplorerCommand::Build => {}             // OLARIA-018
-            ExplorerCommand::Rebuild => {}           // OLARIA-018
-            ExplorerCommand::Clean => {}             // OLARIA-018
-            ExplorerCommand::RestorePackages => {}   // OLARIA-018
-            ExplorerCommand::ManagePackages => {}    // OLARIA-018
-            ExplorerCommand::EditProjectFile => {}   // OLARIA-018
-            ExplorerCommand::SetAsStartup => {}      // OLARIA-020
-            ExplorerCommand::ConfigureStartup => {}  // OLARIA-020
+            ExplorerCommand::CopyFullPath => self.copy_full_path(target, cx),
+            ExplorerCommand::OpenInFileManager => self.open_in_file_manager(target, window, cx),
+            ExplorerCommand::OpenInTerminal => self.open_in_terminal(target, window, cx),
+            ExplorerCommand::Build => self.build_target(BuildKind::Build, target, window, cx),
+            ExplorerCommand::Rebuild => self.build_target(BuildKind::Rebuild, target, window, cx),
+            ExplorerCommand::Clean => self.build_target(BuildKind::Clean, target, window, cx),
+            ExplorerCommand::RestorePackages => self.restore_packages(editor, target, window, cx),
+            ExplorerCommand::ManagePackages => self.manage_packages(editor, target, window, cx),
+            ExplorerCommand::EditProjectFile => {
+                self.open_file(editor, target.path, None, window, cx)
+            }
+            ExplorerCommand::SetAsStartup => {}     // OLARIA-020
+            ExplorerCommand::ConfigureStartup => {} // OLARIA-020
             ExplorerCommand::RemoveFromSolution => {} // OLARIA-019
-            ExplorerCommand::RenameSolution => {}    // OLARIA-018
+            ExplorerCommand::RenameSolution => {
+                self.rename_solution_item(editor, target, window, cx)
+            }
         }
     }
 

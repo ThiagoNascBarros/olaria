@@ -100,6 +100,8 @@ pub struct EditorView {
     run_options: RunOptions,
     run_choice: RunChoice,
     busy: Option<&'static str>,
+    /// How the last job ended, shown when nothing else is going on.
+    note: Option<SharedString>,
     running: bool,
     /// Whether the program runs in a system terminal window.
     running_outside: bool,
@@ -198,6 +200,7 @@ impl EditorView {
             run_options: RunOptions::default(),
             run_choice: RunChoice::default(),
             busy: None,
+            note: None,
             running: false,
             running_outside: false,
             settings: Settings::default(),

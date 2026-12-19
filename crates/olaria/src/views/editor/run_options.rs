@@ -70,7 +70,23 @@ impl EditorView {
     /// Status bar text during a long-running job.
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
         self.busy = busy;
+        if busy.is_some() {
+            self.note = None;
+        }
+        self.sync_explorer_busy(cx);
         cx.notify();
+    }
+
+    /// How the last job ended, in the status bar until the next one starts.
+    pub fn set_note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.note = Some(note.into());
+        cx.notify();
+    }
+
+    /// The tree's build commands are off while something builds or runs.
+    fn sync_explorer_busy(&self, cx: &mut Context<Self>) {
+        let busy = self.busy.is_some() || self.running;
+        self.explorer().update(cx, |explorer, _| explorer.set_busy(busy));
     }
 
     pub fn set_outside(&mut self, outside: bool, cx: &mut Context<Self>) {
@@ -81,6 +97,7 @@ impl EditorView {
     pub fn set_running(&mut self, running: bool, outside: bool, cx: &mut Context<Self>) {
         self.running = running;
         self.running_outside = outside;
+        self.sync_explorer_busy(cx);
         cx.notify();
     }
 

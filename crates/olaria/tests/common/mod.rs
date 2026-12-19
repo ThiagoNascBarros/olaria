@@ -119,6 +119,16 @@ impl Ui {
         self.with(|_, cx| workspace.read(cx).terminal_text(cx))
     }
 
+    pub fn output(&mut self) -> String {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).output_text(cx))
+    }
+
+    pub fn is_building(&mut self) -> bool {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).is_building())
+    }
+
     pub fn errors(&mut self) -> Vec<String> {
         let workspace = self.workspace.clone();
         self.with(|_, cx| workspace.read(cx).problem_codes(cx))
@@ -225,8 +235,18 @@ impl Ui {
     }
 
     /// Waits for something that depends on another process. Fails after one minute.
-    pub fn wait_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
-        for _ in 0..600 {
+    pub fn wait_until(&mut self, what: &str, done: impl FnMut(&mut Self) -> bool) {
+        self.wait_seconds(60, what, done);
+    }
+
+    /// Like [`Ui::wait_until`], for slow work such as a first build on CI.
+    pub fn wait_seconds(
+        &mut self,
+        seconds: u64,
+        what: &str,
+        mut done: impl FnMut(&mut Self) -> bool,
+    ) {
+        for _ in 0..seconds * 10 {
             self.cx.run_until_parked();
             self.cx.advance_clock(Duration::from_millis(100));
             self.settle_once();

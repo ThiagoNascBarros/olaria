@@ -13,6 +13,7 @@ use olaria_core::{
     debug::dap::Launch,
     dotnet::{
         DotnetError,
+        commands::build_args,
         msbuild::{self, parse_diagnostic},
         solution::SolutionKind,
         testing,
@@ -28,12 +29,7 @@ use crate::views::editor::{
     DocumentPanel, EditorView, RunOptions, TerminalCommand, TerminalEvent, TerminalPanel,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BuildKind {
-    Build,
-    Rebuild,
-    Clean,
-}
+pub(super) use olaria_core::dotnet::commands::BuildKind;
 
 /// Build in progress, result of the last one and program running.
 #[derive(Default)]
@@ -129,15 +125,7 @@ impl Workspace {
     ) -> Option<Task<bool>> {
         let release = self.editor()?.read(cx).run_choice().release;
         let folder = target.parent().unwrap_or(&target).to_path_buf();
-        let verb = if kind == BuildKind::Clean { "clean" } else { "build" };
-        let mut arguments = vec![verb.into(), target.into_os_string()];
-        let configuration = if release { "Release" } else { "Debug" };
-        arguments.extend(["-c".into(), configuration.into(), "-nologo".into()]);
-        // The classic format, one line per error, is the one that can be parsed.
-        arguments.extend(["-v".into(), "minimal".into(), "-tl:off".into()]);
-        if kind == BuildKind::Rebuild {
-            arguments.push("--no-incremental".into());
-        }
+        let arguments = build_args(kind, &target, release);
         let commands = vec![DotnetCommand { arguments, folder }];
         let building = self.execute("Compilando...", commands, false, window, cx)?;
         Some(cx.spawn_in(window, async move |this, cx| {
@@ -515,7 +503,7 @@ impl Workspace {
         self.open_terminal(command, window, cx);
     }
 
-    fn open_terminal(
+    pub(super) fn open_terminal(
         &mut self,
         command: TerminalCommand,
         window: &mut Window,
@@ -547,7 +535,13 @@ impl Workspace {
     pub(super) fn show_packages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.editor().cloned() else { return };
         let dotnet = self.dotnet.clone();
-        editor.update(cx, |editor, cx| editor.show_packages(dotnet, window, cx));
+        editor.update(cx, |editor, cx| editor.show_packages(dotnet, None, window, cx));
+    }
+
+    /// Paths in the recent list, from the disk, for tests.
+    pub fn recent_paths(&self) -> Vec<PathBuf> {
+        let entries = self.recents.list().unwrap_or_default();
+        entries.into_iter().map(|entry| entry.path).collect()
     }
 
     /// Text of the open terminals, for tests.
@@ -555,6 +549,16 @@ impl Workspace {
         let Some(editor) = self.editor() else { return String::new() };
         let terminals = editor.read(cx).terminals();
         terminals.map(|panel| panel.read(cx).contents()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Text of the "Saída" panel, for tests.
+    pub fn output_text(&self, cx: &App) -> String {
+        self.editor().map(|editor| editor.read(cx).output().read(cx).text()).unwrap_or_default()
+    }
+
+    /// Whether a build, restore or test run is in progress, for tests.
+    pub fn is_building(&self) -> bool {
+        self.run.building.is_some()
     }
 }
 

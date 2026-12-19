@@ -123,7 +123,11 @@ impl EditorView {
         });
         let Some(active) = self.active.as_ref().map(|active| active.read(cx)) else {
             return bar
-                .child(self.busy.unwrap_or("Pronto"))
+                .child(match (self.busy, &self.note) {
+                    (Some(busy), _) => SharedString::from(busy),
+                    (None, Some(note)) => note.clone(),
+                    (None, None) => "Pronto".into(),
+                })
                 .child(div().flex_1())
                 .children(branch)
                 .child(language);
@@ -148,6 +152,7 @@ impl EditorView {
                 None => "Pronto".into(),
             }
         };
+        let idle = self.note.clone().unwrap_or(idle);
         let idle = self.busy.map_or(idle, SharedString::from);
         bar.child(idle)
             .child(div().flex_1())

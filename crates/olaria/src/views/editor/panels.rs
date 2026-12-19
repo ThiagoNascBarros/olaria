@@ -178,13 +178,34 @@ impl EditorView {
         cx.notify();
     }
 
-    pub fn show_packages(&mut self, dotnet: Dotnet, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn packages(&self) -> Option<&Entity<PackagesPanel>> {
+        self.packages.as_ref().map(|(panel, _)| panel)
+    }
+
+    /// Shows the packages panel; with `project`, on that project.
+    pub fn show_packages(
+        &mut self,
+        dotnet: Dotnet,
+        project: Option<&Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some((panel, _)) = &self.packages {
-            return self.show_panel(&panel.clone(), DockPlacement::Center, window, cx);
+            let panel = panel.clone();
+            if let Some(project) = project {
+                panel.update(cx, |panel, cx| panel.select_project(project, cx));
+            }
+            return self.show_panel(&panel, DockPlacement::Center, window, cx);
         }
         let projects = self.solution.projects().into_iter().filter(|project| project.exists);
         let projects = projects.cloned().collect();
-        let panel = cx.new(|cx| PackagesPanel::new(dotnet, projects, window, cx));
+        let panel = cx.new(|cx| {
+            let mut panel = PackagesPanel::new(dotnet, projects, window, cx);
+            if let Some(project) = project {
+                panel.select_project(project, cx);
+            }
+            panel
+        });
         let subscription =
             cx.subscribe_in(&panel, window, |this, panel, event, window, cx| match event {
                 PackagesEvent::Log(line) => cx.emit(EditorEvent::Log(line.clone())),

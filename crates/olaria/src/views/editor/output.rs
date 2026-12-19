@@ -44,6 +44,11 @@ impl OutputPanel {
         self.scroll.scroll_to_bottom();
         cx.notify();
     }
+
+    /// Every line, for tests and diagnostics.
+    pub fn text(&self) -> String {
+        self.lines.iter().map(SharedString::as_ref).collect::<Vec<_>>().join("\n")
+    }
 }
 
 impl BasePanel for OutputPanel {
