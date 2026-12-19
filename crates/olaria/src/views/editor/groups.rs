@@ -79,6 +79,11 @@ impl EditorView {
         }
     }
 
+    /// The document tabs of a group, in order.
+    pub fn group_tabs(&self, node: NodeId, cx: &App) -> Vec<DocumentTab> {
+        self.group_panels(node, cx).into_iter().filter_map(|panel| self.tab_of(panel)).collect()
+    }
+
     pub(super) fn group_of(&self, panel: PanelId, cx: &App) -> Option<NodeId> {
         self.dock.read(cx).layout(DockPlacement::Center)?.find_panel_node(panel)
     }
@@ -165,6 +170,7 @@ impl EditorView {
         let document = tab.document(cx);
         let path = document.read(cx).document().path().to_path_buf();
         match command {
+            TabCommand::Activate => self.activate_tab(&tab, window, cx),
             TabCommand::Save => {
                 self.activate_tab(&tab, window, cx);
                 window.dispatch_action(Box::new(Save), cx);
@@ -344,11 +350,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<DocumentViewPanel> {
-        let view = cx.new(|cx| DocumentViewPanel::new(document.clone(), number, window, cx));
-        let subscription = cx.subscribe(&view, |this, view, event: &ViewEvent, cx| match event {
-            ViewEvent::Activated => this.set_active_tab(DocumentTab::View(view), cx),
-        });
-        self.views.push((view.clone(), subscription));
+        let view = self.create_view(document, number, window, cx);
         let source = PanelId::from(document.entity_id());
         let group = self.group_of(source, cx);
         self.dock.update(cx, |dock, cx| {
@@ -365,6 +367,26 @@ impl EditorView {
             let id = PanelId::from(view.entity_id());
             self.move_tab(id, group, after.map(|ix| ix + 1), window, cx);
         }
+        view
+    }
+
+    /// Makes a "Nova Janela" tab and follows its events, without putting it in a group.
+    pub(super) fn create_view(
+        &mut self,
+        document: &Entity<DocumentPanel>,
+        number: u8,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DocumentViewPanel> {
+        let view = cx.new(|cx| DocumentViewPanel::new(document.clone(), number, window, cx));
+        let subscription = cx.subscribe(&view, |this, view, event: &ViewEvent, cx| match event {
+            ViewEvent::Activated => this.set_active_tab(DocumentTab::View(view), cx),
+            ViewEvent::Shown if this.active.is_none() => {
+                this.set_active_tab(DocumentTab::View(view), cx);
+            }
+            ViewEvent::Shown => {}
+        });
+        self.views.push((view.clone(), subscription));
         view
     }
 

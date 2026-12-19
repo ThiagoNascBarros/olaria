@@ -43,6 +43,8 @@ use crate::{
 pub enum DocumentEvent {
     /// The tab became the one that receives commands.
     Activated,
+    /// The dock brought the tab to the front of its group, which is not using it.
+    Shown,
     CloseRequested,
     Edited,
     /// Show another place in the code, like a symbol's definition.
@@ -178,11 +180,27 @@ impl DocumentPanel {
         window: &mut Window,
         cx: &mut Context<T>,
     ) -> (Entity<EditorState>, [Subscription; 2]) {
-        let (source, text, language, style) = {
-            let this = this.read(cx);
-            let text = this.editor.read(cx).value();
-            (this.editor.clone(), text, language_of(&this.document), this.style)
-        };
+        let parts = this.read(cx).view_parts(cx);
+        Self::build_view_editor(parts, window, cx)
+    }
+
+    /// What a new editor for this document needs, read without the entity (so it also works while
+    /// the document is being updated).
+    pub(super) fn view_parts(&self, cx: &App) -> ViewParts {
+        ViewParts {
+            source: self.editor.clone(),
+            text: self.editor.read(cx).value(),
+            language: language_of(&self.document),
+            style: self.style,
+        }
+    }
+
+    pub(super) fn build_view_editor<T: 'static>(
+        parts: ViewParts,
+        window: &mut Window,
+        cx: &mut Context<T>,
+    ) -> (Entity<EditorState>, [Subscription; 2]) {
+        let ViewParts { source, text, language, style } = parts;
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language)
@@ -237,6 +255,11 @@ impl DocumentPanel {
     pub fn name(&self) -> SharedString {
         let path = self.document.path();
         path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into()
+    }
+
+    /// The tab's title: the name, numbered when "Nova Janela" opened more tabs of it.
+    pub fn title(&self) -> SharedString {
+        olaria_core::editing::tab_order::view_title(&self.name(), 1, self.tab.views).into()
     }
 
     /// Replaces the text without marking it as saved. Used to restore what was being edited.
@@ -479,7 +502,7 @@ impl BasePanel for DocumentPanel {
 
     fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
         if active {
-            cx.emit(DocumentEvent::Activated);
+            cx.emit(DocumentEvent::Shown);
         }
     }
 }
@@ -582,4 +605,11 @@ impl Render for DocumentPanel {
 pub(super) fn code_editor(editor: &Entity<EditorState>, cx: &App) -> Editor {
     // Without this, the editor would use the input fields' border, too strong for a panel.
     Editor::new(editor).h_full().text_size(code_size(cx)).border_color(cx.theme().border)
+}
+
+pub(super) struct ViewParts {
+    source: Entity<EditorState>,
+    text: SharedString,
+    language: &'static str,
+    style: EditorStyle,
 }

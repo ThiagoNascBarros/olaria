@@ -24,6 +24,7 @@ mod solution_projects;
 mod start;
 mod startup;
 mod testing;
+mod window_menu;
 
 use std::{
     collections::HashMap,

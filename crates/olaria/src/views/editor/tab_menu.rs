@@ -22,6 +22,8 @@ use crate::{
 /// What a tab, its menu or the "Janela" menu asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabCommand {
+    /// A click on the tab: brings it to the front and puts the focus in it.
+    Activate,
     Save,
     Close,
     CloseMany(CloseScope),

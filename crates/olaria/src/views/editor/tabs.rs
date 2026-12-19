@@ -102,7 +102,7 @@ impl EditorView {
     }
 
     /// Makes the document panel and follows its events, without putting it in a group.
-    pub(super) fn create_document(
+    pub fn create_document(
         &mut self,
         document: Document,
         text: String,
@@ -120,6 +120,11 @@ impl EditorView {
         let subscriptions = [
             cx.subscribe(&panel, |this, panel, event: &DocumentEvent, cx| match event {
                 DocumentEvent::Activated => this.set_active_tab(DocumentTab::Document(panel), cx),
+                // Only when nothing is in use, as after closing the active tab.
+                DocumentEvent::Shown if this.active.is_none() => {
+                    this.set_active_tab(DocumentTab::Document(panel), cx);
+                }
+                DocumentEvent::Shown => {}
                 DocumentEvent::CloseRequested => cx.emit(EditorEvent::CloseRequested(panel)),
                 DocumentEvent::Open(path, position) => {
                     cx.emit(EditorEvent::Preview(path.clone(), Some(*position), OpenSource::GoTo));

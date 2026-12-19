@@ -96,7 +96,8 @@ impl DocumentPanel {
     }
 
     pub fn split_at(&mut self, ratio: f32, window: &mut Window, cx: &mut Context<Self>) {
-        let (editor, links) = DocumentPanel::new_view_editor(&cx.entity(), window, cx);
+        let parts = self.view_parts(cx);
+        let (editor, links) = DocumentPanel::build_view_editor(parts, window, cx);
         let (selection, scroll) = {
             let top = self.editor().read(cx);
             (top.selected_range(), top.scroll_offset())

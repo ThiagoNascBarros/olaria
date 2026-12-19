@@ -20,6 +20,8 @@ use super::{DocumentPanel, document::code_editor};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewEvent {
     Activated,
+    /// The dock brought the tab to the front of its group.
+    Shown,
 }
 
 pub struct DocumentViewPanel {
@@ -98,7 +100,7 @@ impl BasePanel for DocumentViewPanel {
 
     fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
         if active {
-            cx.emit(ViewEvent::Activated);
+            cx.emit(ViewEvent::Shown);
         }
     }
 }

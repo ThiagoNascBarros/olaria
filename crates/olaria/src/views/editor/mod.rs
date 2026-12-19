@@ -8,6 +8,7 @@ mod find;
 mod git;
 mod groups;
 mod layout;
+mod layout_state;
 mod mirror;
 mod output;
 mod packages;

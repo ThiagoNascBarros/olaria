@@ -27,7 +27,7 @@ use crate::{
     },
     assets::AppIcon,
     theme::ui,
-    views::logo,
+    views::{editor::DocumentTab, logo},
 };
 
 impl Workspace {
@@ -152,112 +152,126 @@ impl Render for Workspace {
                 this.set_auto_save(action.0, window, cx);
             }))
             .when(self.screen == Screen::Editor, |root| {
-                root.on_action(cx.listener(|this, action: &RunOutside, _, cx| {
-                    if let Some(editor) = this.editor().cloned() {
-                        editor.update(cx, |editor, cx| editor.set_outside(action.0, cx));
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &Save, window, cx| {
-                    let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
-                    // With autosave on, Ctrl+S still applies `.editorconfig`.
-                    let is_automatic = this.settings.auto_save != AutoSave::Off;
-                    let dirty = active.filter(|a| is_automatic || a.read(cx).is_dirty());
-                    this.save_all(dirty.into_iter().collect(), window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &SaveAll, window, cx| {
-                    this.save_all(this.dirty(cx), window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &CloseDocument, window, cx| {
-                    let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
-                    if let Some(active) = active {
-                        this.close_document(active, window, cx);
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &CloseSolution, window, cx| {
-                    this.close_solution(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &FindInFiles, window, cx| {
-                    if let Some(editor) = this.editor().cloned() {
-                        editor.update(cx, |editor, cx| editor.show_find(window, cx));
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
-                    if let Some(editor) = this.editor().cloned() {
-                        editor.update(cx, |editor, cx| editor.show_problems(window, cx));
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &Build, window, cx| {
-                    this.build_solution(BuildKind::Build, window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Rebuild, window, cx| {
-                    this.build_solution(BuildKind::Rebuild, window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Clean, window, cx| {
-                    this.build_solution(BuildKind::Clean, window, cx);
-                }))
-                .on_action(
-                    cx.listener(|this, _: &Run, window, cx| this.start_program(false, window, cx)),
-                )
-                .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
-                .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
-                .on_action(cx.listener(|this, _: &Watch, window, cx| {
-                    this.start_program(true, window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &SendRequest, window, cx| {
-                    this.send_request_at_cursor(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
-                .on_action(cx.listener(|this, _: &RunTests, window, cx| {
-                    this.run_all_tests(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &ShowGit, window, cx| {
-                    if let Some(editor) = this.editor().cloned() {
-                        editor.update(cx, |editor, cx| editor.show_git(window, cx));
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
-                    if let Some(editor) = this.editor().cloned() {
-                        editor.update(cx, |editor, cx| editor.show_history(window, cx));
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &ShowTests, window, cx| {
-                    if let Some(editor) = this.editor().cloned() {
-                        editor.update(cx, |editor, cx| editor.show_tests(window, cx));
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &StepOver, _, cx| this.step("next", cx)))
-                .on_action(cx.listener(|this, _: &StepInto, _, cx| this.step("stepIn", cx)))
-                .on_action(cx.listener(|this, _: &StepOut, _, cx| this.step("stepOut", cx)))
-                .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
-                    this.toggle_breakpoint(cx);
-                }))
-                .on_action(cx.listener(|this, _: &EditCondition, window, cx| {
-                    this.edit_condition(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
-                    this.open_shell(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &ManagePackages, window, cx| {
-                    this.show_packages(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &RenameSymbol, window, cx| {
-                    this.rename_symbol(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &FindReferences, window, cx| {
-                    this.find_references(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &FormatDocument, window, cx| {
-                    this.format_document(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
-                    this.show_go_to_file(window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &ToggleExplorer, window, cx| {
-                    this.toggle_dock(DockPlacement::Right, window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &ToggleOutput, window, cx| {
-                    this.toggle_dock(DockPlacement::Bottom, window, cx);
-                }))
+                Self::window_actions(root, cx)
+                    .on_action(cx.listener(|this, action: &RunOutside, _, cx| {
+                        if let Some(editor) = this.editor().cloned() {
+                            editor.update(cx, |editor, cx| editor.set_outside(action.0, cx));
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &Save, window, cx| {
+                        let active =
+                            this.editor().and_then(|editor| editor.read(cx).active().cloned());
+                        // With autosave on, Ctrl+S still applies `.editorconfig`.
+                        let is_automatic = this.settings.auto_save != AutoSave::Off;
+                        let dirty = active.filter(|a| is_automatic || a.read(cx).is_dirty());
+                        this.save_all(dirty.into_iter().collect(), window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &SaveAll, window, cx| {
+                        this.save_all(this.dirty(cx), window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &CloseDocument, window, cx| {
+                        // Closes the tab in use, even a pinned one, as Ctrl+F4 does in VS.
+                        let Some(editor) = this.editor().cloned() else { return };
+                        match editor.read(cx).active_tab() {
+                            Some(DocumentTab::View(view)) => editor.update(cx, |editor, cx| {
+                                editor.remove_view(&view, window, cx);
+                            }),
+                            Some(DocumentTab::Document(active)) => {
+                                this.close_document(active, window, cx);
+                            }
+                            None => {
+                                let active = editor.read(cx).active().cloned();
+                                if let Some(active) = active {
+                                    this.close_document(active, window, cx);
+                                }
+                            }
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &CloseSolution, window, cx| {
+                        this.close_solution(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &FindInFiles, window, cx| {
+                        if let Some(editor) = this.editor().cloned() {
+                            editor.update(cx, |editor, cx| editor.show_find(window, cx));
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
+                        if let Some(editor) = this.editor().cloned() {
+                            editor.update(cx, |editor, cx| editor.show_problems(window, cx));
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &Build, window, cx| {
+                        this.build_solution(BuildKind::Build, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Rebuild, window, cx| {
+                        this.build_solution(BuildKind::Rebuild, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Clean, window, cx| {
+                        this.build_solution(BuildKind::Clean, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Run, window, cx| {
+                        this.start_program(false, window, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
+                    .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
+                    .on_action(cx.listener(|this, _: &Watch, window, cx| {
+                        this.start_program(true, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &SendRequest, window, cx| {
+                        this.send_request_at_cursor(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
+                    .on_action(cx.listener(|this, _: &RunTests, window, cx| {
+                        this.run_all_tests(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ShowGit, window, cx| {
+                        if let Some(editor) = this.editor().cloned() {
+                            editor.update(cx, |editor, cx| editor.show_git(window, cx));
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
+                        if let Some(editor) = this.editor().cloned() {
+                            editor.update(cx, |editor, cx| editor.show_history(window, cx));
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &ShowTests, window, cx| {
+                        if let Some(editor) = this.editor().cloned() {
+                            editor.update(cx, |editor, cx| editor.show_tests(window, cx));
+                        }
+                    }))
+                    .on_action(cx.listener(|this, _: &StepOver, _, cx| this.step("next", cx)))
+                    .on_action(cx.listener(|this, _: &StepInto, _, cx| this.step("stepIn", cx)))
+                    .on_action(cx.listener(|this, _: &StepOut, _, cx| this.step("stepOut", cx)))
+                    .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
+                        this.toggle_breakpoint(cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &EditCondition, window, cx| {
+                        this.edit_condition(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
+                        this.open_shell(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ManagePackages, window, cx| {
+                        this.show_packages(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &RenameSymbol, window, cx| {
+                        this.rename_symbol(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &FindReferences, window, cx| {
+                        this.find_references(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &FormatDocument, window, cx| {
+                        this.format_document(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
+                        this.show_go_to_file(window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ToggleExplorer, window, cx| {
+                        this.toggle_dock(DockPlacement::Right, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ToggleOutput, window, cx| {
+                        this.toggle_dock(DockPlacement::Bottom, window, cx);
+                    }))
             })
             .child(self.render_title_bar(cx))
             .child(div().flex_1().min_h_0().child(content))

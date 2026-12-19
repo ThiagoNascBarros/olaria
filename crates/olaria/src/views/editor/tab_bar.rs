@@ -7,8 +7,8 @@ use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 use gpui_kit::base::ResizeHandleContext;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Div, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -140,8 +140,7 @@ impl TabInfo {
             let tab = document.tab();
             return Self {
                 id,
-                title: olaria_core::editing::tab_order::view_title(&document.name(), 1, tab.views)
-                    .into(),
+                title: document.title(),
                 path: Some(document.document().path().to_path_buf()),
                 pinned: tab.pinned,
                 preview: tab.preview,
@@ -458,10 +457,13 @@ impl Bar {
         });
         let hover_group: SharedString = format!("doc-tab-{}", tab.id.as_u64()).into();
         let select_group = group.clone();
+        let activate = self.command(tab.id, TabCommand::Activate);
         let close_middle = self.command(tab.id, TabCommand::Close);
         let drop_group = group.clone();
         h_flex()
             .id(("doc-tab", tab.id.as_u64()))
+            .role(Role::Tab)
+            .aria_label(name.clone())
             .group(hover_group.clone())
             .flex_none()
             .h(ui(30.))
@@ -486,6 +488,7 @@ impl Bar {
             .when_some(project_color, |row, color| row.border_b_2().border_color(color))
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 select_group.select_tab(ix, window, cx);
+                activate(window, cx);
             })
             .on_click(move |event: &ClickEvent, window, cx| {
                 // As in Visual Studio, a double click keeps the preview tab.
@@ -544,6 +547,7 @@ impl Bar {
                 ),
                 (None, _) => row,
             })
+            .test_support()
             .context_menu(move |menu, window, cx| {
                 fill_tab_menu(menu, &menu_state, &editor, tab.id, window, cx)
             })
