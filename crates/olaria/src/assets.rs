@@ -111,6 +111,9 @@ app_icons! {
     DocumentJavaScript => "document-javascript",
     GlobeArrow => "globe-arrow-forward",
     DocumentCode => "document-code",
+    ReplaceNext => "arrow-swap",
+    ReplaceAll => "arrow-repeat-all",
+    PreserveCase => "text-change-case",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

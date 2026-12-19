@@ -84,6 +84,7 @@ impl Workspace {
         self.stop_program(cx);
         self.run = RunState::default();
         self.git = GitState::default();
+        self.drop_replace_journal();
         if self.editor.as_ref().is_none_or(|open| open.session_observer.is_none()) {
             // The tabs were still being restored: saving now would erase the missing ones.
             return;

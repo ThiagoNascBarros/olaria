@@ -19,7 +19,7 @@ use olaria_core::config::settings::AutoSave;
 
 use super::EditorView;
 use crate::{
-    actions::{Save, SaveAll, SetEditorZoom},
+    actions::{Save, SaveAll, SetEditorZoom, UndoReplaceInFiles},
     assets::AppIcon,
     theme::{EDITOR_ZOOMS, accents, ui},
 };
@@ -108,9 +108,31 @@ impl EditorView {
             })
     }
 
+    fn render_replace_undo(&self) -> Option<impl IntoElement + use<>> {
+        let undo = self.replace_undo.clone()?;
+        Some(
+            h_flex().gap_2().child(undo).child(
+                Button::new("status-undo-replace")
+                    .xsmall()
+                    .ghost()
+                    .icon(Icon::new(AppIcon::Undo).xsmall())
+                    .label("Desfazer")
+                    .tooltip("Desfazer substituição em arquivos")
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(UndoReplaceInFiles), cx);
+                    }),
+            ),
+        )
+    }
+
     pub(super) fn render_status(&self, cx: &App) -> impl IntoElement + use<> {
-        let bar =
-            h_flex().h(ui(26.)).px_3().gap_4().text_xs().text_color(cx.theme().muted_foreground);
+        let bar = h_flex()
+            .h(ui(26.))
+            .px_3()
+            .gap_4()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .children(self.render_replace_undo());
         let language = self.language.clone();
         let branch = self.git.read(cx).status().map(|status| {
             let name = status.branch.clone().unwrap_or_else(|| "sem branch".into());
