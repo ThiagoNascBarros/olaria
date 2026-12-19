@@ -144,7 +144,7 @@ fn find_folded(text: &str, word: &str) -> Option<Range<usize>> {
 }
 
 /// Lowercase without accents, letter by letter, so positions stay the same.
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     text.chars().map(fold_char).collect()
 }
 

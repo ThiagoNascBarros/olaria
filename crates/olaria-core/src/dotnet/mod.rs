@@ -8,6 +8,7 @@ pub mod project;
 pub mod solution;
 pub mod solution_edit;
 pub mod solution_projects;
+pub mod templates;
 pub mod testing;
 pub mod toolchain;
 pub mod types;
