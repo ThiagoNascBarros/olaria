@@ -1,7 +1,7 @@
 //! Reading solutions (`.slnx`, `.sln`), standalone projects and folders.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs, io,
     path::{Component, Path, PathBuf},
 };
@@ -15,8 +15,10 @@ pub enum SolutionError {
     Io { path: PathBuf, source: io::Error },
     #[error("{} não é uma solução válida: {message}", path.display())]
     Invalid { path: PathBuf, message: String },
-    #[error("A Olaria abre arquivos .sln, .slnx e .csproj, e {} não é um deles.", .0.display())]
+    #[error("A Olaria abre arquivos .sln, .slnx, .slnf e .csproj, e {} não é um deles.", .0.display())]
     Unsupported(PathBuf),
+    #[error(transparent)]
+    Filter(#[from] super::solution_filter::FilterError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,10 @@ pub struct Solution {
     pub kind: SolutionKind,
     /// Empty when `kind` is [`SolutionKind::Folder`].
     pub items: Vec<SolutionItem>,
+    /// For a solution filter (`.slnf`, the `path`): the solution it filters.
+    pub base: Option<PathBuf>,
+    /// Projects that are not loaded: left out by the filter or by "Descarregar projeto".
+    pub unloaded: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +85,8 @@ impl Solution {
                 path,
                 kind: SolutionKind::Folder,
                 items: Vec::new(),
+                base: None,
+                unloaded: BTreeSet::new(),
             });
         }
 
@@ -92,6 +100,20 @@ impl Solution {
             Err(source) => Err(SolutionError::Io { path: path.clone(), source }),
         };
 
+        if extension == "slnf" {
+            let filter = super::solution_filter::SolutionFilter::read(&path)?;
+            let mut solution = Self::open(&filter.solution)?;
+            solution.unloaded = solution
+                .projects()
+                .into_iter()
+                .map(|project| project.file.clone())
+                .filter(|file| !filter.projects.contains(file))
+                .collect();
+            solution.name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            solution.base = Some(filter.solution);
+            solution.path = path;
+            return Ok(solution);
+        }
         let (kind, items) = match extension.as_str() {
             "slnx" => (SolutionKind::Solution, parse_slnx(&read()?, &root).map_err(invalid)?),
             "sln" => (SolutionKind::Solution, parse_sln(&read()?, &root).map_err(invalid)?),
@@ -103,7 +125,16 @@ impl Solution {
             _ => return Err(SolutionError::Unsupported(path)),
         };
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        Ok(Self { name, path, root, kind, items })
+        Ok(Self { name, path, root, kind, items, base: None, unloaded: BTreeSet::new() })
+    }
+
+    /// The `.sln` or `.slnx` behind what was opened: the filter's solution for a `.slnf`.
+    pub fn solution_file(&self) -> &Path {
+        self.base.as_deref().unwrap_or(&self.path)
+    }
+
+    pub fn is_loaded(&self, project: &Path) -> bool {
+        !self.unloaded.contains(project)
     }
 
     /// All projects, from any solution folder.
