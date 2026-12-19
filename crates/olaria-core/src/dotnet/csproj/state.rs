@@ -41,10 +41,10 @@ pub fn configurations(csproj: &Csproj) -> Vec<Scope> {
     let mut scopes =
         vec![Scope::config("Debug", Some("AnyCPU")), Scope::config("Release", Some("AnyCPU"))];
     for property in &csproj.properties {
-        if let Found::Scope(scope @ Scope::Config { .. }) = &property.found {
-            if !scopes.iter().any(|known| known.same(scope)) {
-                scopes.push(scope.clone());
-            }
+        if let Found::Scope(scope @ Scope::Config { .. }) = &property.found
+            && !scopes.iter().any(|known| known.same(scope))
+        {
+            scopes.push(scope.clone());
         }
     }
     scopes
