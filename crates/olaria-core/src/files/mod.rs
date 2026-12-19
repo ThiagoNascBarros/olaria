@@ -5,5 +5,6 @@ pub mod ops;
 
 pub use names::{FileNameError, validate_file_name, windows_warning};
 pub use ops::{
-    FileOpError, child_names, create_folder, suggest_folder_name, suggest_folder_name_among,
+    FileOpError, child_names, create_folder, remap, rename, suggest_folder_name,
+    suggest_folder_name_among,
 };

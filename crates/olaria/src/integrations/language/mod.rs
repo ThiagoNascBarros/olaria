@@ -19,7 +19,7 @@ use gpui_kit::{
 use lsp_types::{Location, TextEdit};
 use olaria_core::{
     config::settings::AppDirs,
-    dotnet::{Dotnet, solution::Solution},
+    dotnet::{Dotnet, solution::Solution, types::type_name_position},
     editing::edits::PositionEdit,
     language::{
         csharp::{self, RoslynServer, path_to_uri, uri_to_path},
@@ -34,6 +34,8 @@ use convert::{file_edits, position_params, request, to_position_edit, to_problem
 use provider::Provider;
 
 const MAX_COMPLETIONS: usize = 100;
+/// How long renaming a file waits for the server to say which references change.
+const WILL_RENAME_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LanguageStatus {
@@ -399,6 +401,82 @@ impl CSharp {
 
     pub fn did_rename_files(&self, renames: &[(PathBuf, PathBuf)]) {
         self.notify("workspace/didRenameFiles", csharp::rename_files_params(renames));
+    }
+
+    /// Asks the server what renaming a file changes in the code: the type with its name and the
+    /// references to it. `text` is the file's current text. Fails if the server is not ready or
+    /// takes longer than 10 seconds.
+    ///
+    /// First `workspace/willRenameFiles`; Roslyn answers it empty, so then a rename of the type at
+    /// its declaration, which is what Visual Studio does.
+    pub fn will_rename_files(
+        &self,
+        from: &Path,
+        to: &Path,
+        text: &str,
+        cx: &App,
+    ) -> Option<impl Future<Output = Result<FileEdits>> + use<>> {
+        let client = self.client.clone().filter(|_| self.status == LanguageStatus::Ready)?;
+        let (old_type, new_type) = (from.file_stem()?, to.file_stem()?);
+        let (old_type, new_type) = (old_type.to_string_lossy(), new_type.to_string_lossy());
+        let rename_type = type_name_position(text, &old_type).map(|(line, character)| {
+            json!({
+                "textDocument": {"uri": path_to_uri(from)},
+                "position": {"line": line, "character": character},
+                "newName": new_type,
+            })
+        });
+        let params = csharp::rename_files_params(&[(from.to_path_buf(), to.to_path_buf())]);
+        let asking = async move {
+            let edits = match request(&client, "workspace/willRenameFiles", params).await? {
+                Value::Null => Vec::new(),
+                edit => file_edits(serde_json::from_value(edit)?)?,
+            };
+            if !edits.is_empty() {
+                return Ok(edits);
+            }
+            let Some(rename_type) = rename_type else { return Ok(edits) };
+            match request(&client, "textDocument/rename", rename_type).await? {
+                Value::Null => Ok(Vec::new()),
+                edit => file_edits(serde_json::from_value(edit)?),
+            }
+        };
+        let timer = cx.background_executor().timer(WILL_RENAME_TIMEOUT);
+        let (sender, receiver) = async_channel::bounded(1);
+        let answered = sender.clone();
+        cx.background_spawn(async move {
+            answered.try_send(Some(asking.await)).ok();
+        })
+        .detach();
+        cx.background_spawn(async move {
+            timer.await;
+            sender.try_send(None).ok();
+        })
+        .detach();
+        Some(async move {
+            receiver
+                .recv()
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| Err(anyhow!("O C# não respondeu a tempo.")))
+        })
+    }
+
+    /// Follows open files that were renamed: the server forgets the old path and opens the new.
+    pub fn follow_rename(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        let moved: Vec<(PathBuf, WeakEntity<DocumentPanel>)> = self
+            .documents
+            .iter()
+            .filter(|(path, _)| olaria_core::files::remap(path, from, to).is_some())
+            .map(|(path, open)| (path.clone(), open.panel.clone()))
+            .collect();
+        for (path, panel) in moved {
+            self.detach(&path, cx);
+            if let Some(panel) = panel.upgrade() {
+                self.attach(&panel, cx);
+            }
+        }
     }
 
     fn notify(&self, method: &'static str, params: Value) {

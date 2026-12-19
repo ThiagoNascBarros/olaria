@@ -119,7 +119,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-=", IncreaseScale, None),
         KeyBinding::new("ctrl--", DecreaseScale, None),
         KeyBinding::new("ctrl-0", ResetScale, None),
-        KeyBinding::new("f2", RenameSymbol, None),
+        // Only in the code: in the tree, F2 renames the file.
+        KeyBinding::new("f2", RenameSymbol, Some("Input")),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("shift-alt-f", FormatDocument, None),
         KeyBinding::new("f12", input::GoToDefinition, Some("Input")),

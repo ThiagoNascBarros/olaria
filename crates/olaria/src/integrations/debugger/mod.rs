@@ -135,6 +135,28 @@ impl Debugger {
         cx.notify();
     }
 
+    /// Moves the breakpoints of `from`, or of files inside it, to the same place in `to`.
+    pub fn remap_paths(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+        let mut moved = Vec::new();
+        for point in &mut self.breakpoints {
+            if let Some(new) = olaria_core::files::remap(&point.path, from, to) {
+                moved.push(std::mem::replace(&mut point.path, new.clone()));
+                moved.push(new);
+            }
+        }
+        if moved.is_empty() {
+            return;
+        }
+        self.breakpoints.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+        moved.sort();
+        moved.dedup();
+        // The old paths are sent empty, so the program being debugged forgets them.
+        for path in &moved {
+            self.send_breakpoints(path, cx);
+        }
+        cx.notify();
+    }
+
     pub fn toggle_breakpoint(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
         let before = self.breakpoints.len();
         self.breakpoints.retain(|point| !(point.line == line && point.path == path));
@@ -205,12 +227,13 @@ impl Debugger {
         }
         let debugger = cx.weak_entity();
         let editor = panel.read(cx).editor().clone();
+        let panel = panel.downgrade();
         let mut previous = editor.update(cx, |editor, cx| {
-            let marks = Marks { debugger: debugger.clone(), path: path.clone() };
+            let marks = Marks { debugger: debugger.clone(), panel: panel.clone() };
             editor.create_line_decorations_collection(Rc::new(marks), cx);
             let lsp = editor.lsp_mut();
             let inner = lsp.hover_provider.take();
-            let values = Rc::new(Values { debugger, path: path.clone(), inner });
+            let values = Rc::new(Values { debugger, panel: panel.clone(), inner });
             lsp.hover_provider = Some(values.clone());
             lsp.inlay_hint_provider = Some(values);
             editor.text().clone()
@@ -221,6 +244,8 @@ impl Debugger {
             }
             let text = editor.read(cx).text().clone();
             if text.lines_len() != previous.lines_len() {
+                let Some(panel) = panel.upgrade() else { return };
+                let path = panel.read(cx).document().path().to_path_buf();
                 this.follow_edit(&path, &previous.to_string(), &text.to_string(), cx);
             }
             previous = text;

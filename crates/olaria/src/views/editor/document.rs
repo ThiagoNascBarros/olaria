@@ -135,6 +135,13 @@ impl DocumentPanel {
         &self.document
     }
 
+    /// The file was renamed: the tab keeps its text, cursor and undo history under the new name.
+    pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.document.set_path(path);
+        cx.emit(PanelEvent::LayoutChanged);
+        cx.notify();
+    }
+
     pub fn editor(&self) -> &Entity<EditorState> {
         &self.editor
     }

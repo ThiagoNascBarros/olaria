@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashSet,
+    ffi::OsStr,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -64,9 +65,103 @@ pub fn create_folder(parent: &Path, name: &str) -> Result<PathBuf, FileOpError> 
     }
 }
 
+/// Gives a file or folder a new name in the same folder, and returns its new path.
+///
+/// A change of case only (`pedido.cs` → `Pedido.cs`) goes through a temporary name, so it also
+/// works on file systems that ignore case.
+pub fn rename(from: &Path, new_name: &str) -> Result<PathBuf, FileOpError> {
+    validate_file_name(new_name)?;
+    let parent = from.parent().unwrap_or(Path::new(""));
+    let to = parent.join(new_name);
+    let old_name = from.file_name().map(OsStr::to_string_lossy).unwrap_or_default();
+    if old_name == new_name {
+        return Ok(to);
+    }
+    if old_name.to_lowercase() == new_name.to_lowercase() {
+        let temporary = parent.join(format!(".olaria-rename-{new_name}"));
+        fs::rename(from, &temporary).map_err(FileOpError::io(from))?;
+        return match fs::rename(&temporary, &to) {
+            Ok(()) => Ok(to),
+            Err(error) => {
+                // Puts it back, so nothing points to a name that is not there.
+                fs::rename(&temporary, from).ok();
+                Err(FileOpError::io(&to)(error))
+            }
+        };
+    }
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err(FileOpError::Exists(new_name.to_owned()));
+    }
+    fs::rename(from, &to).map_err(FileOpError::io(from))?;
+    Ok(to)
+}
+
+/// Where `path` is after `from` became `to`: itself if it is `from`, or the same place inside it.
+/// `None` when `path` is not in `from`. Compares whole names: `/a/Mod` is not inside `/a/Modelos`.
+pub fn remap(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let rest = path.strip_prefix(from).ok()?;
+    Some(if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_gives_the_new_path_and_refuses_an_existing_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Pedido.cs");
+        fs::write(&file, "class Pedido {}").unwrap();
+        fs::write(dir.path().join("Cliente.cs"), "").unwrap();
+
+        let error = rename(&file, "Cliente.cs").unwrap_err();
+        assert_eq!(error.to_string(), "Já existe Cliente.cs aqui.");
+        assert!(file.exists());
+        assert!(matches!(rename(&file, "a/b"), Err(FileOpError::Name(_))));
+
+        let renamed = rename(&file, "Encomenda.cs").unwrap();
+        assert_eq!(renamed, dir.path().join("Encomenda.cs"));
+        assert_eq!(fs::read_to_string(&renamed).unwrap(), "class Pedido {}");
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn rename_to_the_same_name_does_nothing_and_case_alone_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pedido.cs");
+        fs::write(&file, "x").unwrap();
+        assert_eq!(rename(&file, "pedido.cs").unwrap(), file);
+
+        let renamed = rename(&file, "Pedido.cs").unwrap();
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["Pedido.cs"]);
+        assert_eq!(fs::read_to_string(renamed).unwrap(), "x");
+    }
+
+    #[test]
+    fn rename_moves_a_folder_with_its_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Modelos");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("Pedido.cs"), "").unwrap();
+        let renamed = rename(&folder, "Dominio").unwrap();
+        assert!(renamed.join("Pedido.cs").is_file());
+    }
+
+    #[test]
+    fn remap_follows_the_renamed_path_only() {
+        let (from, to) = (Path::new("/a/Mod"), Path::new("/a/Dominio"));
+        assert_eq!(remap(Path::new("/a/Mod"), from, to).unwrap(), Path::new("/a/Dominio"));
+        assert_eq!(
+            remap(Path::new("/a/Mod/x/P.cs"), from, to).unwrap(),
+            Path::new("/a/Dominio/x/P.cs")
+        );
+        assert_eq!(remap(Path::new("/a/Modelos/P.cs"), from, to), None);
+        assert_eq!(remap(Path::new("/b/P.cs"), from, to), None);
+    }
 
     #[test]
     fn suggested_folder_name_counts_up() {

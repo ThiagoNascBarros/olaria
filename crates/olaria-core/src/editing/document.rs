@@ -112,6 +112,11 @@ impl Document {
         &self.path
     }
 
+    /// The file was renamed or moved: the same content now lives at `path`.
+    pub fn set_path(&mut self, path: PathBuf) {
+        self.path = path;
+    }
+
     pub fn encoding(&self) -> Encoding {
         self.encoding
     }

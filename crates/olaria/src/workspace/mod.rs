@@ -12,6 +12,7 @@ mod new_folder;
 mod new_item;
 mod new_project;
 mod preferences;
+mod rename;
 mod render;
 mod run;
 mod session;
