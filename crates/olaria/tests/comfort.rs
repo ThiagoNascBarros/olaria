@@ -8,7 +8,7 @@ use std::{fs, path::PathBuf};
 
 use common::Ui;
 use gpui_kit::{
-    Modifiers, PlatformInput, ScrollDelta, ScrollEvent,
+    App, Modifiers, PlatformInput, ScrollDelta, ScrollEvent,
     component::{ActiveTheme as _, WindowExt as _},
     point, px,
     test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
@@ -16,6 +16,7 @@ use gpui_kit::{
 use olaria::{
     actions::{Debug, ResetScale, Run, RunOutside, SetAutoSave, SetEditorZoom},
     theme::code_size,
+    views::editor::DocumentPanel,
 };
 use olaria_core::config::settings::{AutoSave, Settings};
 
@@ -332,4 +333,65 @@ fn debugs_in_the_system_terminal() {
     ui.wait_until("a mensagem final", |ui| ui.system_terminal().contains("Pressione Enter"));
     ui.wait_until("a Olaria perceber", |ui| !ui.shows("Parar"));
     assert_eq!(ui.terminal(), "");
+}
+
+/// Renames a variable at every occurrence, moves a method, comments it and undoes, as in
+/// Visual Studio's Edit › Advanced.
+#[test]
+fn several_cursors_rename_move_and_comment() {
+    const CODE: &str = "class Loja\n{\n    int Soma()\n    {\n        var a = 1;\n        return \
+                        a + a;\n    }\n\n    void Vazio() { }\n}\n";
+    let mut ui = Ui::open_shop(AutoSave::Off);
+    fs::write(ui.file(), CODE).unwrap();
+    let workspace = ui.workspace.clone();
+    let document = ui.with(|window, cx| {
+        let document = workspace.read(cx).editor().unwrap().read(cx).active().unwrap().clone();
+        document.update(cx, |document, cx| {
+            document.restore_unsaved(CODE.into(), window, cx);
+            document.go_to((4, 12), window, cx);
+            document.focus(window, cx);
+        });
+        document
+    });
+    ui.settle();
+
+    ui.press("shift-alt-;");
+    let count = ui.with(|_, cx| document.read(cx).selections(cx).len());
+    assert_eq!(count, 3);
+    ui.shot("200-varios-cursores");
+    ui.type_text("valor");
+    assert!(ui.text().contains("var valor = 1;\n        return valor + valor;"));
+    ui.press("escape");
+
+    // The whole method, from its signature to the closing brace, goes below the other one.
+    let lines = |document: &DocumentPanel, cx: &App, from: u32, to: u32| {
+        let text = document.text(cx);
+        let start = text.split_inclusive('\n').take(from as usize).map(str::len).sum::<usize>();
+        let end = text.split_inclusive('\n').take(to as usize).map(str::len).sum::<usize>();
+        (start, end)
+    };
+    ui.with(|_, cx| {
+        let (start, end) = lines(document.read(cx), cx, 2, 7);
+        let editor = document.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.set_selections(vec![(start..end, false)], cx));
+    });
+    ui.press("alt-down");
+    ui.press("alt-down");
+    let moved = "{\n\n    void Vazio() { }\n    int Soma()\n";
+    assert!(ui.text().contains(moved), "{}", ui.text());
+
+    ui.press("ctrl-k ctrl-c");
+    assert!(ui.text().contains("    // int Soma()\n    // {\n    //     var valor = 1;"));
+    ui.shot("202-comentar");
+    ui.press("ctrl-z");
+    assert!(ui.text().contains(moved));
+    assert!(!ui.text().contains("//"));
+
+    ui.click("Editar");
+    ui.click("Avançado");
+    assert!(ui.shows("Alternar comentário de bloco"));
+    ui.shot("203-menu-avancado");
+    // An item whose shortcut is a chord also works from the menu.
+    ui.click("Alternar comentário de linha");
+    assert!(ui.text().contains("    // int Soma()\n"), "{}", ui.text());
 }

@@ -9,6 +9,7 @@ mod find;
 mod git;
 pub mod guides;
 mod layout;
+mod multi_edit;
 mod output;
 mod packages;
 mod panels;
