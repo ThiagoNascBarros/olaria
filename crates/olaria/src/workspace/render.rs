@@ -261,6 +261,16 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &FindReferences, window, cx| {
             this.find_references(window, cx);
         }))
+        .on_action(cx.listener(|_, chord: &crate::actions::MenuChord, window, cx| {
+            window.dispatch_action(chord.0.action(), cx);
+        }))
+        // Outside the code editor (one-line fields), Cut and Paste are the kit's own.
+        .on_action(cx.listener(|_, _: &crate::actions::CutSelectionOrLine, window, cx| {
+            window.dispatch_action(Box::new(gpui_kit::component::input::Cut), cx);
+        }))
+        .on_action(cx.listener(|_, _: &crate::actions::PasteSelectionOrLines, window, cx| {
+            window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
+        }))
         .on_action(cx.listener(|this, _: &FormatDocument, window, cx| {
             this.format_document(window, cx);
         }))
