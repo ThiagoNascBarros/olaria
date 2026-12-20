@@ -14,6 +14,8 @@ mod output;
 mod packages;
 mod panels;
 mod problems;
+mod quick_find;
+mod replace_preview;
 mod response;
 mod run_options;
 mod sdk_picker;
@@ -33,13 +35,13 @@ use gpui_kit::{
 use olaria_core::{
     config::{session::RunChoice, settings::Settings},
     dotnet::solution::{DirEntry, Project, Solution},
-    editing::search::SearchQuery,
+    editing::{replace::ReplacePlan, search::SearchQuery},
 };
 
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
-pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
+pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, SaveProblem};
 pub use explorer::{
     Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
 };
@@ -48,6 +50,7 @@ pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
+pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use response::ResponsePanel;
 pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
@@ -74,7 +77,23 @@ pub enum EditorEvent {
     SdkChosen(Option<String>),
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
-    Search(SearchQuery),
+    Search(SearchQuery, QuickScope),
+    /// Plan a replacement in files, for the preview.
+    PreviewReplace {
+        query: SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
+    ApplyReplace(ReplacePlan),
+    UndoReplace,
+    /// The quick bar of this tab moves on to another file.
+    FindElsewhere(Entity<DocumentPanel>, FindElsewhere),
+    /// "Replace all" of the quick bar in many files: shows the preview in the panel.
+    ReplaceInFiles {
+        query: SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
     CloseRequested(Entity<DocumentPanel>),
     ApplyEdits(FileEdits, OpenTexts),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
@@ -147,6 +166,8 @@ pub struct EditorView {
     properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
+    /// The last replacement in files, while "Desfazer" can bring it back.
+    replace_undo: Option<SharedString>,
     _subscriptions: [Subscription; 7],
 }
 
@@ -201,8 +222,17 @@ impl EditorView {
             }),
             cx.subscribe(&find, |_, _, event: &FindEvent, cx| {
                 cx.emit(match event {
-                    FindEvent::Search(query) => EditorEvent::Search(query.clone()),
+                    FindEvent::Search(query, scope) => EditorEvent::Search(query.clone(), *scope),
                     FindEvent::Open(path, position) => EditorEvent::OpenAt(path.clone(), *position),
+                    FindEvent::Preview { query, replacement, scope } => {
+                        EditorEvent::PreviewReplace {
+                            query: query.clone(),
+                            replacement: replacement.clone(),
+                            scope: *scope,
+                        }
+                    }
+                    FindEvent::Apply(plan) => EditorEvent::ApplyReplace(plan.clone()),
+                    FindEvent::Undo => EditorEvent::UndoReplace,
                 });
             }),
         ];
@@ -258,6 +288,7 @@ impl EditorView {
             properties: Vec::new(),
             documents: Vec::new(),
             active: None,
+            replace_undo: None,
             _subscriptions: subscriptions,
         }
     }
@@ -337,6 +368,13 @@ impl EditorView {
 
     pub fn find_panel(&self) -> &Entity<FindPanel> {
         &self.find
+    }
+
+    /// Shows "Desfazer substituição" in the status bar and the panel, or hides it.
+    pub fn set_replace_undo(&mut self, undo: Option<SharedString>, cx: &mut Context<Self>) {
+        self.replace_undo = undo.clone();
+        self.find.update(cx, |find, cx| find.set_undo(undo, cx));
+        cx.notify();
     }
 
     pub fn set_dir(

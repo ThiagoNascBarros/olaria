@@ -5046,6 +5046,7 @@ dependencies = [
  "ignore",
  "jiff 0.2.46",
  "regex",
+ "regex-syntax",
  "roxmltree",
  "rustix",
  "serde",

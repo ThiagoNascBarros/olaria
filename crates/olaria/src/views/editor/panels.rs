@@ -3,19 +3,19 @@
 use std::path::Path;
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Render, Window,
+    AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
     component::dock::{DockPlacement, PanelId, panel_handle},
 };
 use olaria_core::{
     dotnet::Dotnet,
-    editing::search::SearchResults,
+    editing::search::{SearchQuery, SearchResults},
     vcs::git::{Branch, Commit, Status},
 };
 
 use super::{
     DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent,
     OpenBreakpoint, PackagesEvent, PackagesPanel, ProjectPropertiesPanel, PropertiesEvent,
-    ResponsePanel, TerminalCommand, TerminalEvent, TerminalPanel,
+    QuickScope, ResponsePanel, TerminalCommand, TerminalEvent, TerminalPanel,
 };
 
 impl EditorView {
@@ -323,6 +323,30 @@ impl EditorView {
         self.find.update(cx, |find, cx| find.start(selected.unwrap_or_default(), window, cx));
     }
 
+    /// Ctrl+Shift+H: the panel on its "Replace" tab.
+    pub fn show_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected =
+            self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find
+            .update(cx, |find, cx| find.start_replace(selected.unwrap_or_default(), window, cx));
+    }
+
+    /// The preview of a replacement that the quick bar started in many files.
+    pub fn show_replace_preview(
+        &mut self,
+        query: &SearchQuery,
+        replacement: &str,
+        scope: QuickScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
+        self.find.update(cx, |find, cx| {
+            find.start_preview(query, replacement, scope, window, cx);
+        });
+    }
+
     pub(super) fn show_panel<P: Render>(
         &mut self,
         panel: &Entity<P>,
@@ -346,6 +370,17 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.dock.update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
+    }
+
+    /// Sets the size of one dock, such as the bottom one.
+    pub fn resize_dock(
+        &mut self,
+        placement: DockPlacement,
+        size: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock.update(cx, |dock, cx| dock.set_dock_size(placement, size, window, cx));
     }
 
     /// Keeps the side panels' proportions when the scale changes.

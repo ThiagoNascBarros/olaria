@@ -87,7 +87,7 @@ pub fn describe_locations(
             None => files.push(FileMatches { path: path.clone(), lines: vec![found] }),
         }
     }
-    SearchResults { matches: locations.len(), files, truncated: false }
+    SearchResults { matches: locations.len(), files, truncated: false, skipped: 0 }
 }
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ use olaria_core::config::settings::AutoSave;
 
 use super::EditorView;
 use crate::{
-    actions::{Save, SaveAll, SetEditorZoom},
+    actions::{Save, SaveAll, SetEditorZoom, UndoReplaceInFiles},
     assets::AppIcon,
     theme::{EDITOR_ZOOMS, accents, ui},
 };
@@ -107,6 +107,23 @@ impl EditorView {
             })
     }
 
+    fn render_replace_undo(&self) -> Option<impl IntoElement + use<>> {
+        let undo = self.replace_undo.clone()?;
+        Some(
+            h_flex().gap_2().child(undo).child(
+                Button::new("status-undo-replace")
+                    .xsmall()
+                    .ghost()
+                    .icon(Icon::new(AppIcon::Undo).xsmall())
+                    .label("Desfazer")
+                    .tooltip("Desfazer substituição em arquivos")
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(UndoReplaceInFiles), cx);
+                    }),
+            ),
+        )
+    }
+
     /// "Removido X. Desfazer", after removing a dependency.
     pub fn set_undo(&mut self, undo: Option<SharedString>, cx: &mut Context<Self>) {
         self.undo = undo;
@@ -135,6 +152,7 @@ impl EditorView {
             .gap_4()
             .text_xs()
             .text_color(cx.theme().muted_foreground)
+            .children(self.render_replace_undo())
             .children(undo);
         let language = self.language.clone();
         let sdk = self.render_sdk(cx);

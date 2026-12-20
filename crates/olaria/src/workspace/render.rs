@@ -21,13 +21,14 @@ use crate::{
         EditCondition, ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch,
         ExplorerSyncActive, FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale,
         ManagePackages, ManageSolutionPackages, NewProject, NewTerminal, OpenFolder, OpenProject,
-        Pause, Quit, Rebuild, RenameSymbol, ResetScale, Run, RunOutside, RunTests, Save, SaveAll,
-        SendRequest, SetAppScale, SetAutoSave, SetEditorZoom, SetShowWhitespace, ShowGit,
-        ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
+        Pause, Quit, Rebuild, RenameSymbol, ReplaceInFiles, ResetScale, Run, RunOutside, RunTests,
+        Save, SaveAll, SendRequest, SetAppScale, SetAutoSave, SetEditorZoom, SetShowWhitespace,
+        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
         ToggleBracketColors, ToggleBracketMatch, ToggleBreakpoint, ToggleColumnGuide,
         ToggleDefaultWordWrap, ToggleExplorer, ToggleOutput, ToggleReferenceHighlight,
         ToggleTrackActive, ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs,
-        UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
+        UndoReplaceInFiles, UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn,
+        ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -222,6 +223,14 @@ impl Workspace {
             if let Some(editor) = this.editor().cloned() {
                 editor.update(cx, |editor, cx| editor.show_find(window, cx));
             }
+        }))
+        .on_action(cx.listener(|this, _: &ReplaceInFiles, window, cx| {
+            if let Some(editor) = this.editor().cloned() {
+                editor.update(cx, |editor, cx| editor.show_replace(window, cx));
+            }
+        }))
+        .on_action(cx.listener(|this, _: &UndoReplaceInFiles, window, cx| {
+            this.undo_replace(window, cx);
         }))
         .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
             if let Some(editor) = this.editor().cloned() {

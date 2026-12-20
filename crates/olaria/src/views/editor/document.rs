@@ -1,5 +1,7 @@
 //! An editor tab.
 
+mod quick;
+
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::component::native_menu::NativeMenu;
@@ -14,8 +16,8 @@ use gpui_kit::{
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{
-            Editor, EditorState, GutterColumn, InputEvent, InputHitArea, LineDecorationCollection,
-            RopeExt as _, TabSize, default_context_menu,
+            self, Editor, EditorState, GutterColumn, InputEvent, InputHitArea,
+            LineDecorationCollection, RopeExt as _, TabSize, default_context_menu,
         },
         v_flex,
     },
@@ -36,15 +38,18 @@ use olaria_core::{
     http,
 };
 
+pub use quick::FindElsewhere;
+
 use super::{
-    guides,
+    QuickScope, guides,
     multi_edit::CursorMemory,
     response::SendMarks,
     visuals::{SCAN_DELAY, Visuals},
 };
 use crate::{
     actions::{
-        GoToMatchingBrace, NextReference, PreviousReference, ToggleColumnGuide, ToggleWordWrap,
+        FindNext, FindPrevious, GoToMatchingBrace, NextReference, PreviousReference,
+        ToggleColumnGuide, ToggleWordWrap,
     },
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
@@ -67,6 +72,14 @@ pub enum DocumentEvent {
     Resolve(ConflictChoice),
     /// Zoom the code in or out with the mouse wheel.
     Zoom(bool),
+    /// The quick bar went past this file's last match in a search of many files.
+    FindElsewhere(FindElsewhere),
+    /// "Replace all" of the quick bar in many files, which goes through the preview.
+    ReplaceInFiles {
+        query: olaria_core::editing::search::SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +109,8 @@ pub struct DocumentPanel {
     saved_at: Option<Zoned>,
     /// Send buttons in the gutter of an `.http` file.
     send_marks: Option<LineDecorationCollection>,
+    /// Created the first time the user searches in the tab.
+    quick: Option<quick::QuickBar>,
     pub(super) cursor_memory: CursorMemory,
     /// Selections before a `Ctrl+Alt` press, restored with a new cursor if the press was a click.
     ctrl_alt_press: Option<Vec<Sel>>,
@@ -121,6 +136,8 @@ impl DocumentPanel {
                 .language(language)
                 .line_number(true)
                 .soft_wrap(false)
+                // Olaria's own bar takes Ctrl+F and Ctrl+H, with regex and scopes.
+                .searchable(false)
                 .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
                 .default_value(saved.clone())
         });
@@ -145,6 +162,7 @@ impl DocumentPanel {
             visuals: Visuals::new(language, style.column_guides()),
             menu_position: None,
             send_marks: None,
+            quick: None,
             cursor_memory: CursorMemory::default(),
             ctrl_alt_press: None,
             document,
@@ -512,8 +530,21 @@ impl Render for DocumentPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
         let this = cx.entity();
+        let bar = self.quick_find().cloned();
         let root = self.on_advanced_actions(v_flex(), cx);
         root.size_full()
+            .on_action(cx.listener(|this, _: &input::Search, window, cx| {
+                this.open_quick_find(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &input::Replace, window, cx| {
+                this.open_quick_find(true, window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &FindNext, window, cx| this.find_next(true, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.find_next(false, window, cx);
+            }))
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
             .on_action(cx.listener(|this, _: &GoToMatchingBrace, window, cx| {
                 this.go_to_pair(window, cx);
@@ -617,7 +648,9 @@ impl Render for DocumentPanel {
                         )
                         .absolute()
                         .size_full(),
-                    ),
+                    )
+                    // Clear of the scrollbar, with its marks.
+                    .children(bar.map(|bar| div().absolute().top_1().right(ui(22.)).child(bar))),
             )
     }
 }
