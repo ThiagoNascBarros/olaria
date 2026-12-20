@@ -11,7 +11,7 @@ use std::{
 
 use gpui_kit::{AppContext as _, Context, Entity, SharedString, Window};
 use olaria_core::{
-    dotnet::solution::list_dir,
+    dotnet::solution::list_dir_with,
     editing::{
         document::Document,
         editorconfig::EditorStyle,
@@ -69,6 +69,9 @@ impl Workspace {
             ExplorerCommand::RenameSolution => {
                 self.rename_solution_item(editor, target, window, cx)
             }
+            ExplorerCommand::Properties => self.show_project_properties(editor, target, window, cx),
+            // The tree changes its own root.
+            ExplorerCommand::ScopeToThis => {}
         }
     }
 
@@ -78,10 +81,13 @@ impl Workspace {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
+        // Whatever made the tree read a folder again may have changed the files the search knows.
+        self.tree_search.forget_files();
+        let show_all = editor.read(cx).explorer().read(cx).show_all();
         let editor = editor.downgrade();
         let listing = cx.background_spawn({
             let path = path.clone();
-            async move { list_dir(&path) }
+            async move { list_dir_with(&path, show_all) }
         });
         cx.spawn(async move |_, cx| {
             let entries = listing.await.map_err(|error| SharedString::from(error.to_string()));

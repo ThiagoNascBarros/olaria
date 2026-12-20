@@ -21,6 +21,8 @@ pub struct Session {
     pub active: Option<PathBuf>,
     pub run: RunChoice,
     pub breakpoints: Vec<Breakpoint>,
+    /// "Mostrar todos os arquivos" in the solution tree.
+    pub show_all_files: bool,
 }
 
 impl Session {
@@ -203,6 +205,7 @@ mod tests {
             active: Some("/a/Mod/P.cs".into()),
             run: RunChoice { project: Some("/a/Mod/M.csproj".into()), ..Default::default() },
             breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
+            show_all_files: false,
         };
         session.remap_paths(Path::new("/a/Mod"), Path::new("/a/Dominio"));
         let paths: Vec<_> = session.documents.iter().map(|d| d.path.clone()).collect();
@@ -222,6 +225,7 @@ mod tests {
             active: Some("/a/Mod/P.cs".into()),
             run: RunChoice::default(),
             breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
+            show_all_files: false,
         };
         session.forget_under(Path::new("/a/Mod"));
         assert_eq!(session.documents, [document("/a/Modelos/P.cs")]);
@@ -242,6 +246,7 @@ mod tests {
             active: Some("/a/Program.cs".into()),
             run: RunChoice { release: true, ..Default::default() },
             breakpoints: vec![Breakpoint { path: "/a/B.cs".into(), line: 4, condition: None }],
+            show_all_files: true,
         };
         store.save(Path::new("/a/Loja.slnx"), &session).unwrap();
 

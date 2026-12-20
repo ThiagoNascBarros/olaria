@@ -287,32 +287,43 @@ pub struct DirEntry {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
+    /// Normally hidden: shown only by "Mostrar todos os arquivos", in gray.
+    pub hidden: bool,
 }
 
 /// Lists a folder, with subfolders first.
 ///
-/// Hides names starting with a dot and, next to a `.csproj`, the `bin` and `obj` folders. Reads one
-/// level at a time, so huge folders and cyclic links do not hang the tree.
-pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
+/// Hides names starting with a dot and, next to a `.csproj`, the `bin` and `obj` folders, unless
+/// `show_all` asks for them (they come marked as hidden). Reads one level at a time, so huge
+/// folders and cyclic links do not hang the tree.
+pub fn list_dir_with(path: &Path, show_all: bool) -> io::Result<Vec<DirEntry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
         let path = entry.path();
         // `is_dir` follows the link; a broken link shows up as a file.
         let is_dir = path.is_dir();
-        entries.push(DirEntry { name, path, is_dir });
+        let hidden = name.starts_with('.');
+        entries.push(DirEntry { name, path, is_dir, hidden });
     }
     let is_project =
         entries.iter().any(|e| !e.is_dir && e.name.to_lowercase().ends_with(".csproj"));
     if is_project {
-        entries.retain(|e| !(e.is_dir && matches!(e.name.as_str(), "bin" | "obj")));
+        for entry in &mut entries {
+            entry.hidden |= entry.is_dir && matches!(entry.name.as_str(), "bin" | "obj");
+        }
+    }
+    if !show_all {
+        entries.retain(|e| !e.hidden);
     }
     entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase(), e.name.clone()));
     Ok(entries)
+}
+
+/// [`list_dir_with`] without the hidden items.
+pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
+    list_dir_with(path, false)
 }
 
 #[cfg(test)]
@@ -410,6 +421,22 @@ EndGlobal
 
         fs::write(dir.path().join("App.csproj"), "").unwrap();
         assert_eq!(names(), ["Zeta", "alfa.cs", "App.csproj"]);
+    }
+
+    #[test]
+    fn show_all_lists_the_hidden_items_marked() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["bin", "obj", "Zeta", ".vs"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        fs::write(dir.path().join("App.csproj"), "").unwrap();
+        let entries = list_dir_with(dir.path(), true).unwrap();
+        let shown: Vec<(&str, bool)> =
+            entries.iter().map(|entry| (entry.name.as_str(), entry.hidden)).collect();
+        assert_eq!(
+            shown,
+            [(".vs", true), ("bin", true), ("obj", true), ("Zeta", false), ("App.csproj", false)]
+        );
     }
 
     #[test]

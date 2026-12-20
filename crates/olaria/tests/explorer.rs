@@ -13,10 +13,10 @@ use olaria::{
 impl Ui {
     /// Creates `Loja.Cli` through the UI and closes `Program.cs`, so its name is only in the tree.
     fn project_without_tabs(&mut self) {
-        self.click("Criar um projeto");
+        self.start_new_project();
         self.fill("name", "Loja.Cli");
         self.fill("solution", "Loja");
-        self.click("Criar projeto");
+        self.finish_new_project();
         self.act(CloseDocument);
         assert_eq!(self.open_tabs(), 0);
     }

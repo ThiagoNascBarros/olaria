@@ -34,6 +34,8 @@ for arg; do
   case "$prev" in --output) out=$arg ;; --name) name=$arg ;; esac
   prev=$arg
 done
+case "$*" in *--dry-run*) echo "File actions would have been taken:"; echo "  Create: ./$name.csproj"
+  echo "  Create: ./Program.cs"; exit 0 ;; esac
 case "$1 $2" in
   "--version ") echo 10.0.116 ;;
   "new sln") echo "<Solution></Solution>" > "$out/$name.slnx"; echo "solução criada" ;;
@@ -44,6 +46,10 @@ case "$1 $2" in
       remove) sed -i "s#<Project Path=\"$4\" />##" "$2"; echo "projeto removido" ;;
     esac ;;
   build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
+  msbuild*) case "$*" in
+      *getProperty:LangVersion*) echo '{"Properties":{"LangVersion":"preview","Optimize":"false"}}' ;;
+      *) echo "comando inesperado: $*" >&2; exit 1 ;;
+    esac ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
 esac
 "#;
@@ -272,6 +278,23 @@ impl Ui {
     }
 
     /// Clicks the element with this accessible name.
+    /// "Criar um projeto" (or "Novo projeto..." already clicked): waits for the templates and goes
+    /// to "Configurar seu novo projeto" with the console app chosen.
+    pub fn start_new_project(&mut self) {
+        if !self.shows("Pesquisar modelos") {
+            self.click("Criar um projeto");
+        }
+        self.wait_until("os modelos aparecerem", |ui| ui.shows("Aplicativo do Console C#"));
+        self.click("Próximo");
+    }
+
+    /// From "Configurar seu novo projeto": "Próximo", then "Criar" (or "Adicionar").
+    pub fn finish_new_project(&mut self) {
+        self.click("Próximo");
+        let create = if self.shows("Adicionar") { "Adicionar" } else { "Criar" };
+        self.click(create);
+    }
+
     pub fn click(&mut self, label: &str) {
         self.click_times(label, 1);
     }

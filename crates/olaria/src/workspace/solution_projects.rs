@@ -74,6 +74,8 @@ impl Workspace {
         view.update(cx, |view, cx| {
             view.set_status(CreateStatus::Running("Iniciando o dotnet...".into()), cx);
         });
+        self.remember_template(&project);
+        let request = project.clone();
         let dotnet = self.dotnet.clone();
         let (sender, lines) = async_channel::unbounded();
         let creation = cx.background_spawn({
@@ -99,9 +101,17 @@ impl Workspace {
                         this.show(Screen::Editor, window, cx);
                         this.log_lines(log, cx);
                         this.after_solution_change(Some(csproj.clone()), window, cx);
-                        if let Some(editor) = this.editor().cloned() {
-                            let program = csproj.with_file_name("Program.cs");
-                            this.open_file(&editor, program, None, window, cx);
+                        let dir = csproj.parent().unwrap_or(&csproj).to_path_buf();
+                        let main = request
+                            .template
+                            .primary_outputs
+                            .iter()
+                            .filter(|path| !path.ends_with("proj"))
+                            .map(|path| dir.join(path))
+                            .chain([dir.join("Program.cs")])
+                            .find(|path| path.is_file());
+                        if let (Some(editor), Some(main)) = (this.editor().cloned(), main) {
+                            this.open_file(&editor, main, None, window, cx);
                         }
                     })
                     .ok();

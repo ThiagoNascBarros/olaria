@@ -6,6 +6,7 @@ mod closing;
 mod debug;
 mod delete;
 mod documents;
+mod explorer_filter;
 mod files;
 mod git;
 mod go_to_file;
@@ -16,6 +17,7 @@ mod new_item;
 mod new_project;
 mod preferences;
 mod project_actions;
+mod project_properties;
 mod rename;
 mod render;
 mod run;
@@ -109,6 +111,9 @@ pub struct Workspace {
     new_item_preview: Option<Task<()>>,
     /// Cancels the previous search when another one starts.
     search_cancel: Arc<AtomicBool>,
+    /// The solution tree's search and filters.
+    tree_search: explorer_filter::TreeSearch,
+    templates: new_project::Templates,
     sessions: SessionStore,
     last_session: Session,
     /// Scheduled session save.
@@ -176,6 +181,7 @@ impl Workspace {
         let mut this = Self {
             sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
+            templates: new_project::Templates::new(dirs.recent_templates_file()),
             recents_revision: 0,
             dirs,
             dotnet,
@@ -194,6 +200,7 @@ impl Workspace {
             new_item: None,
             new_item_preview: None,
             search_cancel: Arc::default(),
+            tree_search: explorer_filter::TreeSearch::default(),
             last_session: Session::default(),
             session_task: None,
             save_lock: Arc::default(),
@@ -256,6 +263,10 @@ impl Workspace {
     ) {
         match event {
             EditorEvent::LoadDir(path) => self.load_dir(editor, path.clone(), cx),
+            EditorEvent::ExplorerFilter(request) => {
+                self.filter_explorer(editor, request.clone(), cx);
+            }
+            EditorEvent::ExplorerShowAll => self.schedule_session_save(cx),
             EditorEvent::OpenFile(path) => self.open_file(editor, path.clone(), None, window, cx),
             EditorEvent::ExplorerCommand(command, target) => {
                 self.on_explorer_command(editor, *command, target.clone(), window, cx);
@@ -279,6 +290,9 @@ impl Workspace {
             }
             EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
+            EditorEvent::ProjectProperties(panel, event) => {
+                self.on_properties_event(editor, panel, event, window, cx);
+            }
         }
     }
 
