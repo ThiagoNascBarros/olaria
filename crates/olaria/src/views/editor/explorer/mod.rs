@@ -26,11 +26,15 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 use olaria_core::{
-    dotnet::solution::{DirEntry, Solution, SolutionKind},
+    dotnet::{
+        dependencies::Dependencies,
+        solution::{DirEntry, Solution, SolutionKind},
+    },
     files::remap,
 };
 
 mod builder;
+mod dependencies;
 mod filter;
 mod menu;
 mod naming;
@@ -101,6 +105,8 @@ enum NodeKind {
     Error,
     /// A new folder whose name is being typed.
     Pending,
+    /// A node under "Dependências": not a file.
+    Dependency(TargetKind),
 }
 
 #[derive(Debug, Clone)]
@@ -116,11 +122,21 @@ struct Node {
     by_contents: bool,
     /// Something the project leaves out, shown by "Mostrar todos os arquivos".
     hidden: bool,
+    /// Name, hint and warning of a dependency; the warning of a project.
+    extra: dependencies::Extra,
 }
 
 impl Node {
     fn new(kind: NodeKind, path: PathBuf, project: Option<PathBuf>) -> Self {
-        Self { kind, path, project, highlight: Vec::new(), by_contents: false, hidden: false }
+        Self {
+            kind,
+            path,
+            project,
+            highlight: Vec::new(),
+            by_contents: false,
+            hidden: false,
+            extra: dependencies::Extra::default(),
+        }
     }
 }
 
@@ -129,6 +145,8 @@ type Nodes = HashMap<SharedString, Node>;
 pub struct ExplorerPanel {
     solution: Solution,
     dirs: HashMap<PathBuf, Result<Vec<DirEntry>, SharedString>>,
+    /// What each project uses, by its `.csproj`.
+    dependencies: HashMap<PathBuf, Dependencies>,
     expanded: HashSet<SharedString>,
     /// Folders that were open before a rename or move, by their new paths: they open again when
     /// the tree shows them.
@@ -172,7 +190,11 @@ impl ExplorerPanel {
                 }
                 TreeEvent::Expanded(id) => {
                     this.expanded.insert(id.clone());
-                    this.load(id, cx);
+                    // Dependencies are built only when open, and need no reading.
+                    match this.nodes.get(id).map(|node| node.kind) {
+                        Some(NodeKind::Dependency(_)) => this.rebuild(cx),
+                        _ => this.load(id, cx),
+                    }
                 }
                 TreeEvent::Collapsed(id) => {
                     this.expanded.remove(id);
@@ -192,6 +214,7 @@ impl ExplorerPanel {
         let mut this = Self {
             solution,
             dirs: HashMap::new(),
+            dependencies: HashMap::new(),
             expanded: HashSet::new(),
             reopen: HashSet::new(),
             nodes: Rc::default(),
@@ -355,6 +378,7 @@ impl ExplorerPanel {
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let mut builder = Builder {
             dirs: &self.dirs,
+            dependencies: &self.dependencies,
             expanded: &self.expanded,
             shown: self.filtering.shown.as_ref(),
             collapsed: &self.filtering.collapsed,
@@ -518,9 +542,11 @@ impl ExplorerPanel {
             NodeKind::MissingProject => TargetKind::MissingProject,
             NodeKind::Folder => TargetKind::Folder,
             NodeKind::File => TargetKind::File,
+            NodeKind::Dependency(kind) => kind,
             NodeKind::Error | NodeKind::Pending => return None,
         };
-        Some(Target { kind, path: node.path.clone(), project: node.project.clone() })
+        let (path, project) = (node.path.clone(), node.project.clone());
+        Some(Target { kind, path, project, name: node.extra.name.clone() })
     }
 
     fn menu_context(&self, target: &Target) -> MenuContext {
@@ -549,12 +575,22 @@ impl ExplorerPanel {
         let Some(target) = self.selected_id(cx).and_then(|id| self.target_of(&id)) else {
             return;
         };
+        // On a package or a reference, `Delete` removes it from the project.
+        let command = match command {
+            ExplorerCommand::Delete if target.kind.is_dependency() => {
+                ExplorerCommand::RemoveReference
+            }
+            command => command,
+        };
         if offers(&menu_for(&target, &self.menu_context(&target)), command) {
             self.run(command, target, cx);
         }
     }
 
     fn run(&mut self, command: ExplorerCommand, target: Target, cx: &mut Context<Self>) {
+        if command == ExplorerCommand::GoToProject {
+            return self.select_project(&target.path, cx);
+        }
         if command == ExplorerCommand::ScopeToThis {
             let id = self.nodes.iter().find(|(_, node)| {
                 node.path == target.path
@@ -579,7 +615,22 @@ impl ExplorerPanel {
 
 fn icon_for(node: &Node, cx: &App) -> (AppIcon, Hsla) {
     let colors = accents(cx);
+    let muted = cx.theme().muted_foreground;
     match node.kind {
+        NodeKind::Dependency(kind) => match kind {
+            TargetKind::Dependencies => (AppIcon::Puzzle, colors.blue),
+            TargetKind::Packages | TargetKind::Package => (AppIcon::Cube, colors.blue),
+            TargetKind::TransitivePackage => (AppIcon::Cube, muted),
+            TargetKind::Projects | TargetKind::ProjectReference => (AppIcon::Project, colors.teal),
+            TargetKind::Framework => (AppIcon::Layer, colors.clay),
+            TargetKind::Analyzer => (AppIcon::Lightbulb, colors.amber),
+            TargetKind::Assembly => (AppIcon::Library, colors.olive),
+            _ => match node.path.as_os_str().is_empty() {
+                // A target framework, `net10.0`.
+                true => (AppIcon::Layer, colors.clay),
+                false => (AppIcon::Folder, colors.amber),
+            },
+        },
         NodeKind::Solution => (AppIcon::Branches, colors.clay),
         NodeKind::SolutionFolder | NodeKind::Folder | NodeKind::Pending => {
             (AppIcon::Folder, colors.amber)
@@ -766,6 +817,9 @@ impl Render for ExplorerPanel {
                                                 .when(is_strong, |label| label.font_semibold())
                                                 .when(node.hidden, |label| {
                                                     label.italic().text_color(muted)
+                                                })
+                                                .when(node.extra.faded, |label| {
+                                                    label.text_color(muted)
                                                 }),
                                             ),
                                         })
@@ -775,7 +829,8 @@ impl Render for ExplorerPanel {
                                                     .xsmall()
                                                     .text_color(mark),
                                             )
-                                        }),
+                                        })
+                                        .children(dependencies::badge(node, index, cx)),
                                 )
                         })
                         .context_menu(

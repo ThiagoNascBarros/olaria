@@ -298,6 +298,7 @@ fn collapse_all_keeps_the_solution_and_the_projects() {
         [
             "Solução Loja",
             "Loja.Api",
+            "Dependências",
             "Controllers",
             "Servicos",
             "Loja.Api.csproj",

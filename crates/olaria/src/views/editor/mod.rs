@@ -55,6 +55,8 @@ use crate::{
 #[derive(Debug, Clone)]
 pub enum EditorEvent {
     LoadDir(PathBuf),
+    /// "Desfazer" after removing a dependency.
+    UndoReference,
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
     Search(SearchQuery),
@@ -112,6 +114,8 @@ pub struct EditorView {
     busy: Option<&'static str>,
     /// How the last job ended, shown when nothing else is going on.
     note: Option<SharedString>,
+    /// What "Desfazer" in the status bar takes back, for a few seconds.
+    undo: Option<SharedString>,
     running: bool,
     /// Whether the program runs in a system terminal window.
     running_outside: bool,
@@ -222,6 +226,7 @@ impl EditorView {
             run_choice: RunChoice::default(),
             busy: None,
             note: None,
+            undo: None,
             running: false,
             running_outside: false,
             settings: Settings::default(),

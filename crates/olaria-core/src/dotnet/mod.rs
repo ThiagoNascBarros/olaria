@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod csproj;
+pub mod dependencies;
 pub mod items;
 pub mod msbuild;
 pub mod namespaces;
