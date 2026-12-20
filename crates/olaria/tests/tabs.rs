@@ -32,10 +32,10 @@ impl Ui {
 
     /// `Loja.Cli` with a few more files, and `Program.cs` open.
     fn project_with_files(&mut self) {
-        self.click("Criar um projeto");
+        self.start_new_project();
         self.fill("name", "Loja.Cli");
         self.fill("solution", "Loja");
-        self.click("Criar projeto");
+        self.finish_new_project();
         let project = self.project();
         let code = |name: &str| format!("namespace Loja.Cli;\n\npublic class {name}\n{{\n}}\n");
         fs::write(project.join("Pedido.cs"), code("Pedido")).unwrap();

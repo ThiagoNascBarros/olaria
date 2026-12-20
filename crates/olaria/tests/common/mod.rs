@@ -288,7 +288,6 @@ impl Ui {
         self.cx.update_window(self.window, |_, window, cx| act(window, cx)).unwrap()
     }
 
-    /// Clicks the element with this accessible name.
     /// "Criar um projeto" (or "Novo projeto..." already clicked): waits for the templates and goes
     /// to "Configurar seu novo projeto" with the console app chosen.
     pub fn start_new_project(&mut self) {
@@ -306,6 +305,7 @@ impl Ui {
         self.click(create);
     }
 
+    /// Clicks the element with this accessible name.
     pub fn click(&mut self, label: &str) {
         self.click_times(label, 1);
     }
