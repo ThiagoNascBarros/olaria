@@ -110,13 +110,14 @@ impl Workspace {
             }
             Ok(()) => None,
         });
-        let file = solution.path.clone();
+        // A filter shows the folders of its solution: they are written there.
+        let (file, opened) = (solution.solution_file().to_path_buf(), solution.path.clone());
         let weak = editor.downgrade();
         let on_name: OnName = Box::new(move |name, window, cx| {
             let revealed: PathBuf = parent.iter().chain([&name]).collect();
             let saving = cx.background_spawn(async move {
                 add_solution_folder(&file, &parent, &name).map_err(|error| error.to_string())?;
-                Solution::open(&file).map_err(|error| error.to_string())
+                Solution::open(&opened).map_err(|error| error.to_string())
             });
             window
                 .spawn(cx, async move |cx| {

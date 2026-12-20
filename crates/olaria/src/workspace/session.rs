@@ -38,6 +38,9 @@ impl Workspace {
                 active,
                 run: editor.run_choice().clone(),
                 breakpoints: editor.debugger().read(cx).breakpoints().to_vec(),
+                show_all_files: editor.explorer().read(cx).show_all(),
+                unloaded: editor.unloaded_by_hand(),
+                show_unloaded: editor.explorer().read(cx).show_unloaded(),
             },
         ))
     }
@@ -132,9 +135,30 @@ impl Workspace {
                     (open, document, text, style)
                 })
                 .collect();
-            (documents, session.active, session.run, session.breakpoints, recovered, problem)
+            let show_all = (session.show_all_files, session.show_unloaded, session.unloaded);
+            (
+                documents,
+                session.active,
+                session.run,
+                session.breakpoints,
+                show_all,
+                recovered,
+                problem,
+            )
         });
-        let (documents, active, run, breakpoints, recovered, problem) = loading.await;
+        let (documents, active, run, breakpoints, show_all, recovered, problem) = loading.await;
+        let (show_all, show_unloaded, unloaded) = show_all;
+        let explorer = editor.read_with(cx, |editor, _| editor.explorer().clone());
+        explorer.update(cx, |explorer, cx| {
+            explorer.set_show_all(show_all, cx);
+            explorer.set_show_unloaded(show_unloaded, cx);
+        });
+        if !unloaded.is_empty() {
+            this.update(cx, |this, cx| {
+                this.change_unloaded(editor, |set| set.extend(unloaded), cx);
+            })
+            .ok();
+        }
         cx.update(|window, cx| {
             for file in recovered {
                 let message = format!(

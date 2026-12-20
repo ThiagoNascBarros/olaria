@@ -8,6 +8,7 @@ use olaria_core::dotnet::{
     project::NewProject,
     solution::Solution,
     solution_projects::{ProjectEditError, add_project, remove_project},
+    templates::instantiate::TemplateChoice,
 };
 
 fn fake_dotnet(dir: &Path, script: &str) -> Dotnet {
@@ -27,8 +28,7 @@ fn request(name: &str) -> NewProject {
         name: name.into(),
         location: "/nao/usado".into(),
         solution: None,
-        use_program_main: false,
-        aot: false,
+        template: TemplateChoice::console_with(false, false),
     }
 }
 

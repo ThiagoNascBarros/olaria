@@ -1,8 +1,7 @@
 //! Editor drawing: toolbar, zoom and status bar.
 
 use gpui_kit::{
-    Action, App, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Window,
+    Action, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window,
     component::{
         ActiveTheme as _, Disableable as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -125,15 +124,38 @@ impl EditorView {
         )
     }
 
-    pub(super) fn render_status(&self, cx: &App) -> impl IntoElement + use<> {
+    /// "Removido X. Desfazer", after removing a dependency.
+    pub fn set_undo(&mut self, undo: Option<SharedString>, cx: &mut Context<Self>) {
+        self.undo = undo;
+        cx.notify();
+    }
+
+    pub fn undo_note(&self) -> Option<&SharedString> {
+        self.undo.as_ref()
+    }
+
+    fn render_undo(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let note = self.undo.clone()?;
+        let undo = Button::new("desfazer")
+            .link()
+            .xsmall()
+            .label("Desfazer")
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(super::EditorEvent::UndoReference)));
+        Some(h_flex().gap_1().child(note).child(undo).into_any_element())
+    }
+
+    pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let undo = self.render_undo(cx);
         let bar = h_flex()
             .h(ui(26.))
             .px_3()
             .gap_4()
             .text_xs()
             .text_color(cx.theme().muted_foreground)
-            .children(self.render_replace_undo());
+            .children(self.render_replace_undo())
+            .children(undo);
         let language = self.language.clone();
+        let sdk = self.render_sdk(cx);
         let branch = self.git.read(cx).status().map(|status| {
             let name = status.branch.clone().unwrap_or_else(|| "sem branch".into());
             h_flex()
@@ -152,6 +174,7 @@ impl EditorView {
                 })
                 .child(div().flex_1())
                 .children(branch)
+                .children(sdk)
                 .child(language);
         };
         let (line, column) = active.cursor(cx);
@@ -179,6 +202,7 @@ impl EditorView {
         bar.child(idle)
             .child(div().flex_1())
             .children(branch)
+            .children(sdk)
             .child(language)
             .child(format!("Ln {line}, Col {column}"))
             .child(self.render_zoom())

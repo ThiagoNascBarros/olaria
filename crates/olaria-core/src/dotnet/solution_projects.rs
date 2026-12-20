@@ -178,26 +178,59 @@ impl NewProject {
         };
         let staging =
             tempfile::Builder::new().prefix(".olaria-").tempdir_in(root).map_err(io(root))?;
-        let mut new_project: Vec<OsString> =
-            ["new", "console", "--language", "C#", "--no-restore"].map(OsString::from).to_vec();
-        new_project.extend(["--framework".into(), framework.into()]);
-        new_project.extend(["--name".into(), self.name.clone().into()]);
-        new_project.extend(["--output".into(), self.name.clone().into()]);
-        if self.use_program_main {
-            new_project.push("--use-program-main".into());
-        }
-        if self.aot {
-            new_project.push("--aot".into());
-        }
+        let new_project = self.template.args(&self.name, &self.name, Some(&framework));
         dotnet.run(&new_project, staging.path(), on_line)?;
-        fs::rename(staging.path().join(&self.name), &project_dir).map_err(io(&project_dir))?;
-        let csproj = project_dir.join(format!("{}.csproj", self.name));
-        if let Err(error) = add_project(dotnet, solution_file, &csproj, folder, on_line) {
-            fs::remove_dir_all(&project_dir).ok();
-            return Err(error);
+        // Some templates create a second project next to the main one (Blazor `.Client`).
+        let extra = extra_projects(staging.path(), &self.name);
+        for name in std::iter::once(&self.name).chain(&extra) {
+            let target = root.join(name);
+            if fs::symlink_metadata(&target).is_ok() {
+                return Err(CreateError::AlreadyExists(target).into());
+            }
+        }
+        let mut moved = Vec::new();
+        for name in std::iter::once(&self.name).chain(&extra) {
+            let target = root.join(name);
+            if let Err(source) = fs::rename(staging.path().join(name), &target) {
+                moved.iter().for_each(|dir: &PathBuf| drop(fs::remove_dir_all(dir)));
+                return Err(ProjectEditError::Io { path: target, source });
+            }
+            moved.push(target);
+        }
+        let extension = self.template.project_extension();
+        let csproj = project_dir.join(format!("{}.{extension}", self.name));
+        let mut projects = vec![csproj.clone()];
+        for name in &extra {
+            projects.extend(project_in(&root.join(name)));
+        }
+        for project in &projects {
+            if let Err(error) = add_project(dotnet, solution_file, project, folder, on_line) {
+                moved.iter().for_each(|dir| drop(fs::remove_dir_all(dir)));
+                return Err(error);
+            }
         }
         Ok(csproj)
     }
+}
+
+/// Folders other than `main` that `dotnet new` created with a project file inside.
+fn extra_projects(staging: &Path, main: &str) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(staging) else { return Vec::new() };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_dir() && project_in(&entry.path()).is_some())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name != main)
+        .collect();
+    names.sort();
+    names
+}
+
+fn project_in(dir: &Path) -> Option<PathBuf> {
+    fs::read_dir(dir).ok()?.filter_map(Result::ok).map(|entry| entry.path()).find(|path| {
+        path.extension()
+            .is_some_and(|ext| matches!(ext.to_str(), Some("csproj" | "fsproj" | "vbproj")))
+    })
 }
 
 #[cfg(test)]

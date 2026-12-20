@@ -395,6 +395,12 @@ impl CSharp {
         self.notify("workspace/didCreateFiles", csharp::files_params(paths));
     }
 
+    /// Tells the server that files changed outside it, such as a project file the properties tab
+    /// wrote, so it reloads the project.
+    pub fn did_change_files(&self, paths: &[PathBuf]) {
+        self.notify("workspace/didChangeWatchedFiles", csharp::changed_files_params(paths));
+    }
+
     pub fn did_delete_files(&self, paths: &[PathBuf]) {
         self.notify("workspace/didDeleteFiles", csharp::files_params(paths));
     }

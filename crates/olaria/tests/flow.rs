@@ -17,10 +17,10 @@ impl Ui {
 
     /// Creates the project through the UI and reaches the editor with `Program.cs` open.
     fn create_project(&mut self) {
-        self.click("Criar um projeto");
+        self.start_new_project();
         self.fill("name", "Loja.Cli");
         self.fill("solution", "Loja");
-        self.click("Criar projeto");
+        self.finish_new_project();
     }
 
     fn program(&self) -> PathBuf {
@@ -66,13 +66,13 @@ fn creates_edits_and_saves_a_console_project() {
     let mut ui = Ui::new();
     ui.shot("01-inicio");
 
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "1 inválido");
     ui.shot("02-criar-com-erro");
     ui.fill("name", "Loja.Cli");
     ui.fill("solution", "Loja");
     ui.shot("03-criar");
-    ui.click("Criar projeto");
+    ui.finish_new_project();
     ui.shot("04-editor");
     assert_eq!(ui.active_text(), HELLO);
 
@@ -88,19 +88,19 @@ fn creates_edits_and_saves_a_console_project() {
 #[test]
 fn solution_name_follows_the_project_until_edited() {
     let mut ui = Ui::new();
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "Agenda");
-    ui.click("Criar projeto");
+    ui.finish_new_project();
     assert!(ui.home.join("projetos/Agenda/Agenda/Agenda.csproj").exists());
 }
 
 #[test]
 fn same_folder_option_skips_the_inner_folder() {
     let mut ui = Ui::new();
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "Agenda");
-    ui.click("Colocar a solução e o projeto na mesma pasta");
-    ui.click("Criar projeto");
+    ui.click("Colocar a solução e o projeto no mesmo diretório");
+    ui.finish_new_project();
     assert!(ui.home.join("projetos/Agenda/Agenda.csproj").exists());
     assert_eq!(ui.active_text(), HELLO);
 }
@@ -112,7 +112,7 @@ fn creation_failure_keeps_the_form_and_explains() {
     ui.create_project();
     ui.shot("06-criar-falhou");
 
-    assert!(ui.shows("Criar projeto"), "o formulário continua na tela");
+    assert!(ui.shows("Criar"), "o formulário continua na tela");
     assert_eq!(ui.open_tabs(), 0);
     assert_eq!(fs::read_dir(ui.home.join("projetos/Loja")).unwrap().count(), 0);
 }
@@ -120,10 +120,10 @@ fn creation_failure_keeps_the_form_and_explains() {
 #[test]
 fn long_solution_name_keeps_the_title_bar_usable() {
     let mut ui = Ui::new();
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "App");
     ui.fill("solution", &"NomeMuitoLongo".repeat(7));
-    ui.click("Criar projeto");
+    ui.finish_new_project();
     ui.shot("10-nome-longo");
     assert!(ui.right_edge("Mudar para o tema escuro") <= 1440.);
 }
@@ -247,7 +247,7 @@ fn shortcuts_still_work_after_closing_a_tab_with_the_mouse() {
     ui.click("Fechar Program.cs");
     assert_eq!(ui.open_tabs(), 0);
     ui.press("ctrl-shift-n");
-    assert!(ui.shows("Criar projeto"), "sem abas, os atalhos ainda chegam à janela");
+    assert!(ui.shows("Pesquisar modelos"), "sem abas, os atalhos ainda chegam à janela");
 }
 
 /// Interrupts saving at different points, undoes and closes. The disk must end up equal to the

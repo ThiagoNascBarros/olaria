@@ -5,3 +5,4 @@ pub mod matcher;
 pub mod replace;
 pub mod replace_journal;
 pub mod search;
+pub mod tree_filter;

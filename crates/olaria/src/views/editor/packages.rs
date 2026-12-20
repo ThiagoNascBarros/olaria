@@ -112,6 +112,11 @@ impl PackagesPanel {
         cx.notify();
     }
 
+    pub fn show_installed(&mut self, cx: &mut Context<Self>) {
+        self.tab = Tab::Installed;
+        cx.notify();
+    }
+
     /// The project that receives the packages.
     pub fn project(&self) -> Option<&Path> {
         self.projects.get(self.project).map(|project| project.file.as_path())
