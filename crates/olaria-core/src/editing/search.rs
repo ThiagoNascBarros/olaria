@@ -10,25 +10,33 @@ use std::{
     },
 };
 
-use ignore::{WalkBuilder, WalkState, overrides::OverrideBuilder};
-use regex::{Regex, RegexBuilder};
+use ignore::{
+    WalkBuilder,
+    overrides::{Override, OverrideBuilder},
+};
 
 use crate::{
     dotnet::solution::Solution,
-    editing::document::{MAX_BYTES, decode_text},
+    editing::{document::decode_text, matcher::Matcher},
 };
 
 const MAX_MATCHES: usize = 2_000;
 const MAX_FILES: usize = 100_000;
 /// A line in a generated file can be megabytes long; the panel shows only the start.
 const MAX_LINE: usize = 400;
+/// Larger files are skipped by searches, as generated or data files.
+const MAX_SEARCH_BYTES: u64 = 10 * 1024 * 1024;
+/// A null byte in this many first bytes marks a binary file.
+const BINARY_PROBE: usize = 8 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum QueryError {
-    #[error("Expressão regular inválida: {0}")]
+    #[error("{0}")]
     Pattern(String),
     #[error("Filtro de arquivos inválido: {0}")]
     Include(String),
+    #[error("Digite o que procurar.")]
+    Empty,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,8 +45,40 @@ pub struct SearchQuery {
     pub match_case: bool,
     pub whole_word: bool,
     pub regex: bool,
-    /// Patterns separated by commas or spaces, like `*.cs, *.json`.
+    /// When replacing, gives each match's capitalization to the replacement.
+    pub preserve_case: bool,
+    /// Patterns separated by commas, semicolons or spaces, like `*.cs; *.json`. A pattern that
+    /// starts with `!` excludes, like `!*.Designer.cs`.
     pub include: String,
+    /// Patterns to leave out, like `*.Designer.cs`.
+    pub exclude: String,
+}
+
+/// Where to look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scope {
+    Document(PathBuf),
+    /// Only inside these byte ranges of the document.
+    Selection(PathBuf, Vec<std::ops::Range<usize>>),
+    OpenDocuments(Vec<PathBuf>),
+    /// The project's folder.
+    Project(PathBuf),
+    /// The folders from [`roots`].
+    Solution(Vec<PathBuf>),
+    Folder(PathBuf),
+}
+
+impl Scope {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Document(_) => "Documento atual",
+            Self::Selection(..) => "Seleção",
+            Self::OpenDocuments(_) => "Todos os documentos abertos",
+            Self::Project(_) => "Projeto atual",
+            Self::Solution(_) => "Solução inteira",
+            Self::Folder(_) => "Pasta",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +105,8 @@ pub struct SearchResults {
     pub matches: usize,
     /// The search stopped on reaching the result limit.
     pub truncated: bool,
+    /// Binary files and files over 10 MB that were not searched.
+    pub skipped: usize,
 }
 
 /// Folders to search: the root and the projects that live outside it.
@@ -104,16 +146,64 @@ pub fn list_files(roots: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn pattern(query: &SearchQuery) -> Result<Regex, QueryError> {
-    let text = if query.regex { query.text.clone() } else { regex::escape(&query.text) };
-    let text = if query.whole_word { format!(r"\b(?:{text})\b") } else { text };
-    RegexBuilder::new(&text)
-        .case_insensitive(!query.match_case)
-        .build()
-        .map_err(|error| QueryError::Pattern(error.to_string()))
+/// The file type filter: patterns to include, and `!` ones or the exclude field to leave out.
+fn file_filter(root: &Path, query: &SearchQuery) -> Result<Override, QueryError> {
+    let mut overrides = OverrideBuilder::new(root);
+    let split = |text: &str| {
+        text.split([',', ' ', ';'])
+            .filter(|glob| !glob.is_empty() && *glob != "!")
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let excluded = split(&query.exclude).into_iter().map(|glob| match glob.starts_with('!') {
+        true => glob,
+        false => format!("!{glob}"),
+    });
+    for glob in split(&query.include).into_iter().chain(excluded) {
+        overrides.add(&glob).map_err(|error| QueryError::Include(error.to_string()))?;
+    }
+    overrides.build().map_err(|error| QueryError::Include(error.to_string()))
 }
 
-/// Searches all text files.
+/// The files of a scope that pass the file type filter, in path order.
+pub fn scope_files(
+    scope: &Scope,
+    query: &SearchQuery,
+    cancel: &AtomicBool,
+) -> Result<Vec<PathBuf>, QueryError> {
+    let roots = match scope {
+        // The current document is searched whatever its type, as in Visual Studio.
+        Scope::Document(path) | Scope::Selection(path, _) => return Ok(vec![path.clone()]),
+        Scope::OpenDocuments(paths) => {
+            let filter = file_filter(Path::new("/"), query)?;
+            let mut paths: Vec<_> = paths
+                .iter()
+                .filter(|path| !filter.matched(path, false).is_ignore())
+                .cloned()
+                .collect();
+            paths.sort();
+            paths.dedup();
+            return Ok(paths);
+        }
+        Scope::Project(dir) | Scope::Folder(dir) => vec![dir.clone()],
+        Scope::Solution(roots) => roots.clone(),
+    };
+    let Some(mut walker) = walker(&roots) else { return Ok(Vec::new()) };
+    walker.overrides(file_filter(&roots[0], query)?);
+    let mut files = Vec::new();
+    for entry in walker.build().flatten() {
+        if cancel.load(Ordering::Relaxed) || files.len() >= MAX_FILES {
+            break;
+        }
+        if entry.file_type().is_some_and(|kind| kind.is_file()) {
+            files.push(entry.into_path());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Searches all text files of the solution's folders.
 ///
 /// `unsaved` carries the text being edited in open files, which takes precedence over disk. Raising
 /// `cancel` stops the search and returns what has been found so far.
@@ -123,67 +213,130 @@ pub fn search(
     unsaved: &HashMap<PathBuf, String>,
     cancel: &AtomicBool,
 ) -> Result<SearchResults, QueryError> {
+    search_in(&Scope::Solution(roots.to_vec()), query, unsaved, cancel)
+}
+
+/// Like [`search`], in any scope.
+pub fn search_in(
+    scope: &Scope,
+    query: &SearchQuery,
+    unsaved: &HashMap<PathBuf, String>,
+    cancel: &AtomicBool,
+) -> Result<SearchResults, QueryError> {
     if query.text.is_empty() {
         return Ok(SearchResults::default());
     }
-    let pattern = pattern(query)?;
-    let Some(mut walker) = walker(roots) else { return Ok(SearchResults::default()) };
+    let matcher = Matcher::compile(query)?;
+    let paths = scope_files(scope, query, cancel)?;
+    let selection = match scope {
+        Scope::Selection(_, ranges) => Some(ranges.as_slice()),
+        _ => None,
+    };
 
-    let mut overrides = OverrideBuilder::new(&roots[0]);
-    for glob in query.include.split([',', ' ', ';']).filter(|glob| !glob.is_empty()) {
-        overrides.add(glob).map_err(|error| QueryError::Include(error.to_string()))?;
-    }
-    walker.overrides(overrides.build().map_err(|error| QueryError::Include(error.to_string()))?);
-
-    let (found, count) = (Mutex::new(Vec::new()), AtomicUsize::new(0));
-    walker.build_parallel().run(|| {
-        Box::new(|entry| {
-            if cancel.load(Ordering::Relaxed) || count.load(Ordering::Relaxed) >= MAX_MATCHES {
-                return WalkState::Quit;
-            }
-            let Ok(entry) = entry else { return WalkState::Continue };
-            if entry.file_type().is_some_and(|kind| kind.is_file()) {
-                let text = match unsaved.get(entry.path()) {
-                    Some(text) => Some(text.clone()),
-                    None => read_text(entry.path()),
-                };
-                let lines = text.map(|text| search_text(&text, &pattern)).unwrap_or_default();
-                if !lines.is_empty() {
-                    count.fetch_add(lines.len(), Ordering::Relaxed);
-                    let file = FileMatches { path: entry.into_path(), lines };
-                    found.lock().unwrap_or_else(PoisonError::into_inner).push(file);
+    let (found, count, skipped) =
+        (Mutex::new(Vec::new()), AtomicUsize::new(0), AtomicUsize::new(0));
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, |count| count.get().min(8));
+    std::thread::scope(|threads| {
+        for _ in 0..workers {
+            threads.spawn(|| {
+                loop {
+                    if cancel.load(Ordering::Relaxed)
+                        || count.load(Ordering::Relaxed) >= MAX_MATCHES
+                    {
+                        return;
+                    }
+                    let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                        return;
+                    };
+                    let text = match unsaved.get(path) {
+                        Some(text) => text.clone(),
+                        None => match read_searchable(path) {
+                            Readable::Text(text) => text,
+                            Readable::Skipped => {
+                                skipped.fetch_add(1, Ordering::Relaxed);
+                                continue;
+                            }
+                            Readable::Unreadable => continue,
+                        },
+                    };
+                    let lines = search_text(&text, &matcher, selection);
+                    if !lines.is_empty() {
+                        count.fetch_add(lines.len(), Ordering::Relaxed);
+                        let file = FileMatches { path: path.clone(), lines };
+                        found.lock().unwrap_or_else(PoisonError::into_inner).push(file);
+                    }
                 }
-            }
-            WalkState::Continue
-        })
+            });
+        }
     });
 
     let mut files = found.into_inner().unwrap_or_else(PoisonError::into_inner);
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let matches = files.iter().map(|file| file.lines.len()).sum();
-    Ok(SearchResults { files, matches, truncated: matches >= MAX_MATCHES })
+    let skipped = skipped.into_inner();
+    Ok(SearchResults { files, matches, truncated: matches >= MAX_MATCHES, skipped })
 }
 
-fn read_text(path: &Path) -> Option<String> {
-    let size = fs::metadata(path).ok()?.len();
-    (size <= MAX_BYTES).then(|| decode_text(&fs::read(path).ok()?))?
+pub(crate) enum Readable {
+    Text(String),
+    /// Binary, or over 10 MB.
+    Skipped,
+    /// Gone, unreadable, or in an encoding Olaria does not read.
+    Unreadable,
 }
 
-fn search_text(text: &str, pattern: &Regex) -> Vec<LineMatch> {
-    let mut matches = Vec::new();
-    for (number, line) in text.lines().enumerate() {
+pub(crate) fn read_searchable(path: &Path) -> Readable {
+    let Ok(metadata) = fs::metadata(path) else { return Readable::Unreadable };
+    if metadata.len() > MAX_SEARCH_BYTES {
+        return Readable::Skipped;
+    }
+    let Ok(bytes) = fs::read(path) else { return Readable::Unreadable };
+    let is_utf16 = bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]);
+    if !is_utf16 && bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
+        return Readable::Skipped;
+    }
+    match decode_text(&bytes) {
+        Some(text) => Readable::Text(text),
+        None => Readable::Unreadable,
+    }
+}
+
+fn search_text(
+    text: &str,
+    matcher: &Matcher,
+    selection: Option<&[std::ops::Range<usize>]>,
+) -> Vec<LineMatch> {
+    let inside = |range: &std::ops::Range<usize>| {
+        selection.is_none_or(|areas| {
+            areas.iter().any(|area| area.start <= range.start && range.end <= area.end)
+        })
+    };
+    let mut matches: Vec<LineMatch> = Vec::new();
+    let (mut line_number, mut line_start) = (0u32, 0usize);
+    for found in matcher.find_all(text).into_iter().filter(inside) {
+        while let Some(at) = text[line_start..found.start].find('\n') {
+            line_start += at + 1;
+            line_number += 1;
+        }
         // One line per result, even with several matches, as in Visual Studio.
-        let Some(found) = pattern.find(line) else { continue };
+        if matches.last().is_some_and(|last| last.line == line_number) {
+            continue;
+        }
+        let line_end = text[line_start..].find('\n').map_or(text.len(), |at| line_start + at);
+        let line = text[line_start..line_end].trim_end_matches('\r');
+        let (start_in_line, end_in_line) =
+            (found.start - line_start, (found.end - line_start).min(line.len()));
         let indent = line.len() - line.trim_start().len();
-        let start = indent.min(found.start());
+        let start = indent.min(start_in_line);
         let end =
-            line.floor_char_boundary((start + MAX_LINE).max(found.end().min(start + MAX_LINE * 4)));
+            line.floor_char_boundary((start + MAX_LINE).max(end_in_line.min(start + MAX_LINE * 4)));
         let visible = |at: usize| at.clamp(start, end) - start;
         matches.push(LineMatch {
-            line: number as u32,
-            column: line[..found.start()].chars().count() as u32,
+            line: line_number,
+            column: line[..start_in_line].chars().count() as u32,
             text: line[start..end].to_owned(),
-            highlight: visible(found.start())..visible(found.end()),
+            highlight: visible(start_in_line)..visible(end_in_line),
         });
     }
     matches
@@ -276,13 +429,13 @@ mod tests {
     #[test]
     fn highlight_matches_the_trimmed_and_cut_line() {
         let long = format!("    {}é alvo", "x".repeat(3_000));
-        let pattern = Regex::new("alvo").unwrap();
+        let pattern = Matcher::compile(&query("alvo")).unwrap();
         for text in ["\té alvo fim", &long] {
-            let found = search_text(text, &pattern);
+            let found = search_text(text, &pattern, None);
             let LineMatch { text, highlight, .. } = &found[0];
             assert!(highlight.end <= text.len() && text.is_char_boundary(highlight.start));
         }
-        let found = search_text("\té alvo fim", &pattern);
+        let found = search_text("\té alvo fim", &pattern, None);
         assert_eq!(&found[0].text[found[0].highlight.clone()], "alvo");
         assert_eq!(found[0].column, 3);
     }
@@ -292,5 +445,58 @@ mod tests {
         let dir = tree();
         let files = list_files(&[dir.path().to_path_buf()]);
         assert_eq!(files.len(), 3, "{files:?}");
+    }
+
+    #[test]
+    fn skipped_files_are_counted() {
+        let dir = tree();
+        fs::write(dir.path().join("grande.txt"), "Desconto ".repeat(1_200_000)).unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let results =
+            search(&roots, &query("desconto"), &HashMap::new(), &AtomicBool::new(false)).unwrap();
+        assert_eq!(results.skipped, 2, "a imagem e o arquivo de mais de 10 MB");
+        assert_eq!(results.matches, 2);
+    }
+
+    #[test]
+    fn exclusions_and_scopes_narrow_the_files() {
+        let dir = tree();
+        let cancel = AtomicBool::new(false);
+        let files = |scope: Scope, include: &str, exclude: &str| {
+            let query =
+                SearchQuery { include: include.into(), exclude: exclude.into(), ..query("x") };
+            let name = |path: PathBuf| path.file_name().unwrap().to_string_lossy().into_owned();
+            scope_files(&scope, &query, &cancel).unwrap().into_iter().map(name).collect::<Vec<_>>()
+        };
+        let all = Scope::Folder(dir.path().to_path_buf());
+        assert_eq!(files(all.clone(), "", "*.json"), ["foto.png", "A.cs"]);
+        assert_eq!(files(all.clone(), "*.cs; !A.cs", ""), Vec::<String>::new());
+        assert_eq!(files(all, "*.cs,*.json", ""), ["A.cs", "b.json"]);
+        let a = dir.path().join("src/A.cs");
+        let b = dir.path().join("src/b.json");
+        assert_eq!(files(Scope::OpenDocuments(vec![b.clone(), a.clone()]), "*.cs", ""), ["A.cs"]);
+        assert_eq!(
+            files(Scope::Document(b), "*.cs", ""),
+            ["b.json"],
+            "o documento atual não filtra"
+        );
+    }
+
+    #[test]
+    fn selection_scope_only_finds_inside_the_area() {
+        let dir = tree();
+        let path = dir.path().join("src/A.cs");
+        let text = fs::read_to_string(&path).unwrap();
+        let start = text.find("int").unwrap();
+        let after = start..text.len();
+        let scope = Scope::Selection(path, vec![after]);
+        let query = query("desconto");
+        let results = search_in(&scope, &query, &HashMap::new(), &AtomicBool::new(false)).unwrap();
+        assert_eq!(results.matches, 1);
+        let before = 0..start;
+        let outside = Scope::Selection(dir.path().join("src/A.cs"), vec![before]);
+        let results =
+            search_in(&outside, &query, &HashMap::new(), &AtomicBool::new(false)).unwrap();
+        assert_eq!(results.matches, 0);
     }
 }

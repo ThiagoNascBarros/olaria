@@ -45,6 +45,23 @@ pub(super) fn utf16_position(text: &Rope, offset: usize) -> lsp_types::Position 
     lsp_types::Position::new(position.line, units as u32)
 }
 
+/// The other way around: a server position to a byte offset of the editor's text.
+pub(super) fn utf16_offset(text: &Rope, position: lsp_types::Position) -> usize {
+    let row = (position.line as usize).min(text.lines_len().saturating_sub(1));
+    let start = text.line_start_offset(row);
+    let line = text.slice_line(row).to_string();
+    let mut units = 0;
+    let mut bytes = 0;
+    for c in line.chars() {
+        if units >= position.character as usize || c == '\n' {
+            break;
+        }
+        units += c.len_utf16();
+        bytes += c.len_utf8();
+    }
+    start + bytes
+}
+
 pub(super) fn to_problem(path: &Path, item: &lsp_types::Diagnostic) -> Problem {
     use lsp_types::{DiagnosticSeverity, NumberOrString};
     Problem {
@@ -193,5 +210,7 @@ mod tests {
     fn columns_are_sent_in_utf16() {
         let text = Rope::from("a\n😀b");
         assert_eq!(utf16_position(&text, text.len()), lsp_types::Position::new(1, 3));
+        assert_eq!(utf16_offset(&text, lsp_types::Position::new(1, 2)), "a\n😀".len());
+        assert_eq!(utf16_offset(&text, lsp_types::Position::new(0, 9)), 1);
     }
 }

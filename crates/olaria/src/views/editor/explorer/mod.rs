@@ -3,6 +3,7 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
+    ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -16,6 +17,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
+        input::{InputEvent, InputState},
         list::ListItem,
         tree::{TreeEvent, TreeItem, TreeState, tree},
         v_flex,
@@ -24,25 +26,35 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 use olaria_core::{
-    dotnet::solution::{DirEntry, Solution, SolutionItem, SolutionKind},
+    dotnet::{
+        dependencies::Dependencies,
+        solution::{DirEntry, Solution, SolutionKind},
+    },
     files::remap,
 };
 
+mod builder;
+mod dependencies;
+mod filter;
 mod menu;
 mod naming;
 
+pub use filter::{FilterRequest, Only};
 pub use naming::{NamePlace, NameRequest, OnName};
 
+use builder::{Builder, find_item, label};
+use filter::Filtering;
+
 use menu::{fill_menu, offers};
-use naming::{Naming, pending_id};
+use naming::Naming;
 
 use super::context_menu::{
     ExplorerCommand, MenuContext, MenuItem, Ready, Target, TargetKind, menu_for,
 };
 use crate::{
     actions::{
-        ExplorerCancelCut, ExplorerCopy, ExplorerCut, ExplorerDelete, ExplorerNewItem,
-        ExplorerOpen, ExplorerPaste, ExplorerRename,
+        ExplorerCancelCut, ExplorerCollapseAll, ExplorerCopy, ExplorerCut, ExplorerDelete,
+        ExplorerNewItem, ExplorerOpen, ExplorerPaste, ExplorerProperties, ExplorerRename,
     },
     assets::AppIcon,
     theme::{accents, ui},
@@ -57,6 +69,15 @@ pub enum ExplorerEvent {
     Preview(PathBuf),
     /// A command chosen in the right-click menu or by its shortcut.
     Command(ExplorerCommand, Target),
+    /// The search or a filter changed: compute it and pass it to [`ExplorerPanel::set_result`].
+    /// `None`: the tree is back to normal and nothing has to be computed.
+    Filter(Option<FilterRequest>),
+    /// "Mostrar todos os arquivos" was turned on or off.
+    ShowAll(bool),
+    /// Select the active tab's file in the tree.
+    SyncActive,
+    /// `Esc` in the empty search box: the focus goes back to the editor.
+    ReturnFocus,
 }
 
 /// The tree's own clipboard: a file or folder kept by "Copiar" or "Recortar".
@@ -80,12 +101,15 @@ enum NodeKind {
     SolutionFolder,
     Project,
     MissingProject,
+    UnloadedProject,
     Folder,
     File,
     /// The folder could not be read.
     Error,
     /// A new folder whose name is being typed.
     Pending,
+    /// A node under "Dependências": not a file.
+    Dependency(TargetKind),
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +119,28 @@ struct Node {
     path: PathBuf,
     /// `.csproj` of the project that holds the node, the project itself included.
     project: Option<PathBuf>,
+    /// Parts of the label the search found, in bytes.
+    highlight: Vec<Range<usize>>,
+    /// Found by its contents, marked with a magnifier.
+    by_contents: bool,
+    /// Something the project leaves out, shown by "Mostrar todos os arquivos".
+    hidden: bool,
+    /// Name, hint and warning of a dependency; the warning of a project.
+    extra: dependencies::Extra,
+}
+
+impl Node {
+    fn new(kind: NodeKind, path: PathBuf, project: Option<PathBuf>) -> Self {
+        Self {
+            kind,
+            path,
+            project,
+            highlight: Vec::new(),
+            by_contents: false,
+            hidden: false,
+            extra: dependencies::Extra::default(),
+        }
+    }
 }
 
 type Nodes = HashMap<SharedString, Node>;
@@ -102,6 +148,8 @@ type Nodes = HashMap<SharedString, Node>;
 pub struct ExplorerPanel {
     solution: Solution,
     dirs: HashMap<PathBuf, Result<Vec<DirEntry>, SharedString>>,
+    /// What each project uses, by its `.csproj`.
+    dependencies: HashMap<PathBuf, Dependencies>,
     expanded: HashSet<SharedString>,
     /// Folders that were open before a rename or move, by their new paths: they open again when
     /// the tree shows them.
@@ -118,31 +166,60 @@ pub struct ExplorerPanel {
     clipboard: Option<Clip>,
     /// A build or a program is running.
     busy: bool,
+    /// "Mostrar projetos descarregados" of a solution filter.
+    show_unloaded: bool,
     /// The project Start runs, shown in bold, and the projects that can run.
     startup: Option<PathBuf>,
     runnable: Vec<PathBuf>,
+    /// Search, filters and scope.
+    filtering: Filtering,
     focus_handle: FocusHandle,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<ExplorerEvent> for ExplorerPanel {}
 impl EventEmitter<PanelEvent> for ExplorerPanel {}
 
 impl ExplorerPanel {
-    pub fn new(solution: Solution, cx: &mut Context<Self>) -> Self {
+    pub fn new(solution: Solution, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tree = cx.new(|cx| TreeState::new(cx));
-        let subscription = cx.subscribe(&tree, |this, _, event: &TreeEvent, cx| match event {
-            TreeEvent::Expanded(id) => {
-                this.expanded.insert(id.clone());
-                this.load(id, cx);
+        let opened = cx.subscribe(&tree, |this, _, event: &TreeEvent, cx| {
+            // While filtering, the normal tree's open folders stay as they were, to come back.
+            let filtering = this.filtering.shown.is_some();
+            match event {
+                TreeEvent::Expanded(id) if filtering => {
+                    this.filtering.collapsed.remove(id);
+                }
+                TreeEvent::Collapsed(id) if filtering => {
+                    this.filtering.collapsed.insert(id.clone());
+                }
+                TreeEvent::Expanded(id) => {
+                    this.expanded.insert(id.clone());
+                    // Dependencies are built only when open, and need no reading.
+                    match this.nodes.get(id).map(|node| node.kind) {
+                        Some(NodeKind::Dependency(_)) => this.rebuild(cx),
+                        _ => this.load(id, cx),
+                    }
+                }
+                TreeEvent::Collapsed(id) => {
+                    this.expanded.remove(id);
+                }
             }
-            TreeEvent::Collapsed(id) => {
-                this.expanded.remove(id);
+        });
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Pesquisar na solução (Ctrl+;)")
+                .clean_on_escape()
+        });
+        let searched = cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.refilter(cx);
             }
         });
         let mut this = Self {
             solution,
             dirs: HashMap::new(),
+            dependencies: HashMap::new(),
             expanded: HashSet::new(),
             reopen: HashSet::new(),
             nodes: Rc::default(),
@@ -152,10 +229,12 @@ impl ExplorerPanel {
             naming: None,
             clipboard: None,
             busy: false,
+            show_unloaded: false,
             startup: None,
             runnable: Vec::new(),
+            filtering: Filtering::new(search),
             focus_handle: cx.focus_handle(),
-            _subscription: subscription,
+            _subscriptions: [opened, searched],
         };
         this.rebuild(cx);
         this.expand_initial(cx);
@@ -212,6 +291,10 @@ impl ExplorerPanel {
         if self.dirs.get(&path) != Some(&entries) {
             self.dirs.insert(path, entries);
             self.rebuild(cx);
+            // Something changed on disk: the files the filter knows changed too.
+            if self.filter_request(cx).is_some() {
+                self.refilter(cx);
+            }
         }
         self.reveal_step(cx);
     }
@@ -300,8 +383,13 @@ impl ExplorerPanel {
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let mut builder = Builder {
+            unloaded: &self.solution.unloaded,
+            hide_unloaded: self.solution.base.is_some() && !self.show_unloaded,
             dirs: &self.dirs,
+            dependencies: &self.dependencies,
             expanded: &self.expanded,
+            shown: self.filtering.shown.as_ref(),
+            collapsed: &self.filtering.collapsed,
             nodes: Nodes::default(),
             project: None,
             folder: PathBuf::new(),
@@ -318,17 +406,36 @@ impl ExplorerPanel {
         };
         let root = match &solution.items[..] {
             // A standalone project is already the root; there is no solution to show above it.
-            [item] if solution.kind == SolutionKind::Project => builder.solution_item("", item),
+            [item] if solution.kind == SolutionKind::Project => {
+                builder.solution_item("", item, true)
+            }
             items => {
                 let id: SharedString = "solution".into();
                 let children = match solution.kind {
                     SolutionKind::Folder => builder.dir(&id, &solution.path),
-                    _ => items.iter().map(|item| builder.solution_item(&id, item)).collect(),
+                    _ => items
+                        .iter()
+                        .filter_map(|item| builder.solution_item(&id, item, false))
+                        .collect(),
                 };
-                builder.item(id, label, NodeKind::Solution, &solution.path, children)
+                Some(builder.item(id, label, NodeKind::Solution, &solution.path, children))
             }
         };
         self.nodes = Rc::new(builder.nodes);
+        // "Escopo para este": the chosen node is the only root.
+        let scoped =
+            self.filtering.scope.as_ref().and_then(|scope| {
+                root.as_ref().and_then(|root| find_item(root, &scope.id)).cloned()
+            });
+        if scoped.is_none() && self.filtering.shown.is_none() && self.filtering.scope.is_some() {
+            // The scoped folder is gone.
+            self.filtering.scope = None;
+        }
+        let roots: Vec<TreeItem> = match (scoped, self.filtering.scope.is_some()) {
+            (Some(scoped), _) => vec![scoped],
+            (None, true) => Vec::new(),
+            (None, false) => root.into_iter().collect(),
+        };
         let reopened: Vec<SharedString> = self
             .nodes
             .iter()
@@ -347,7 +454,7 @@ impl ExplorerPanel {
         let naming = self.naming_node();
         self.tree.update(cx, |tree, cx| {
             let selected = naming.or_else(|| tree.selected_item().map(|item| item.id.clone()));
-            tree.set_items(vec![root], cx);
+            tree.set_items(roots, cx);
             let index = selected.and_then(|id| tree.index_of(&id));
             tree.set_selected_index(index, cx);
         });
@@ -404,6 +511,25 @@ impl ExplorerPanel {
         self.tree.read(cx).selected_item().map(|item| item.label.to_string())
     }
 
+    /// The labels the tree shows, top to bottom, for tests.
+    pub fn visible_labels(&self, cx: &App) -> Vec<String> {
+        let tree = self.tree.read(cx);
+        (0..)
+            .map_while(|index| tree.entry(index))
+            .map(|entry| entry.item().label.to_string())
+            .collect()
+    }
+
+    /// Paths of the items the search found by their contents, for tests.
+    pub fn found_by_contents(&self) -> Vec<PathBuf> {
+        self.nodes.values().filter(|node| node.by_contents).map(|node| node.path.clone()).collect()
+    }
+
+    /// Paths of the items shown in gray by "Mostrar todos os arquivos", for tests.
+    pub fn hidden_items(&self) -> Vec<PathBuf> {
+        self.nodes.values().filter(|node| node.hidden).map(|node| node.path.clone()).collect()
+    }
+
     fn selected_id(&self, cx: &App) -> Option<SharedString> {
         self.tree.read(cx).selected_item().map(|item| item.id.clone())
     }
@@ -422,11 +548,14 @@ impl ExplorerPanel {
             NodeKind::SolutionFolder => TargetKind::SolutionFolder,
             NodeKind::Project => TargetKind::Project,
             NodeKind::MissingProject => TargetKind::MissingProject,
+            NodeKind::UnloadedProject => TargetKind::UnloadedProject,
             NodeKind::Folder => TargetKind::Folder,
             NodeKind::File => TargetKind::File,
+            NodeKind::Dependency(kind) => kind,
             NodeKind::Error | NodeKind::Pending => return None,
         };
-        Some(Target { kind, path: node.path.clone(), project: node.project.clone() })
+        let (path, project) = (node.path.clone(), node.project.clone());
+        Some(Target { kind, path, project, name: node.extra.name.clone() })
     }
 
     fn menu_context(&self, target: &Target) -> MenuContext {
@@ -438,6 +567,7 @@ impl ExplorerPanel {
             is_startup: self.startup.as_ref() == Some(&target.path),
             is_runnable: self.runnable.contains(&target.path),
             is_busy: self.busy,
+            filter: self.solution.base.is_some().then_some(self.show_unloaded),
         }
     }
 
@@ -455,12 +585,35 @@ impl ExplorerPanel {
         let Some(target) = self.selected_id(cx).and_then(|id| self.target_of(&id)) else {
             return;
         };
+        // On a package or a reference, `Delete` removes it from the project.
+        let command = match command {
+            ExplorerCommand::Delete if target.kind.is_dependency() => {
+                ExplorerCommand::RemoveReference
+            }
+            command => command,
+        };
         if offers(&menu_for(&target, &self.menu_context(&target)), command) {
             self.run(command, target, cx);
         }
     }
 
     fn run(&mut self, command: ExplorerCommand, target: Target, cx: &mut Context<Self>) {
+        if command == ExplorerCommand::GoToProject {
+            return self.select_project(&target.path, cx);
+        }
+        if matches!(command, ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded) {
+            self.set_show_unloaded(command == ExplorerCommand::ShowUnloaded, cx);
+        }
+        if command == ExplorerCommand::ScopeToThis {
+            let id = self.nodes.iter().find(|(_, node)| {
+                node.path == target.path
+                    && matches!(node.kind, NodeKind::Project | NodeKind::Folder)
+            });
+            if let Some((id, _)) = id {
+                self.scope_to(id.clone(), cx);
+            }
+            return;
+        }
         cx.emit(ExplorerEvent::Command(command, target));
     }
 
@@ -477,118 +630,37 @@ impl ExplorerPanel {
     }
 }
 
-/// Builds the tree items and the identifier index.
-///
-/// The identifier includes the parent's: the same folder can appear inside two projects.
-struct Builder<'a> {
-    dirs: &'a HashMap<PathBuf, Result<Vec<DirEntry>, SharedString>>,
-    expanded: &'a HashSet<SharedString>,
-    nodes: Nodes,
-    /// Project being built, for the nodes inside it.
-    project: Option<PathBuf>,
-    /// Solution folder being built, as the relative path of its names.
-    folder: PathBuf,
-    /// Node that shows a new child with a field for its name, first among its children.
-    pending: Option<SharedString>,
-}
-
-impl Builder<'_> {
-    fn item(
-        &mut self,
-        id: SharedString,
-        label: impl Into<SharedString>,
-        kind: NodeKind,
-        path: &Path,
-        children: Vec<TreeItem>,
-    ) -> TreeItem {
-        let project = match kind {
-            NodeKind::Project | NodeKind::MissingProject => Some(path.to_path_buf()),
-            _ => self.project.clone(),
-        };
-        let mut children = children;
-        if self.pending.as_ref() == Some(&id) {
-            let pending = pending_id(&id);
-            let node = Node { kind: NodeKind::Pending, path: PathBuf::new(), project: None };
-            self.nodes.insert(pending.clone(), node);
-            children.insert(0, TreeItem::new(pending, ""));
-        }
-        self.nodes.insert(id.clone(), Node { kind, path: path.to_path_buf(), project });
-        let is_folder = !matches!(
-            kind,
-            NodeKind::File | NodeKind::Error | NodeKind::MissingProject | NodeKind::Pending
-        );
-        TreeItem::new(id.clone(), label)
-            .folder(is_folder)
-            .expanded(self.expanded.contains(&id))
-            .children(children)
-    }
-
-    fn solution_item(&mut self, parent: &str, item: &SolutionItem) -> TreeItem {
-        match item {
-            SolutionItem::Folder { name, items } => {
-                let id = SharedString::from(format!("{parent}/pasta:{name}"));
-                let path = self.folder.join(name);
-                let outer = std::mem::replace(&mut self.folder, path.clone());
-                let children = items.iter().map(|item| self.solution_item(&id, item)).collect();
-                self.folder = outer;
-                self.item(id, name.clone(), NodeKind::SolutionFolder, &path, children)
-            }
-            SolutionItem::Project(project) => {
-                let id = SharedString::from(format!("{parent}/projeto:{}", project.file.display()));
-                if !project.exists {
-                    let label = format!("{} (não encontrado)", project.name);
-                    return self.item(id, label, NodeKind::MissingProject, &project.file, vec![]);
-                }
-                let outer = self.project.replace(project.file.clone());
-                let children = self.dir(&id, project.dir());
-                self.project = outer;
-                self.item(id, project.name.clone(), NodeKind::Project, &project.file, children)
-            }
-        }
-    }
-
-    /// Contents already read from a folder. Only descends into open folders, so link cycles stop.
-    fn dir(&mut self, parent: &SharedString, path: &Path) -> Vec<TreeItem> {
-        if !self.expanded.contains(parent) {
-            return Vec::new();
-        }
-        let entries = match self.dirs.get(path) {
-            None => return Vec::new(),
-            Some(Ok(entries)) => entries,
-            Some(Err(message)) => {
-                let id = SharedString::from(format!("{parent}/erro"));
-                return vec![self.item(id, message.clone(), NodeKind::Error, path, vec![])];
-            }
-        };
-        entries
-            .iter()
-            .map(|entry| {
-                let id = SharedString::from(format!("{parent}/{}", entry.name));
-                let (kind, children) = match entry.is_dir {
-                    true => (NodeKind::Folder, self.dir(&id, &entry.path)),
-                    false => (NodeKind::File, Vec::new()),
-                };
-                self.item(id, entry.name.clone(), kind, &entry.path, children)
-            })
-            .collect()
-    }
-}
-
 fn icon_for(node: &Node, cx: &App) -> (AppIcon, Hsla) {
     let colors = accents(cx);
+    let muted = cx.theme().muted_foreground;
     match node.kind {
+        NodeKind::Dependency(kind) => match kind {
+            TargetKind::Dependencies => (AppIcon::Puzzle, colors.blue),
+            TargetKind::Packages | TargetKind::Package => (AppIcon::Cube, colors.blue),
+            TargetKind::TransitivePackage => (AppIcon::Cube, muted),
+            TargetKind::Projects | TargetKind::ProjectReference => (AppIcon::Project, colors.teal),
+            TargetKind::Framework => (AppIcon::Layer, colors.clay),
+            TargetKind::Analyzer => (AppIcon::Lightbulb, colors.amber),
+            TargetKind::Assembly => (AppIcon::Library, colors.olive),
+            _ => match node.path.as_os_str().is_empty() {
+                // A target framework, `net10.0`.
+                true => (AppIcon::Layer, colors.clay),
+                false => (AppIcon::Folder, colors.amber),
+            },
+        },
         NodeKind::Solution => (AppIcon::Branches, colors.clay),
         NodeKind::SolutionFolder | NodeKind::Folder | NodeKind::Pending => {
             (AppIcon::Folder, colors.amber)
         }
         NodeKind::Project => (AppIcon::Project, colors.teal),
         NodeKind::MissingProject => (AppIcon::Warning, colors.amber),
+        NodeKind::UnloadedProject => (AppIcon::Project, cx.theme().muted_foreground),
         NodeKind::Error => (AppIcon::Error, cx.theme().danger),
         NodeKind::File => match node.path.extension().and_then(OsStr::to_str) {
             Some("cs") => (AppIcon::DocumentText, colors.teal),
             Some("csproj" | "props" | "targets") => (AppIcon::Project, colors.teal),
             Some("json") => (AppIcon::Braces, colors.olive),
-            Some("sln" | "slnx") => (AppIcon::Branches, colors.clay),
+            Some("sln" | "slnx" | "slnf") => (AppIcon::Branches, colors.clay),
             _ => (AppIcon::Document, cx.theme().muted_foreground),
         },
     }
@@ -652,98 +724,148 @@ impl Render for ExplorerPanel {
             Some(Clip::Cut(path)) => Some(path.clone()),
             _ => None,
         };
+        let toolbar = self.render_toolbar(cx);
+        let note = self.render_filter_note(cx);
+        let (mark, muted) = (cx.theme().primary, cx.theme().muted_foreground);
+        let found_bg = accents(cx).amber.opacity(0.3);
         v_flex()
             .size_full()
-            .py_1()
             .bg(cx.theme().popover)
-            .key_context("Explorer")
-            .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &ExplorerOpen, _, cx| this.open_selected(cx)))
-            .on_action(cx.listener(|this, _: &ExplorerNewItem, _, cx| {
-                this.run_on_selected(ExplorerCommand::NewItem, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ExplorerRename, _, cx| {
-                this.run_on_selected(ExplorerCommand::Rename, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ExplorerDelete, _, cx| {
-                this.run_on_selected(ExplorerCommand::Delete, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ExplorerCopy, _, cx| {
-                this.run_on_selected(ExplorerCommand::Copy, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ExplorerCut, _, cx| {
-                this.run_on_selected(ExplorerCommand::Cut, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ExplorerPaste, _, cx| {
-                this.run_on_selected(ExplorerCommand::Paste, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ExplorerCancelCut, _, cx| match this.clipboard {
-                Some(Clip::Cut(_)) => this.clear_clipboard(cx),
-                _ => cx.propagate(),
-            }))
+            .child(toolbar)
             .child(
-                tree(&self.tree, move |index, entry, selected, _, cx| {
-                    let id = entry.item().id.clone();
-                    let Some(node) = nodes.get(&id) else { return ListItem::new(index) };
-                    let (icon, color) = icon_for(node, cx);
-                    let arrow = match (entry.is_folder(), entry.is_expanded()) {
-                        (false, _) => None,
-                        (true, true) => Some(gpui_kit::component::IconName::ChevronDown),
-                        (true, false) => Some(gpui_kit::component::IconName::ChevronRight),
-                    };
-                    // As in Visual Studio: the solution and the startup project in bold.
-                    let is_strong = match node.kind {
-                        NodeKind::Solution => true,
-                        NodeKind::Project => startup.as_ref() == Some(&node.path),
-                        _ => false,
-                    };
-                    let is_cut = cut.as_ref().is_some_and(|cut| node.path.starts_with(cut));
-                    let this = this.clone();
-                    let editing = editing.clone();
-                    let shown = id.clone();
-                    let field = match editing.as_ref() {
-                        Some((editing, field)) if *editing == shown => Some(field.element(cx)),
-                        _ => None,
-                    };
-                    ListItem::new(index)
-                        .h(ui(26.))
-                        .text_size(ui(13.))
-                        .px_2()
-                        .selected(selected)
-                        .when(is_cut, |row| row.opacity(0.5))
-                        .on_click(move |event, _, cx| {
-                            let permanent = event.click_count() == 2;
-                            this.update(cx, |this, cx| this.open(&id, permanent, cx)).ok();
-                        })
-                        .child(
-                            h_flex()
-                                .gap_1p5()
-                                .pl(ui(entry.depth() as f32 * 14.))
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .py_1()
+                    .key_context("Explorer")
+                    .track_focus(&self.focus_handle)
+                    .on_action(cx.listener(|this, _: &ExplorerOpen, _, cx| this.open_selected(cx)))
+                    .on_action(cx.listener(|this, _: &ExplorerNewItem, _, cx| {
+                        this.run_on_selected(ExplorerCommand::NewItem, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ExplorerRename, _, cx| {
+                        this.run_on_selected(ExplorerCommand::Rename, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ExplorerDelete, _, cx| {
+                        this.run_on_selected(ExplorerCommand::Delete, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ExplorerCopy, _, cx| {
+                        this.run_on_selected(ExplorerCommand::Copy, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ExplorerCut, _, cx| {
+                        this.run_on_selected(ExplorerCommand::Cut, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ExplorerPaste, _, cx| {
+                        this.run_on_selected(ExplorerCommand::Paste, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ExplorerProperties, _, cx| {
+                        this.run_on_selected(ExplorerCommand::Properties, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &ExplorerCancelCut, window, cx| {
+                        match (&this.clipboard, this.filter_request(cx).is_some()) {
+                            (Some(Clip::Cut(_)), _) => this.clear_clipboard(cx),
+                            // In a filtered tree, back to the search box, as in Visual Studio.
+                            (_, true) => this.focus_search(window, cx),
+                            _ => cx.propagate(),
+                        }
+                    }))
+                    .on_action(
+                        cx.listener(|this, _: &ExplorerCollapseAll, _, cx| this.collapse_all(cx)),
+                    )
+                    .child(
+                        tree(&self.tree, move |index, entry, selected, _, cx| {
+                            let id = entry.item().id.clone();
+                            let Some(node) = nodes.get(&id) else { return ListItem::new(index) };
+                            let (icon, color) = icon_for(node, cx);
+                            let arrow = match (entry.is_folder(), entry.is_expanded()) {
+                                (false, _) => None,
+                                (true, true) => Some(gpui_kit::component::IconName::ChevronDown),
+                                (true, false) => Some(gpui_kit::component::IconName::ChevronRight),
+                            };
+                            // As in Visual Studio: the solution and the startup project in bold.
+                            let is_strong = match node.kind {
+                                NodeKind::Solution => true,
+                                NodeKind::Project => startup.as_ref() == Some(&node.path),
+                                _ => false,
+                            };
+                            let is_cut = cut.as_ref().is_some_and(|cut| node.path.starts_with(cut));
+                            let this = this.clone();
+                            let editing = editing.clone();
+                            let shown = id.clone();
+                            let field = match editing.as_ref() {
+                                Some((editing, field)) if *editing == shown => {
+                                    Some(field.element(cx))
+                                }
+                                _ => None,
+                            };
+                            ListItem::new(index)
+                                .h(ui(26.))
+                                .text_size(ui(13.))
+                                .px_2()
+                                .selected(selected)
+                                .when(is_cut, |row| row.opacity(0.5))
+                                .on_click(move |event, _, cx| {
+                                    let permanent = event.click_count() == 2;
+                                    this.update(cx, |this, cx| this.open(&id, permanent, cx)).ok();
+                                })
                                 .child(
-                                    div()
-                                        .flex_none()
-                                        .w(ui(12.))
-                                        .children(arrow.map(|arrow| Icon::new(arrow).xsmall())),
+                                    h_flex()
+                                        .gap_1p5()
+                                        .pl(ui(entry.depth() as f32 * 14.))
+                                        .child(
+                                            div().flex_none().w(ui(12.)).children(
+                                                arrow.map(|arrow| Icon::new(arrow).xsmall()),
+                                            ),
+                                        )
+                                        .child(
+                                            Icon::new(icon)
+                                                .small()
+                                                .text_color(color)
+                                                .when(node.hidden, |icon| icon.opacity(0.5)),
+                                        )
+                                        .map(|row| match field {
+                                            Some(field) => row.flex_1().child(field),
+                                            None => row.child(
+                                                label(
+                                                    &entry.item().label,
+                                                    &node.highlight,
+                                                    found_bg,
+                                                )
+                                                .when(is_strong, |label| label.font_semibold())
+                                                .when(node.hidden, |label| {
+                                                    label.italic().text_color(muted)
+                                                })
+                                                .when(node.extra.faded, |label| {
+                                                    label.text_color(muted)
+                                                }),
+                                            ),
+                                        })
+                                        .when(node.by_contents, |row| {
+                                            row.child(
+                                                Icon::new(AppIcon::Search)
+                                                    .xsmall()
+                                                    .text_color(mark),
+                                            )
+                                        })
+                                        .children(dependencies::badge(node, index, cx)),
                                 )
-                                .child(Icon::new(icon).small().text_color(color))
-                                .map(|row| match field {
-                                    Some(field) => row.flex_1().child(field),
-                                    None => row.child(
-                                        div()
-                                            .truncate()
-                                            .when(is_strong, |label| label.font_semibold())
-                                            .child(entry.item().label.clone()),
-                                    ),
-                                }),
-                        )
-                })
-                .context_menu(move |index, _, menu, window, cx| {
-                    let found =
-                        explorer.update(cx, |this, cx| this.menu_at(index, cx)).ok().flatten();
-                    let Some((target, items)) = found else { return menu };
-                    let menu = menu.action_context(focus_handle.clone());
-                    fill_menu(menu, &items, &explorer, &target, window, cx)
-                }),
+                        })
+                        .context_menu(
+                            move |index, _, menu, window, cx| {
+                                let found = explorer
+                                    .update(cx, |this, cx| this.menu_at(index, cx))
+                                    .ok()
+                                    .flatten();
+                                let Some((target, items)) = found else { return menu };
+                                // A project menu is long: the window's height, not half of it,
+                                // as Visual Studio shows it whole.
+                                let height = window.viewport_size().height - gpui_kit::px(16.);
+                                let menu = menu.action_context(focus_handle.clone()).max_h(height);
+                                fill_menu(menu, &items, &explorer, &target, window, cx)
+                            },
+                        ),
+                    ),
             )
+            .children(note)
     }
 }

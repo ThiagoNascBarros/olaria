@@ -22,10 +22,14 @@ use olaria_core::{
 use serde_json::{Value, json};
 
 use super::convert::{
-    file_edits, position_params, prepare_completions, request, utf16_position, word_start,
+    file_edits, position_params, prepare_completions, request, utf16_offset, utf16_position,
+    word_start,
 };
 use super::{CSharp, FileEdits};
-use crate::views::editor::DocumentEvent;
+use crate::views::editor::{
+    DocumentEvent,
+    visuals::{Reference, ReferenceSource},
+};
 
 pub(super) struct Provider {
     pub(super) service: WeakEntity<CSharp>,
@@ -151,6 +155,29 @@ impl DefinitionProvider for Provider {
             };
             Ok(locations.unwrap_or_default().into_iter().map(link).collect())
         })
+    }
+}
+
+impl ReferenceSource for Provider {
+    /// Roslyn tells reads from writes, which Visual Studio shows in a stronger shade.
+    fn references(
+        &self,
+        text: &Rope,
+        offset: usize,
+        cx: &mut App,
+    ) -> Option<Task<Result<Vec<Reference>>>> {
+        let request = self.ask("textDocument/documentHighlight", text, offset, cx)?;
+        let text = text.clone();
+        Some(cx.spawn(async move |_| {
+            let found: Option<Vec<lsp_types::DocumentHighlight>> =
+                serde_json::from_value(request.await?)?;
+            let reference = |highlight: lsp_types::DocumentHighlight| Reference {
+                range: utf16_offset(&text, highlight.range.start)
+                    ..utf16_offset(&text, highlight.range.end),
+                write: highlight.kind == Some(lsp_types::DocumentHighlightKind::WRITE),
+            };
+            Ok(found.unwrap_or_default().into_iter().map(reference).collect())
+        }))
     }
 }
 

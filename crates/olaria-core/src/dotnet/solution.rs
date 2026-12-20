@@ -1,7 +1,7 @@
 //! Reading solutions (`.slnx`, `.sln`), standalone projects and folders.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs, io,
     path::{Component, Path, PathBuf},
 };
@@ -15,8 +15,10 @@ pub enum SolutionError {
     Io { path: PathBuf, source: io::Error },
     #[error("{} não é uma solução válida: {message}", path.display())]
     Invalid { path: PathBuf, message: String },
-    #[error("A Olaria abre arquivos .sln, .slnx e .csproj, e {} não é um deles.", .0.display())]
+    #[error("A Olaria abre arquivos .sln, .slnx, .slnf e .csproj, e {} não é um deles.", .0.display())]
     Unsupported(PathBuf),
+    #[error(transparent)]
+    Filter(#[from] super::solution_filter::FilterError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,10 @@ pub struct Solution {
     pub kind: SolutionKind,
     /// Empty when `kind` is [`SolutionKind::Folder`].
     pub items: Vec<SolutionItem>,
+    /// For a solution filter (`.slnf`, the `path`): the solution it filters.
+    pub base: Option<PathBuf>,
+    /// Projects that are not loaded: left out by the filter or by "Descarregar projeto".
+    pub unloaded: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +85,8 @@ impl Solution {
                 path,
                 kind: SolutionKind::Folder,
                 items: Vec::new(),
+                base: None,
+                unloaded: BTreeSet::new(),
             });
         }
 
@@ -92,6 +100,20 @@ impl Solution {
             Err(source) => Err(SolutionError::Io { path: path.clone(), source }),
         };
 
+        if extension == "slnf" {
+            let filter = super::solution_filter::SolutionFilter::read(&path)?;
+            let mut solution = Self::open(&filter.solution)?;
+            solution.unloaded = solution
+                .projects()
+                .into_iter()
+                .map(|project| project.file.clone())
+                .filter(|file| !filter.projects.contains(file))
+                .collect();
+            solution.name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            solution.base = Some(filter.solution);
+            solution.path = path;
+            return Ok(solution);
+        }
         let (kind, items) = match extension.as_str() {
             "slnx" => (SolutionKind::Solution, parse_slnx(&read()?, &root).map_err(invalid)?),
             "sln" => (SolutionKind::Solution, parse_sln(&read()?, &root).map_err(invalid)?),
@@ -103,7 +125,16 @@ impl Solution {
             _ => return Err(SolutionError::Unsupported(path)),
         };
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        Ok(Self { name, path, root, kind, items })
+        Ok(Self { name, path, root, kind, items, base: None, unloaded: BTreeSet::new() })
+    }
+
+    /// The `.sln` or `.slnx` behind what was opened: the filter's solution for a `.slnf`.
+    pub fn solution_file(&self) -> &Path {
+        self.base.as_deref().unwrap_or(&self.path)
+    }
+
+    pub fn is_loaded(&self, project: &Path) -> bool {
+        !self.unloaded.contains(project)
     }
 
     /// All projects, from any solution folder.
@@ -287,32 +318,43 @@ pub struct DirEntry {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
+    /// Normally hidden: shown only by "Mostrar todos os arquivos", in gray.
+    pub hidden: bool,
 }
 
 /// Lists a folder, with subfolders first.
 ///
-/// Hides names starting with a dot and, next to a `.csproj`, the `bin` and `obj` folders. Reads one
-/// level at a time, so huge folders and cyclic links do not hang the tree.
-pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
+/// Hides names starting with a dot and, next to a `.csproj`, the `bin` and `obj` folders, unless
+/// `show_all` asks for them (they come marked as hidden). Reads one level at a time, so huge
+/// folders and cyclic links do not hang the tree.
+pub fn list_dir_with(path: &Path, show_all: bool) -> io::Result<Vec<DirEntry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
         let path = entry.path();
         // `is_dir` follows the link; a broken link shows up as a file.
         let is_dir = path.is_dir();
-        entries.push(DirEntry { name, path, is_dir });
+        let hidden = name.starts_with('.');
+        entries.push(DirEntry { name, path, is_dir, hidden });
     }
     let is_project =
         entries.iter().any(|e| !e.is_dir && e.name.to_lowercase().ends_with(".csproj"));
     if is_project {
-        entries.retain(|e| !(e.is_dir && matches!(e.name.as_str(), "bin" | "obj")));
+        for entry in &mut entries {
+            entry.hidden |= entry.is_dir && matches!(entry.name.as_str(), "bin" | "obj");
+        }
+    }
+    if !show_all {
+        entries.retain(|e| !e.hidden);
     }
     entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase(), e.name.clone()));
     Ok(entries)
+}
+
+/// [`list_dir_with`] without the hidden items.
+pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
+    list_dir_with(path, false)
 }
 
 #[cfg(test)]
@@ -410,6 +452,22 @@ EndGlobal
 
         fs::write(dir.path().join("App.csproj"), "").unwrap();
         assert_eq!(names(), ["Zeta", "alfa.cs", "App.csproj"]);
+    }
+
+    #[test]
+    fn show_all_lists_the_hidden_items_marked() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["bin", "obj", "Zeta", ".vs"] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        fs::write(dir.path().join("App.csproj"), "").unwrap();
+        let entries = list_dir_with(dir.path(), true).unwrap();
+        let shown: Vec<(&str, bool)> =
+            entries.iter().map(|entry| (entry.name.as_str(), entry.hidden)).collect();
+        assert_eq!(
+            shown,
+            [(".vs", true), ("bin", true), ("obj", true), ("Zeta", false), ("App.csproj", false)]
+        );
     }
 
     #[test]

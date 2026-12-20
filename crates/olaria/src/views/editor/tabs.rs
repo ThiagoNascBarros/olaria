@@ -111,7 +111,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Entity<DocumentPanel> {
         let project = self.project_index(document.path());
-        let panel = cx.new(|cx| DocumentPanel::new(document, text, style, window, cx));
+        let options = self.settings.editor.clone();
+        let panel = cx.new(|cx| DocumentPanel::new(document, text, style, &options, window, cx));
         panel.update(cx, |panel, cx| {
             let mut tab = panel.tab();
             tab.project = project;
@@ -145,10 +146,21 @@ impl EditorView {
                 }
                 DocumentEvent::Zoom(larger) => cx.emit(EditorEvent::Zoom(*larger)),
                 DocumentEvent::Promoted => cx.notify(),
+                DocumentEvent::FindElsewhere(next) => {
+                    cx.emit(EditorEvent::FindElsewhere(panel, next.clone()));
+                }
+                DocumentEvent::ReplaceInFiles { query, replacement, scope } => {
+                    cx.emit(EditorEvent::ReplaceInFiles {
+                        query: query.clone(),
+                        replacement: replacement.clone(),
+                        scope: *scope,
+                    });
+                }
             }),
             cx.observe(&panel, |_, _, cx| cx.notify()),
         ];
         self.documents.push((panel.clone(), subscriptions));
+        self.sync_explorer_open(cx);
         panel
     }
 
@@ -188,13 +200,40 @@ impl EditorView {
     }
 
     pub(super) fn set_active(&mut self, panel: Entity<DocumentPanel>, cx: &mut Context<Self>) {
+        let is_new = self.active.as_ref() != Some(&panel);
         let previous = self.active.replace(panel.clone());
         if let Some(previous) = previous.filter(|previous| *previous != panel) {
             cx.emit(EditorEvent::Left(previous));
         }
         self.follow_selection(cx);
         self.sync_explorer_startup(cx);
+        if is_new && self.settings.track_active {
+            self.sync_explorer(cx);
+        }
         cx.notify();
+    }
+
+    /// "Sincronizar com o documento ativo": opens the folders down to the active tab's file and
+    /// selects it, without taking the focus.
+    pub fn sync_explorer(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.active.as_ref().map(|a| a.read(cx).document().path().to_path_buf())
+        else {
+            return;
+        };
+        let in_solution = olaria_core::editing::search::roots(&self.solution)
+            .iter()
+            .any(|root| path.starts_with(root));
+        match in_solution {
+            true => self.explorer.update(cx, |explorer, cx| explorer.reveal(path, cx)),
+            false => self.set_note("O arquivo não faz parte da solução.", cx),
+        }
+    }
+
+    /// The "Arquivos abertos" filter follows the tabs.
+    fn sync_explorer_open(&mut self, cx: &mut Context<Self>) {
+        let open = self.documents().map(|panel| panel.read(cx).document().path().to_path_buf());
+        let open = open.collect();
+        self.explorer.update(cx, |explorer, cx| explorer.set_open(open, cx));
     }
 
     /// Closes the tab without asking. Unsaved changes are lost.
@@ -215,6 +254,7 @@ impl EditorView {
             self.active = None;
         }
         self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+        self.sync_explorer_open(cx);
         cx.notify();
     }
 }

@@ -227,6 +227,7 @@ impl CSharp {
         }
         let provider = Rc::new(Provider { service: cx.weak_entity(), path: path.clone() });
         let show_document = panel.downgrade();
+        panel.update(cx, |panel, _| panel.set_reference_source(Some(provider.clone())));
         panel.read(cx).editor().clone().update(cx, |editor, _| {
             let lsp = editor.lsp_mut();
             lsp.completion_provider = Some(provider.clone());
@@ -393,6 +394,12 @@ impl CSharp {
     /// Tells the server about files the tree created, so it compiles them right away.
     pub fn did_create_files(&self, paths: &[PathBuf]) {
         self.notify("workspace/didCreateFiles", csharp::files_params(paths));
+    }
+
+    /// Tells the server that files changed outside it, such as a project file the properties tab
+    /// wrote, so it reloads the project.
+    pub fn did_change_files(&self, paths: &[PathBuf]) {
+        self.notify("workspace/didChangeWatchedFiles", csharp::changed_files_params(paths));
     }
 
     pub fn did_delete_files(&self, paths: &[PathBuf]) {

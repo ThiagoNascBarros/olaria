@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+mod configs;
 pub mod context_menu;
 mod debug;
 mod document;
@@ -7,15 +8,21 @@ mod explorer;
 mod find;
 mod git;
 mod groups;
+pub mod guides;
 mod layout;
 mod layout_state;
 mod mirror;
+mod multi_edit;
 mod output;
 mod packages;
 mod panels;
 mod problems;
+mod quick_find;
+mod replace_preview;
 mod response;
 mod run_options;
+mod sdk_picker;
+pub mod solution_packages;
 mod split;
 mod startup;
 mod tab_bar;
@@ -24,6 +31,7 @@ mod tabs;
 mod terminal;
 mod tests;
 mod view_panel;
+pub mod visuals;
 
 use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc};
 
@@ -39,20 +47,25 @@ use olaria_core::{
         settings::{OpenSource, Settings, TabSettings},
     },
     dotnet::solution::{DirEntry, Project, Solution},
-    editing::search::SearchQuery,
+    editing::{replace::ReplacePlan, search::SearchQuery},
 };
 
+pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
-pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
-pub use explorer::{Clip, ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
+pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, SaveProblem};
+pub use explorer::{
+    Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
+};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
+pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use response::ResponsePanel;
+pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 pub use tab_menu::TabCommand;
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
@@ -67,11 +80,37 @@ use crate::{
 #[derive(Debug, Clone)]
 pub enum EditorEvent {
     LoadDir(PathBuf),
+    /// "Desfazer" after removing a dependency.
+    UndoReference,
+    /// The configuration or platform lists changed the active one.
+    ConfigChosen,
+    /// "Gerenciador de Configurações..." in a list.
+    ConfigManager,
+    /// Something to do on the "NuGet - Solução" tab.
+    SolutionPackages(SolutionPackagesEvent),
+    /// An SDK from the status bar; `None`: "Usar o mais novo instalado".
+    SdkChosen(Option<String>),
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
     /// Open with a single click or from a search, which may use the preview tab.
     Preview(PathBuf, Option<(u32, u32)>, OpenSource),
-    Search(SearchQuery),
+    Search(SearchQuery, QuickScope),
+    /// Plan a replacement in files, for the preview.
+    PreviewReplace {
+        query: SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
+    ApplyReplace(ReplacePlan),
+    UndoReplace,
+    /// The quick bar of this tab moves on to another file.
+    FindElsewhere(Entity<DocumentPanel>, FindElsewhere),
+    /// "Replace all" of the quick bar in many files: shows the preview in the panel.
+    ReplaceInFiles {
+        query: SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
     CloseRequested(Entity<DocumentPanel>),
     /// "Fechar todos…": asks once about the unsaved ones.
     CloseMany(Vec<Entity<DocumentPanel>>),
@@ -89,6 +128,12 @@ pub enum EditorEvent {
     ExplorerCommand(ExplorerCommand, Target),
     /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
+    /// Something changed on the properties tab of a project.
+    ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
+    /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
+    ExplorerFilter(Option<FilterRequest>),
+    /// "Mostrar todos os arquivos" changed: it is kept in the session.
+    ExplorerShowAll,
 }
 
 /// What can be started in the solution.
@@ -119,9 +164,15 @@ pub struct EditorView {
     language: SharedString,
     run_options: RunOptions,
     run_choice: RunChoice,
+    /// The solution's configurations and platforms; `None` for a folder.
+    configurations: Option<(Vec<String>, Vec<String>)>,
+    /// The SDKs of the status bar; `None` until read.
+    sdk: Option<olaria_core::dotnet::global_json::SdkChoice>,
     busy: Option<&'static str>,
     /// How the last job ended, shown when nothing else is going on.
     note: Option<SharedString>,
+    /// What "Desfazer" in the status bar takes back, for a few seconds.
+    undo: Option<SharedString>,
     running: bool,
     /// Whether the program runs in a system terminal window.
     running_outside: bool,
@@ -129,6 +180,9 @@ pub struct EditorView {
     settings: Settings,
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
+    solution_packages: Option<(Entity<SolutionPackagesPanel>, Subscription)>,
+    /// One "Propriedades" tab per project.
+    properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     /// "Nova Janela" tabs.
     views: Vec<(Entity<DocumentViewPanel>, Subscription)>,
@@ -137,6 +191,8 @@ pub struct EditorView {
     recent: Vec<PanelId>,
     /// Read by the tab bar as it draws.
     tab_settings: Rc<Cell<TabSettings>>,
+    /// The last replacement in files, while "Desfazer" can bring it back.
+    replace_undo: Option<SharedString>,
     _subscriptions: [Subscription; 8],
 }
 
@@ -149,7 +205,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), cx));
+        let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), window, cx));
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
@@ -171,7 +227,7 @@ impl EditorView {
             cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
                 cx.emit(EditorEvent::OpenAt(path.clone(), *position));
             }),
-            cx.subscribe(&explorer, |_, _, event: &ExplorerEvent, cx| {
+            cx.subscribe_in(&explorer, window, |this, _, event: &ExplorerEvent, window, cx| {
                 cx.emit(match event {
                     ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
                     ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
@@ -181,14 +237,32 @@ impl EditorView {
                     ExplorerEvent::Command(command, target) => {
                         EditorEvent::ExplorerCommand(*command, target.clone())
                     }
+                    ExplorerEvent::Filter(request) => EditorEvent::ExplorerFilter(request.clone()),
+                    ExplorerEvent::ShowAll(_) => EditorEvent::ExplorerShowAll,
+                    ExplorerEvent::SyncActive => return this.sync_explorer(cx),
+                    ExplorerEvent::ReturnFocus => {
+                        if let Some(active) = this.active.clone() {
+                            active.update(cx, |active, cx| active.focus(window, cx));
+                        }
+                        return;
+                    }
                 });
             }),
             cx.subscribe(&find, |_, _, event: &FindEvent, cx| {
                 cx.emit(match event {
-                    FindEvent::Search(query) => EditorEvent::Search(query.clone()),
+                    FindEvent::Search(query, scope) => EditorEvent::Search(query.clone(), *scope),
                     FindEvent::Open(path, position) => {
                         EditorEvent::Preview(path.clone(), Some(*position), OpenSource::Find)
                     }
+                    FindEvent::Preview { query, replacement, scope } => {
+                        EditorEvent::PreviewReplace {
+                            query: query.clone(),
+                            replacement: replacement.clone(),
+                            scope: *scope,
+                        }
+                    }
+                    FindEvent::Apply(plan) => EditorEvent::ApplyReplace(plan.clone()),
+                    FindEvent::Undo => EditorEvent::UndoReplace,
                 });
             }),
         ];
@@ -250,18 +324,24 @@ impl EditorView {
             language: SharedString::default(),
             run_options: RunOptions::default(),
             run_choice: RunChoice::default(),
+            configurations: None,
+            sdk: None,
             busy: None,
             note: None,
+            undo: None,
             running: false,
             running_outside: false,
             settings: Settings::default(),
             terminals: Vec::new(),
             packages: None,
+            solution_packages: None,
+            properties: Vec::new(),
             documents: Vec::new(),
             views: Vec::new(),
             active: None,
             recent: Vec::new(),
             tab_settings,
+            replace_undo: None,
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }
     }
@@ -312,10 +392,23 @@ impl EditorView {
         self.response.as_ref()
     }
 
-    pub fn set_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
+    /// New preferences; the open tabs show the editor options at once.
+    pub fn set_settings(
+        &mut self,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let changed_editor = settings.editor != self.settings.editor;
         self.tab_settings.set(settings.tabs);
         self.dock.update(cx, |_, cx| cx.notify());
         self.settings = settings;
+        if changed_editor {
+            let options = self.settings.editor.clone();
+            for panel in self.documents().cloned().collect::<Vec<_>>() {
+                panel.update(cx, |panel, cx| panel.set_visual_options(&options, window, cx));
+            }
+        }
         cx.notify();
     }
 
@@ -330,6 +423,13 @@ impl EditorView {
 
     pub fn find_panel(&self) -> &Entity<FindPanel> {
         &self.find
+    }
+
+    /// Shows "Desfazer substituição" in the status bar and the panel, or hides it.
+    pub fn set_replace_undo(&mut self, undo: Option<SharedString>, cx: &mut Context<Self>) {
+        self.replace_undo = undo.clone();
+        self.find.update(cx, |find, cx| find.set_undo(undo, cx));
+        cx.notify();
     }
 
     pub fn set_dir(

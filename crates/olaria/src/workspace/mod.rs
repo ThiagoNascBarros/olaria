@@ -3,9 +3,12 @@
 mod autosave;
 mod clipboard;
 mod closing;
+mod configs;
 mod debug;
 mod delete;
+mod dependencies;
 mod documents;
+mod explorer_filter;
 mod files;
 mod git;
 mod go_to_file;
@@ -14,16 +17,21 @@ mod moving;
 mod new_folder;
 mod new_item;
 mod new_project;
+mod packages;
 mod preferences;
 mod project_actions;
+mod project_properties;
 mod rename;
 mod render;
+mod replace;
 mod run;
+mod sdk;
 mod session;
 mod solution_projects;
 mod start;
 mod startup;
 mod testing;
+mod unloading;
 mod window_menu;
 
 use std::{
@@ -110,6 +118,18 @@ pub struct Workspace {
     new_item_preview: Option<Task<()>>,
     /// Cancels the previous search when another one starts.
     search_cancel: Arc<AtomicBool>,
+    /// The last replacement in files, to undo.
+    replace: replace::ReplaceState,
+    /// The solution tree's search and filters.
+    tree_search: explorer_filter::TreeSearch,
+    templates: new_project::Templates,
+    dependencies: dependencies::DependencyState,
+    configs: configs::ConfigState,
+    /// The search of "NuGet - Solução"; a new one replaces it.
+    packages_search: Option<gpui_kit::Task<()>>,
+    /// "Gerenciador de Referências" while it is open.
+    reference_manager:
+        Option<(Entity<crate::views::reference_manager::ReferenceManager>, Subscription)>,
     sessions: SessionStore,
     last_session: Session,
     /// Scheduled session save.
@@ -177,6 +197,11 @@ impl Workspace {
         let mut this = Self {
             sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
+            templates: new_project::Templates::new(dirs.recent_templates_file()),
+            dependencies: Default::default(),
+            configs: Default::default(),
+            packages_search: None,
+            reference_manager: None,
             recents_revision: 0,
             dirs,
             dotnet,
@@ -195,6 +220,8 @@ impl Workspace {
             new_item: None,
             new_item_preview: None,
             search_cancel: Arc::default(),
+            replace: replace::ReplaceState::default(),
+            tree_search: explorer_filter::TreeSearch::default(),
             last_session: Session::default(),
             session_task: None,
             save_lock: Arc::default(),
@@ -211,6 +238,7 @@ impl Workspace {
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.discover_tests(cx);
         self.refresh_git(cx);
+        self.refresh_dependencies(cx);
     }
 
     pub fn editor(&self) -> Option<&Entity<EditorView>> {
@@ -257,6 +285,10 @@ impl Workspace {
     ) {
         match event {
             EditorEvent::LoadDir(path) => self.load_dir(editor, path.clone(), cx),
+            EditorEvent::ExplorerFilter(request) => {
+                self.filter_explorer(editor, request.clone(), cx);
+            }
+            EditorEvent::ExplorerShowAll => self.schedule_session_save(cx),
             EditorEvent::OpenFile(path) => self.open_file(editor, path.clone(), None, window, cx),
             EditorEvent::ExplorerCommand(command, target) => {
                 self.on_explorer_command(editor, *command, target.clone(), window, cx);
@@ -275,14 +307,39 @@ impl Workspace {
             EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
+            EditorEvent::UndoReference => self.undo_reference(editor, window, cx),
+            EditorEvent::SolutionPackages(event) => {
+                self.on_solution_packages_event(event.clone(), window, cx);
+            }
+            EditorEvent::SdkChosen(version) => {
+                self.choose_sdk(editor, version.clone(), window, cx);
+            }
+            EditorEvent::ConfigChosen => self.on_config_chosen(cx),
+            EditorEvent::ConfigManager => self.show_config_manager(window, cx),
             EditorEvent::ApplyEdits(edits, before) => {
                 self.apply_file_edits(edits.clone(), before, window, cx);
             }
-            EditorEvent::Search(query) => self.search(editor, query.clone(), cx),
+            EditorEvent::Search(query, scope) => self.search(editor, query.clone(), *scope, cx),
+            EditorEvent::PreviewReplace { query, replacement, scope } => {
+                self.preview_replace(editor, query.clone(), replacement.clone(), *scope, cx);
+            }
+            EditorEvent::ApplyReplace(plan) => self.apply_replace(editor, plan.clone(), window, cx),
+            EditorEvent::UndoReplace => self.undo_replace(window, cx),
+            EditorEvent::FindElsewhere(panel, next) => {
+                self.find_elsewhere(editor, panel, next.clone(), window, cx);
+            }
+            EditorEvent::ReplaceInFiles { query, replacement, scope } => {
+                editor.update(cx, |editor, cx| {
+                    editor.show_replace_preview(query, replacement, *scope, window, cx);
+                });
+            }
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
             EditorEvent::CloseMany(panels) => self.close_documents(panels.clone(), window, cx),
             EditorEvent::Preview(path, position, source) => {
                 self.preview_file(editor, path.clone(), *position, *source, window, cx);
+            }
+            EditorEvent::ProjectProperties(panel, event) => {
+                self.on_properties_event(editor, panel, event, window, cx);
             }
         }
     }

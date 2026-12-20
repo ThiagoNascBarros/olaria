@@ -257,3 +257,48 @@ fn renaming_the_file_renames_the_type_and_its_references() {
     assert!(text_of(&mut ui, renamed).contains("class Encomenda"));
     ui.shot("97-tipo-renomeado");
 }
+
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn references_tell_reads_from_writes() {
+    let (mut ui, folder) = open_shop();
+    let order = folder.join("Pedido.cs");
+    ui.double_click("Pedido.cs");
+    let text = "namespace Loja;\n\npublic class Pedido\n{\n    private decimal total;\n\n    \
+                public void Somar(decimal item)\n    {\n        total = total + item;\n    }\n}\n";
+    ui.restore(&order, text);
+    let workspace = ui.workspace.clone();
+    // On the declaration: three places, of which the assignment is a write.
+    ui.with(|window, cx| {
+        let panel = workspace.read(cx).editor().unwrap().read(cx).find(&order, cx).unwrap();
+        panel.update(cx, |panel, cx| panel.go_to((4, 22), window, cx));
+    });
+    ui.wait_until("o Roslyn realçar as referências", |ui| {
+        let workspace = ui.workspace.clone();
+        ui.with(|_, cx| {
+            let panel = workspace.read(cx).editor().unwrap().read(cx).find(&order, cx).unwrap();
+            let references = panel.read(cx).references().to_vec();
+            references.len() == 3
+                && references.iter().any(|r| r.write)
+                && references.iter().any(|r| !r.write)
+        })
+    });
+    ui.shot("286-referencias-escrita");
+}
+
+/// Edit › Advanced reaches the language server: commenting out a broken line clears the error.
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn commenting_a_broken_line_clears_its_error() {
+    let (mut ui, _) = open_shop();
+    // Compiler errors; with the line commented, only a style suggestion (IDE0059) remains.
+    let has_error = |ui: &mut Ui| ui.errors().iter().any(|code| code.starts_with("CS"));
+    ui.press("ctrl-end");
+    ui.type_text("pedido.Nada()");
+    ui.wait_until("o erro aparecer", has_error);
+    ui.press("ctrl-k ctrl-c");
+    assert!(ui.text_and_cursor().0.ends_with("// pedido.Nada()"));
+    ui.wait_until("o erro sumir", |ui| !has_error(ui));
+    ui.press("ctrl-z");
+    ui.wait_until("o erro voltar", has_error);
+}

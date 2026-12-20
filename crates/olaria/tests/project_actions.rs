@@ -138,10 +138,10 @@ fn adds_a_new_project_to_the_open_solution() {
     ui.right_click("Solução Loja");
     ui.click("Adicionar");
     ui.click("Novo projeto...");
-    assert!(ui.shows("Adicionar projeto"));
+    ui.start_new_project();
     ui.fill("name", "Loja.Testes");
     ui.shot("113-adicionar-projeto");
-    ui.click("Adicionar projeto");
+    ui.finish_new_project();
     ui.wait_until("o projeto entrar na solução", |ui| ui.shows("Loja.Testes"));
 
     let csproj = root.join("Loja.Testes/Loja.Testes.csproj");

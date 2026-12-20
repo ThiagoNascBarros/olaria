@@ -13,10 +13,10 @@ use olaria::{
 impl Ui {
     /// Creates `Loja.Cli` through the UI and closes `Program.cs`, so its name is only in the tree.
     fn project_without_tabs(&mut self) {
-        self.click("Criar um projeto");
+        self.start_new_project();
         self.fill("name", "Loja.Cli");
         self.fill("solution", "Loja");
-        self.click("Criar projeto");
+        self.finish_new_project();
         self.act(CloseDocument);
         assert_eq!(self.open_tabs(), 0);
     }
@@ -195,6 +195,25 @@ fn new_folder_is_named_in_the_tree_and_selected() {
     assert!(!ui.shows("Nome"));
     assert_eq!(ui.selected_in_tree().as_deref(), Some("Modelos"));
     ui.shot("89-nova-pasta-criada");
+}
+
+#[test]
+fn windows_name_warns_without_blocking_the_inline_field() {
+    let mut ui = Ui::new();
+    ui.project_without_tabs();
+
+    ui.right_click("Loja.Cli");
+    ui.click("Adicionar");
+    ui.click("Nova pasta");
+    ui.type_text("CON");
+    // The warning does not stop the name (issue #34), and the row being named stays selected (#35).
+    assert!(ui.shows(olaria_core::files::names::WINDOWS_WARNING));
+    assert_ne!(ui.selected_in_tree().as_deref(), Some("Loja.Cli.csproj"));
+    ui.shot("120-aviso-windows");
+    ui.press("enter");
+
+    assert!(ui.home.join("projetos/Loja/Loja.Cli/CON").is_dir());
+    assert_eq!(ui.selected_in_tree().as_deref(), Some("CON"));
 }
 
 #[test]

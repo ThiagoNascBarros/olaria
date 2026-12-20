@@ -46,12 +46,16 @@ impl Workspace {
                 return;
             }
             let Ok(dotnet) = this.read_with(cx, |this, _| this.dotnet.clone()) else { return };
+            let Ok(config) = this.read_with(cx, |this, cx| this.project_config(&project, cx))
+            else {
+                return;
+            };
             let preparing = cx.background_spawn({
                 let (choice, project) = (choice.clone(), project.clone());
                 async move {
                     let profile =
                         choice.profile.map(|name| msbuild::launch_profile(&project, &name));
-                    let target = msbuild::target_path(&dotnet, &project, choice.release);
+                    let target = msbuild::target_path(&dotnet, &project, &config);
                     target.map(|target| (target, profile.unwrap_or_default()))
                 }
             });

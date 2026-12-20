@@ -182,7 +182,7 @@ impl EditorView {
                 cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
             }
             TabCommand::OpenContainingFolder => {
-                let target = Target { kind: TargetKind::File, path, project: None };
+                let target = Target { kind: TargetKind::File, path, project: None, name: None };
                 cx.emit(EditorEvent::ExplorerCommand(ExplorerCommand::OpenInFileManager, target));
             }
             TabCommand::NewGroup { vertical } => {

@@ -25,6 +25,12 @@ pub struct Session {
     /// How the tabs were arranged. Sessions saved before it open every tab in one group.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<DocumentLayout>,
+    /// "Mostrar todos os arquivos" in the solution tree.
+    pub show_all_files: bool,
+    /// Projects unloaded by "Descarregar projeto".
+    pub unloaded: Vec<PathBuf>,
+    /// "Mostrar projetos descarregados" of a solution filter.
+    pub show_unloaded: bool,
 }
 
 impl Session {
@@ -38,6 +44,7 @@ impl Session {
         self.documents.iter_mut().for_each(|document| moved(&mut document.path));
         self.active.iter_mut().for_each(moved);
         self.run.project.iter_mut().for_each(moved);
+        self.unloaded.iter_mut().for_each(moved);
         self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
         if let Some(layout) = &mut self.layout {
             layout.remap_paths(from, to);
@@ -72,9 +79,33 @@ pub struct RunChoice {
     pub project: Option<PathBuf>,
     pub startup: StartupMode,
     pub profile: Option<String>,
+    /// Read by older versions; [`RunChoice::configuration`] takes its place.
     pub release: bool,
+    /// The active solution configuration, `None`: Debug (or Release, from `release`).
+    pub configuration: Option<String>,
+    /// The active solution platform, `None`: Any CPU.
+    pub platform: Option<String>,
     /// In a system terminal window, rather than in a tab.
     pub outside: bool,
+}
+
+impl RunChoice {
+    /// The active solution configuration and platform.
+    pub fn build_config(&self) -> crate::dotnet::configs::BuildConfig {
+        let configuration = self
+            .configuration
+            .clone()
+            .unwrap_or_else(|| String::from(if self.release { "Release" } else { "Debug" }));
+        let platform =
+            self.platform.clone().unwrap_or_else(|| crate::dotnet::configs::ANY_CPU.to_owned());
+        crate::dotnet::configs::BuildConfig { configuration, platform }
+    }
+
+    pub fn set_build_config(&mut self, config: &crate::dotnet::configs::BuildConfig) {
+        self.release = config.configuration == "Release";
+        self.configuration = Some(config.configuration.clone());
+        self.platform = Some(config.platform.clone());
+    }
 }
 
 /// "Definir como projeto de inicialização": this project, with its first launch profile.
@@ -214,6 +245,8 @@ mod tests {
             run: RunChoice { project: Some("/a/Mod/M.csproj".into()), ..Default::default() },
             breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
             layout: None,
+            show_all_files: false,
+            ..Session::default()
         };
         session.remap_paths(Path::new("/a/Mod"), Path::new("/a/Dominio"));
         let paths: Vec<_> = session.documents.iter().map(|d| d.path.clone()).collect();
@@ -234,6 +267,8 @@ mod tests {
             run: RunChoice::default(),
             breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
             layout: None,
+            show_all_files: false,
+            ..Session::default()
         };
         session.forget_under(Path::new("/a/Mod"));
         assert_eq!(session.documents, [document("/a/Modelos/P.cs")]);
@@ -260,6 +295,8 @@ mod tests {
                     active: 0,
                 },
             }),
+            show_all_files: true,
+            ..Session::default()
         };
         store.save(Path::new("/a/Loja.slnx"), &session).unwrap();
 
