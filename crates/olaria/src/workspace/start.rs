@@ -159,7 +159,7 @@ impl Workspace {
                 session_observer: None,
             });
             let settings = this.settings.clone();
-            editor.update(cx, |editor, cx| editor.set_settings(settings, cx));
+            editor.update(cx, |editor, cx| editor.set_settings(settings, window, cx));
             this.run = RunState { _debugger: Some(debugging), ..RunState::default() };
             this.start_language(&editor, cx);
             this.discover_tests(cx);

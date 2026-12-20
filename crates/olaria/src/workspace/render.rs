@@ -22,10 +22,13 @@ use crate::{
         ExplorerSyncActive, FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale,
         ManagePackages, ManageSolutionPackages, NewProject, NewTerminal, OpenFolder, OpenProject,
         Pause, Quit, Rebuild, RenameSymbol, ReplaceInFiles, ResetScale, Run, RunOutside, RunTests,
-        Save, SaveAll, SendRequest, SetAppScale, SetAutoSave, SetEditorZoom, ShowGit, ShowHistory,
-        ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop, ToggleBreakpoint,
-        ToggleExplorer, ToggleOutput, ToggleTrackActive, UndoReplaceInFiles, UseDarkTheme,
-        UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
+        Save, SaveAll, SendRequest, SetAppScale, SetAutoSave, SetEditorZoom, SetShowWhitespace,
+        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
+        ToggleBracketColors, ToggleBracketMatch, ToggleBreakpoint, ToggleColumnGuide,
+        ToggleDefaultWordWrap, ToggleExplorer, ToggleOutput, ToggleReferenceHighlight,
+        ToggleTrackActive, ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs,
+        UndoReplaceInFiles, UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn,
+        ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -153,6 +156,35 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, action: &SetAutoSave, window, cx| {
                 this.set_auto_save(action.0, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &ToggleWhitespace, window, cx| {
+                this.toggle_editor_option(|o| &mut o.show_whitespace, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetShowWhitespace, window, cx| {
+                let show = action.0;
+                this.change_settings(|s| s.editor.all.show_whitespace = show, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleDefaultWordWrap, window, cx| {
+                this.toggle_editor_option(|o| &mut o.word_wrap, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleWrapGlyphs, window, cx| {
+                this.toggle_editor_option(|o| &mut o.wrap_glyphs, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleTrailingWhitespace, window, cx| {
+                this.toggle_editor_option(|o| &mut o.highlight_trailing_whitespace, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBracketColors, window, cx| {
+                this.toggle_editor_option(|o| &mut o.bracket_colors, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleBracketMatch, window, cx| {
+                this.toggle_editor_option(|o| &mut o.bracket_match, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleReferenceHighlight, window, cx| {
+                this.toggle_editor_option(|o| &mut o.highlight_references, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ToggleColumnGuide, window, cx| {
+                let column = action.0;
+                this.change_settings(|s| s.editor.toggle_guide(column), window, cx);
+            }))
             .when(self.screen == Screen::Editor, |root| Self::editor_actions(root, cx))
             .child(self.render_title_bar(cx))
             .child(div().flex_1().min_h_0().child(content))
@@ -268,6 +300,16 @@ impl Workspace {
         }))
         .on_action(cx.listener(|this, _: &FindReferences, window, cx| {
             this.find_references(window, cx);
+        }))
+        .on_action(cx.listener(|_, chord: &crate::actions::MenuChord, window, cx| {
+            window.dispatch_action(chord.0.action(), cx);
+        }))
+        // Outside the code editor (one-line fields), Cut and Paste are the kit's own.
+        .on_action(cx.listener(|_, _: &crate::actions::CutSelectionOrLine, window, cx| {
+            window.dispatch_action(Box::new(gpui_kit::component::input::Cut), cx);
+        }))
+        .on_action(cx.listener(|_, _: &crate::actions::PasteSelectionOrLines, window, cx| {
+            window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
         }))
         .on_action(cx.listener(|this, _: &FormatDocument, window, cx| {
             this.format_document(window, cx);

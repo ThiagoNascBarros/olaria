@@ -1,7 +1,12 @@
+pub mod brackets;
+pub mod comments;
 pub mod document;
 pub mod editorconfig;
 pub mod edits;
+pub mod line_ops;
 pub mod matcher;
+pub mod matches;
+pub mod occurrences;
 pub mod replace;
 pub mod replace_journal;
 pub mod search;

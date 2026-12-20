@@ -101,6 +101,62 @@ pub fn accents(cx: &App) -> Accents {
     }
 }
 
+/// Colors of the editor's visual aids (OLARIA-038).
+///
+/// They live here and not in `olaria.json` because the kit's theme has no keys for them and drops
+/// the ones it does not know.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditorColors {
+    /// Bracket pairs by level, repeating every three: gold, orchid and blue, like Visual Studio.
+    pub brackets: [Hsla; 3],
+    /// Background of the pair next to the cursor.
+    pub bracket_match: Hsla,
+    /// Wavy line under a delimiter without a partner.
+    pub orphan: Hsla,
+    /// Background of the occurrences of the symbol under the cursor.
+    pub reference: Hsla,
+    /// The same, where the symbol is written.
+    pub reference_write: Hsla,
+    pub guide: Hsla,
+    /// Spaces at the end of the line.
+    pub trailing: Hsla,
+    /// The `↵` mark of wrapped lines.
+    pub wrap_glyph: Hsla,
+}
+
+fn hex(value: u32) -> Hsla {
+    gpui_kit::rgba(value).into()
+}
+
+pub fn editor_colors(cx: &App) -> EditorColors {
+    editor_colors_for(cx.theme().mode.is_dark())
+}
+
+pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
+    match dark {
+        true => EditorColors {
+            brackets: [hex(0xFFD700FF), hex(0xDA70D6FF), hex(0x179FFFFF)],
+            bracket_match: hex(0x6A6964A0),
+            orphan: hex(0xF0605AFF),
+            reference: hex(0x4A494570),
+            reference_write: hex(0x6A6964B0),
+            guide: hex(0x4A4945FF),
+            trailing: hex(0xF0605A40),
+            wrap_glyph: hex(0x75726AFF),
+        },
+        false => EditorColors {
+            brackets: [hex(0x8F6A00FF), hex(0xA0339BFF), hex(0x0B66BFFF)],
+            bracket_match: hex(0xC9C5B6C0),
+            orphan: hex(0xB3261EFF),
+            reference: hex(0xD8D4C680),
+            reference_write: hex(0xC0BBA8C0),
+            guide: hex(0xD1CEC1FF),
+            trailing: hex(0xB3261E30),
+            wrap_glyph: hex(0x9A968AFF),
+        },
+    }
+}
+
 /// Editor background, also used in "sunken" fields and frames.
 pub fn editor_background(cx: &App) -> Hsla {
     cx.theme().highlight_theme.style.editor_background.unwrap_or(cx.theme().background)
@@ -126,6 +182,32 @@ mod tests {
             }
             Value::Null => {}
             _ => found.push(prefix.to_owned()),
+        }
+    }
+
+    /// Contrast of a color against a background, as in WCAG.
+    fn contrast(color: gpui_kit::Hsla, background: gpui_kit::Hsla) -> f32 {
+        let luminance = |color: gpui_kit::Hsla| {
+            let rgb = color.to_rgb();
+            let channel = |c: f32| match c <= 0.03928 {
+                true => c / 12.92,
+                false => ((c + 0.055) / 1.055).powf(2.4),
+            };
+            0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+        };
+        let (a, b) = (luminance(color), luminance(background));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn bracket_colors_stand_out_in_both_themes() {
+        // Editor backgrounds of `olaria.json`.
+        for (dark, background) in [(false, 0xFAF9F5FF), (true, 0x1F1E1DFF)] {
+            let background = super::hex(background);
+            for color in super::editor_colors_for(dark).brackets {
+                let ratio = contrast(color, background);
+                assert!(ratio >= 3., "contraste {ratio:.2} abaixo de 3:1 (escuro: {dark})");
+            }
         }
     }
 

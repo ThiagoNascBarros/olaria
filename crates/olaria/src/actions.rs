@@ -1,7 +1,7 @@
 //! Application actions and shortcuts.
 
 use gpui_kit::{
-    Action, App, KeyBinding, NoAction, actions,
+    Action, App, KeyBinding, NoAction, actions, base,
     component::{input, menu},
 };
 use olaria_core::config::settings::AutoSave;
@@ -70,6 +70,31 @@ actions!([
     CloseQuickFind,
 ]);
 
+// Visual aids of the code (OLARIA-038). The first three act on the tab with the focus.
+actions!([
+    GoToMatchingBrace,
+    NextReference,
+    PreviousReference,
+    ToggleWordWrap,
+    ToggleDefaultWordWrap,
+    ToggleWhitespace,
+    ToggleWrapGlyphs,
+    ToggleTrailingWhitespace,
+    ToggleBracketColors,
+    ToggleBracketMatch,
+    ToggleReferenceHighlight,
+]);
+
+/// The menu's way to show spaces: the kit's menu would show only the first key of Ctrl+R, Ctrl+W.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetShowWhitespace(pub bool);
+
+/// Adds a column guide, or removes it if it is there.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct ToggleColumnGuide(pub usize);
+
 // Shortcuts of the "Soluções" tree. They only act with the focus on it, so they do not take
 // Ctrl+C from the editor.
 actions!([
@@ -93,6 +118,61 @@ actions!([
     ExplorerCollapseAll,
     ToggleTrackActive,
 ]);
+
+// Edit › Advanced, in the code editor only (not in one-line fields).
+actions!([
+    DuplicateSelection,
+    MoveLinesUp,
+    MoveLinesDown,
+    DeleteLines,
+    CutLines,
+    CutSelectionOrLine,
+    PasteSelectionOrLines,
+    OpenLineAbove,
+    OpenLineBelow,
+    MakeUppercase,
+    MakeLowercase,
+    JoinLines,
+    CommentSelection,
+    UncommentSelection,
+    ToggleLineComment,
+    ToggleBlockComment,
+    InsertNextMatchingCaret,
+    InsertCaretsAtAllMatching,
+    RemoveLastSecondaryCaret,
+    SkipMatchingCaret,
+]);
+
+/// An Edit › Advanced item whose shortcut is a chord, chosen in the menu. The menu shows only
+/// the first key of a binding, so these items show the whole chord themselves and carry this
+/// unbound action instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct MenuChord(pub Chord);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chord {
+    Comment,
+    Uncomment,
+    ToggleLineComment,
+    SkipMatch,
+    JoinLines,
+}
+
+impl Chord {
+    pub fn action(self) -> Box<dyn Action> {
+        match self {
+            Self::Comment => Box::new(CommentSelection),
+            Self::Uncomment => Box::new(UncommentSelection),
+            Self::ToggleLineComment => Box::new(ToggleLineComment),
+            Self::SkipMatch => Box::new(SkipMatchingCaret),
+            Self::JoinLines => Box::new(JoinLines),
+        }
+    }
+}
+
+/// Where the Edit › Advanced shortcuts act: the code editor, not one-line fields.
+pub const CODE_EDITOR: &str = "Input && mode == editor";
 
 /// Interface size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
@@ -167,6 +247,16 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-space", input::ShowCompletions, Some("Input")),
         KeyBinding::new("alt-enter", input::ToggleCodeActions, Some("Input")),
     ]);
+    // Like Visual Studio. Ctrl+] and Ctrl+[ indented in the kit; Tab and Shift+Tab still do.
+    cx.bind_keys([
+        KeyBinding::new("ctrl-e ctrl-w", ToggleWordWrap, Some("Input")),
+        KeyBinding::new("alt-z", ToggleWordWrap, Some("Input")),
+        KeyBinding::new("ctrl-r ctrl-w", ToggleWhitespace, Some("Input")),
+        KeyBinding::new("ctrl-]", GoToMatchingBrace, Some("Input")),
+        KeyBinding::new("ctrl-[", NoAction, Some("Input")),
+        KeyBinding::new("ctrl-shift-down", NextReference, Some("Input")),
+        KeyBinding::new("ctrl-shift-up", PreviousReference, Some("Input")),
+    ]);
     cx.bind_keys([
         KeyBinding::new("enter", ExplorerOpen, Some("Explorer")),
         KeyBinding::new("ctrl-shift-a", ExplorerNewItem, Some("Explorer")),
@@ -184,6 +274,39 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-[ p", ExplorerFilterPending, None),
         KeyBinding::new("ctrl-[ o", ExplorerFilterOpen, None),
         KeyBinding::new("ctrl-shift--", ExplorerCollapseAll, Some("Explorer")),
+    ]);
+    let code = Some(CODE_EDITOR);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-d", DuplicateSelection, code),
+        KeyBinding::new("alt-up", MoveLinesUp, code),
+        KeyBinding::new("alt-down", MoveLinesDown, code),
+        KeyBinding::new("ctrl-shift-l", DeleteLines, code),
+        KeyBinding::new("ctrl-l", CutLines, code),
+        KeyBinding::new("ctrl-x", CutSelectionOrLine, code),
+        KeyBinding::new("ctrl-v", PasteSelectionOrLines, code),
+        KeyBinding::new("ctrl-enter", OpenLineAbove, code),
+        KeyBinding::new("ctrl-shift-enter", OpenLineBelow, code),
+        KeyBinding::new("ctrl-shift-u", MakeUppercase, code),
+        KeyBinding::new("ctrl-u", MakeLowercase, code),
+        KeyBinding::new("shift-alt-l shift-alt-j", JoinLines, code),
+        KeyBinding::new("ctrl-k ctrl-c", CommentSelection, code),
+        KeyBinding::new("ctrl-k ctrl-u", UncommentSelection, code),
+        KeyBinding::new("ctrl-k ctrl-/", ToggleLineComment, code),
+        // Some keyboards report the shifted character (`?`, `>`, `:`, `<`) instead of Shift plus
+        // the key; the menus show the last binding of each action.
+        KeyBinding::new("ctrl-?", ToggleBlockComment, code),
+        KeyBinding::new("ctrl-shift-/", ToggleBlockComment, code),
+        KeyBinding::new("alt->", InsertNextMatchingCaret, code),
+        KeyBinding::new("shift-alt-.", InsertNextMatchingCaret, code),
+        KeyBinding::new("alt-:", InsertCaretsAtAllMatching, code),
+        KeyBinding::new("shift-alt-;", InsertCaretsAtAllMatching, code),
+        KeyBinding::new("alt-<", RemoveLastSecondaryCaret, code),
+        KeyBinding::new("shift-alt-,", RemoveLastSecondaryCaret, code),
+        KeyBinding::new("ctrl-k ctrl-d", SkipMatchingCaret, code),
+        // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
+        // kit uses them to select words, which Ctrl+Shift+←/→ still do).
+        KeyBinding::new("shift-alt-left", base::actions::SelectLeft, code),
+        KeyBinding::new("shift-alt-right", base::actions::SelectRight, code),
     ]);
     // In the terminal, these combinations belong to the running program.
     let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];

@@ -65,7 +65,8 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<DocumentPanel> {
-        let panel = cx.new(|cx| DocumentPanel::new(document, text, style, window, cx));
+        let options = self.settings.editor.clone();
+        let panel = cx.new(|cx| DocumentPanel::new(document, text, style, &options, window, cx));
         let subscriptions = [
             cx.subscribe(&panel, |this, panel, event: &DocumentEvent, cx| match event {
                 DocumentEvent::Activated => this.set_active(panel, cx),

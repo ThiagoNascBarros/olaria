@@ -7,7 +7,9 @@ mod document;
 mod explorer;
 mod find;
 mod git;
+pub mod guides;
 mod layout;
+mod multi_edit;
 mod output;
 mod packages;
 mod panels;
@@ -22,6 +24,7 @@ mod startup;
 mod tabs;
 mod terminal;
 mod tests;
+pub mod visuals;
 
 use std::{collections::HashMap, path::PathBuf};
 
@@ -336,8 +339,21 @@ impl EditorView {
         self.response.as_ref()
     }
 
-    pub fn set_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
+    /// New preferences; the open tabs show the editor options at once.
+    pub fn set_settings(
+        &mut self,
+        settings: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let changed_editor = settings.editor != self.settings.editor;
         self.settings = settings;
+        if changed_editor {
+            let options = self.settings.editor.clone();
+            for panel in self.documents().cloned().collect::<Vec<_>>() {
+                panel.update(cx, |panel, cx| panel.set_visual_options(&options, window, cx));
+            }
+        }
         cx.notify();
     }
 
