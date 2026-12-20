@@ -154,11 +154,15 @@ fn split_arguments(text: &str) -> Vec<String> {
 }
 
 /// Path of the program that the project's build produces.
-pub fn target_path(dotnet: &Dotnet, project: &Path, release: bool) -> Result<PathBuf, DotnetError> {
-    let configuration = if release { "Release" } else { "Debug" };
+pub fn target_path(
+    dotnet: &Dotnet,
+    project: &Path,
+    config: &super::configs::BuildConfig,
+) -> Result<PathBuf, DotnetError> {
     let file = project.to_string_lossy();
-    let property = format!("-p:Configuration={configuration}");
-    let arguments = ["msbuild", &file, "-getProperty:TargetPath", &property];
+    let property = format!("-p:Configuration={}", config.configuration);
+    let platform = format!("-p:Platform={}", config.project_platform());
+    let arguments = ["msbuild", &file, "-getProperty:TargetPath", &property, &platform];
     let path = dotnet.capture(&arguments, project.parent().unwrap_or(project))?;
     Ok(PathBuf::from(path.trim()))
 }

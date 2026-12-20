@@ -44,6 +44,14 @@ struct Snapshot {
     diff: Option<(DiffSource, String)>,
 }
 
+/// Files with changes in Git, for the tree's "Alterações pendentes". `None` outside a repository.
+fn pending_files(snapshot: &Snapshot) -> Option<std::collections::HashSet<std::path::PathBuf>> {
+    let root = snapshot.repository.as_ref()?.root();
+    let status = snapshot.status.as_ref()?;
+    let changes = status.staged.iter().chain(&status.changes).chain(&status.conflicts);
+    Some(changes.map(|change| root.join(&change.path)).collect())
+}
+
 impl Snapshot {
     fn load(folder: &std::path::Path, diff: Option<DiffSource>) -> Result<Self, GitError> {
         let Some(repository) = Repository::find(folder)? else { return Ok(Self::default()) };
@@ -119,6 +127,9 @@ impl Workspace {
                     let git = editor.read(cx).git().clone();
                     git.update(cx, |git, cx| git.set_problem(problem, cx));
                     if let Ok(snapshot) = loaded {
+                        let pending = pending_files(&snapshot);
+                        let explorer = editor.read(cx).explorer().clone();
+                        explorer.update(cx, |explorer, cx| explorer.set_pending(pending, cx));
                         this.git.repository = snapshot.repository;
                         editor.update(cx, |editor, cx| {
                             editor.set_git(

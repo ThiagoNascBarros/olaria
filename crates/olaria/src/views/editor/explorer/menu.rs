@@ -13,7 +13,7 @@ use super::ExplorerPanel;
 use crate::{
     actions::{
         ExplorerCopy, ExplorerCut, ExplorerDelete, ExplorerNewItem, ExplorerOpen, ExplorerPaste,
-        ExplorerRename,
+        ExplorerProperties, ExplorerRename,
     },
     views::editor::context_menu::{ExplorerCommand, MenuItem, Target, TargetKind},
 };
@@ -40,6 +40,7 @@ fn shortcut_of(command: ExplorerCommand, kind: TargetKind) -> Option<Box<dyn gpu
         ExplorerCommand::Copy => Box::new(ExplorerCopy),
         ExplorerCommand::Cut => Box::new(ExplorerCut),
         ExplorerCommand::Paste => Box::new(ExplorerPaste),
+        ExplorerCommand::Properties => Box::new(ExplorerProperties),
         ExplorerCommand::Build if kind == TargetKind::Solution => Box::new(crate::actions::Build),
         _ => return None,
     })

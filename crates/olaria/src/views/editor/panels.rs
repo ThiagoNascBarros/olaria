@@ -14,8 +14,8 @@ use olaria_core::{
 
 use super::{
     DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent,
-    OpenBreakpoint, PackagesEvent, PackagesPanel, ResponsePanel, TerminalCommand, TerminalEvent,
-    TerminalPanel,
+    OpenBreakpoint, PackagesEvent, PackagesPanel, ProjectPropertiesPanel, PropertiesEvent,
+    ResponsePanel, TerminalCommand, TerminalEvent, TerminalPanel,
 };
 
 impl EditorView {
@@ -113,6 +113,23 @@ impl EditorView {
         self.show_panel(&self.git.clone(), DockPlacement::Right, window, cx);
     }
 
+    /// Ctrl+;: shows the solution tree and puts the cursor in its search box.
+    pub fn search_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.explorer.clone(), DockPlacement::Right, window, cx);
+        self.explorer.update(cx, |explorer, cx| explorer.focus_search(window, cx));
+    }
+
+    /// Ctrl+[, P and Ctrl+[, O: the tree's filters, from anywhere.
+    pub fn toggle_explorer_filter(
+        &mut self,
+        only: super::Only,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(&self.explorer.clone(), DockPlacement::Right, window, cx);
+        self.explorer.update(cx, |explorer, cx| explorer.toggle_only(only, cx));
+    }
+
     pub fn show_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_panel(&self.history.clone(), DockPlacement::Bottom, window, cx);
     }
@@ -183,6 +200,13 @@ impl EditorView {
     }
 
     /// Shows the packages panel; with `project`, on that project.
+    /// The "Instalados" tab of the packages panel, where the updates are.
+    pub fn show_installed_packages(&mut self, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = &self.packages {
+            panel.clone().update(cx, |panel, cx| panel.show_installed(cx));
+        }
+    }
+
     pub fn show_packages(
         &mut self,
         dotnet: Dotnet,
@@ -220,6 +244,48 @@ impl EditorView {
             dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
         });
         self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// Shows the "Propriedades" tab of the project; `true` when it was just created.
+    pub fn show_properties(
+        &mut self,
+        project: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<ProjectPropertiesPanel>, bool) {
+        let open = self.properties.iter().find(|(panel, _)| panel.read(cx).project() == project);
+        if let Some((panel, _)) = open {
+            let panel = panel.clone();
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return (panel, false);
+        }
+        let panel = cx.new(|cx| ProjectPropertiesPanel::new(project, window, cx));
+        let subscription =
+            cx.subscribe_in(&panel, window, |this, panel, event: &PropertiesEvent, window, cx| {
+                if *event == PropertiesEvent::CloseRequested {
+                    this.properties.retain(|(open, _)| open != panel);
+                    this.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+                } else {
+                    cx.emit(EditorEvent::ProjectProperties(panel.clone(), event.clone()));
+                }
+            });
+        self.properties.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        (panel, true)
+    }
+
+    /// The properties tab of a project, if open.
+    pub fn properties_of(
+        &self,
+        project: &Path,
+        cx: &gpui_kit::App,
+    ) -> Option<Entity<ProjectPropertiesPanel>> {
+        let open = self.properties.iter().find(|(panel, _)| panel.read(cx).project() == project);
+        open.map(|(panel, _)| panel.clone())
     }
 
     /// Only C# files have breakpoints.

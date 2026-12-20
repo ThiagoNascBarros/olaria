@@ -244,6 +244,20 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Layer, teal, "Gerenciador de soluções", Box::new(ToggleExplorer)),
+            item(
+                AppIcon::Search,
+                teal,
+                "Pesquisar no Gerenciador de soluções",
+                Box::new(ExplorerSearch),
+            ),
+            entry(
+                AppIcon::Sync,
+                teal,
+                "Acompanhar item ativo",
+                Box::new(ToggleTrackActive),
+                false,
+                settings.track_active,
+            ),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             line(),
@@ -278,6 +292,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
             item(AppIcon::Refresh, blue, "Recompilar tudo", Box::new(Rebuild)),
             item(AppIcon::Broom, gray, "Limpar", Box::new(Clean)),
+            line(),
+            item(
+                AppIcon::Settings,
+                gray,
+                "Gerenciador de Configurações...",
+                Box::new(ConfigurationManager),
+            ),
         ],
         vec![
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
@@ -309,6 +330,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Cube, clay, "Pacotes NuGet", Box::new(ManagePackages)),
+            item(
+                AppIcon::Cube,
+                clay,
+                "Pacotes NuGet da solução...",
+                Box::new(ManageSolutionPackages),
+            ),
             item(AppIcon::Console, gray, "Novo terminal", Box::new(NewTerminal)),
             item(AppIcon::Send, blue, "Enviar requisição HTTP", Box::new(SendRequest)),
         ],

@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+mod configs;
 pub mod context_menu;
 mod debug;
 mod document;
@@ -14,6 +15,8 @@ mod panels;
 mod problems;
 mod response;
 mod run_options;
+mod sdk_picker;
+pub mod solution_packages;
 mod startup;
 mod tabs;
 mod terminal;
@@ -31,16 +34,20 @@ use olaria_core::{
     editing::search::SearchQuery,
 };
 
+pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, SaveProblem};
-pub use explorer::{Clip, ExplorerEvent, ExplorerPanel, NamePlace, NameRequest, OnName};
+pub use explorer::{
+    Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
+};
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use response::ResponsePanel;
+pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 
@@ -53,6 +60,16 @@ use crate::{
 #[derive(Debug, Clone)]
 pub enum EditorEvent {
     LoadDir(PathBuf),
+    /// "Desfazer" after removing a dependency.
+    UndoReference,
+    /// The configuration or platform lists changed the active one.
+    ConfigChosen,
+    /// "Gerenciador de Configurações..." in a list.
+    ConfigManager,
+    /// Something to do on the "NuGet - Solução" tab.
+    SolutionPackages(SolutionPackagesEvent),
+    /// An SDK from the status bar; `None`: "Usar o mais novo instalado".
+    SdkChosen(Option<String>),
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
     Search(SearchQuery),
@@ -71,6 +88,12 @@ pub enum EditorEvent {
     ExplorerCommand(ExplorerCommand, Target),
     /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
+    /// Something changed on the properties tab of a project.
+    ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
+    /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
+    ExplorerFilter(Option<FilterRequest>),
+    /// "Mostrar todos os arquivos" changed: it is kept in the session.
+    ExplorerShowAll,
 }
 
 /// What can be started in the solution.
@@ -101,9 +124,15 @@ pub struct EditorView {
     language: SharedString,
     run_options: RunOptions,
     run_choice: RunChoice,
+    /// The solution's configurations and platforms; `None` for a folder.
+    configurations: Option<(Vec<String>, Vec<String>)>,
+    /// The SDKs of the status bar; `None` until read.
+    sdk: Option<olaria_core::dotnet::global_json::SdkChoice>,
     busy: Option<&'static str>,
     /// How the last job ended, shown when nothing else is going on.
     note: Option<SharedString>,
+    /// What "Desfazer" in the status bar takes back, for a few seconds.
+    undo: Option<SharedString>,
     running: bool,
     /// Whether the program runs in a system terminal window.
     running_outside: bool,
@@ -111,6 +140,9 @@ pub struct EditorView {
     settings: Settings,
     terminals: Vec<(Entity<TerminalPanel>, Subscription)>,
     packages: Option<(Entity<PackagesPanel>, Subscription)>,
+    solution_packages: Option<(Entity<SolutionPackagesPanel>, Subscription)>,
+    /// One "Propriedades" tab per project.
+    properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     active: Option<Entity<DocumentPanel>>,
     _subscriptions: [Subscription; 7],
@@ -125,7 +157,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), cx));
+        let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), window, cx));
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
@@ -147,12 +179,21 @@ impl EditorView {
             cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
                 cx.emit(EditorEvent::OpenAt(path.clone(), *position));
             }),
-            cx.subscribe(&explorer, |_, _, event: &ExplorerEvent, cx| {
+            cx.subscribe_in(&explorer, window, |this, _, event: &ExplorerEvent, window, cx| {
                 cx.emit(match event {
                     ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
                     ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
                     ExplorerEvent::Command(command, target) => {
                         EditorEvent::ExplorerCommand(*command, target.clone())
+                    }
+                    ExplorerEvent::Filter(request) => EditorEvent::ExplorerFilter(request.clone()),
+                    ExplorerEvent::ShowAll(_) => EditorEvent::ExplorerShowAll,
+                    ExplorerEvent::SyncActive => return this.sync_explorer(cx),
+                    ExplorerEvent::ReturnFocus => {
+                        if let Some(active) = this.active.clone() {
+                            active.update(cx, |active, cx| active.focus(window, cx));
+                        }
+                        return;
                     }
                 });
             }),
@@ -201,13 +242,18 @@ impl EditorView {
             language: SharedString::default(),
             run_options: RunOptions::default(),
             run_choice: RunChoice::default(),
+            configurations: None,
+            sdk: None,
             busy: None,
             note: None,
+            undo: None,
             running: false,
             running_outside: false,
             settings: Settings::default(),
             terminals: Vec::new(),
             packages: None,
+            solution_packages: None,
+            properties: Vec::new(),
             documents: Vec::new(),
             active: None,
             _subscriptions: subscriptions,

@@ -43,6 +43,8 @@ actions!([
     ShowHistory,
     NewTerminal,
     ManagePackages,
+    ManageSolutionPackages,
+    ConfigurationManager,
     UseSystemTheme,
     UseLightTheme,
     UseDarkTheme,
@@ -64,6 +66,17 @@ actions!([
     ExplorerCut,
     ExplorerPaste,
     ExplorerCancelCut,
+    ExplorerProperties,
+]);
+
+// Search, filters and views of the "Soluções" tree. They work from anywhere, as in Visual Studio.
+actions!([
+    ExplorerSearch,
+    ExplorerSyncActive,
+    ExplorerFilterPending,
+    ExplorerFilterOpen,
+    ExplorerCollapseAll,
+    ToggleTrackActive,
 ]);
 
 // Edit › Advanced, in the code editor only (not in one-line fields).
@@ -192,8 +205,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-x", ExplorerCut, Some("Explorer")),
         KeyBinding::new("ctrl-v", ExplorerPaste, Some("Explorer")),
         KeyBinding::new("escape", ExplorerCancelCut, Some("Explorer")),
+        KeyBinding::new("alt-enter", ExplorerProperties, Some("Explorer")),
         // The Menu key, next to the right Ctrl, does what Shift+F10 does.
         KeyBinding::new("menu", menu::ShowContextMenu, Some("Explorer")),
+        KeyBinding::new("ctrl-;", ExplorerSearch, None),
+        KeyBinding::new("ctrl-[ s", ExplorerSyncActive, None),
+        KeyBinding::new("ctrl-[ p", ExplorerFilterPending, None),
+        KeyBinding::new("ctrl-[ o", ExplorerFilterOpen, None),
+        KeyBinding::new("ctrl-shift--", ExplorerCollapseAll, Some("Explorer")),
     ]);
     let code = Some(CODE_EDITOR);
     cx.bind_keys([
