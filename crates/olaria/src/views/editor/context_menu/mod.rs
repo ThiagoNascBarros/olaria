@@ -16,8 +16,44 @@ pub enum TargetKind {
     SolutionFolder,
     Project,
     MissingProject,
+    /// A project that is in the solution but not loaded.
+    UnloadedProject,
     Folder,
     File,
+    /// The "Dependências" node of a project.
+    Dependencies,
+    /// "Pacotes", under "Dependências".
+    Packages,
+    /// "Projetos", under "Dependências".
+    Projects,
+    /// "Analisadores", "Estruturas", "Assemblies" or a target framework (`net10.0`).
+    DependencyGroup,
+    /// A package the project asks for.
+    Package,
+    /// A package another package brings.
+    TransitivePackage,
+    /// A project the project references.
+    ProjectReference,
+    Assembly,
+    /// A shared framework, such as `Microsoft.NETCore.App`.
+    Framework,
+    Analyzer,
+}
+
+impl TargetKind {
+    /// A node made from the project's dependencies, not from a file on disk.
+    pub fn is_dependency(self) -> bool {
+        !matches!(
+            self,
+            Self::Solution
+                | Self::SolutionFolder
+                | Self::Project
+                | Self::MissingProject
+                | Self::UnloadedProject
+                | Self::Folder
+                | Self::File
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +64,8 @@ pub struct Target {
     pub path: PathBuf,
     /// Project that contains the node, if any. Used for the namespace and for "Adicionar".
     pub project: Option<PathBuf>,
+    /// For a dependency: the package id, or the `Include` of a reference as the file has it.
+    pub name: Option<String>,
 }
 
 /// Every menu command, including the ones that do not work yet.
@@ -57,10 +95,28 @@ pub enum ExplorerCommand {
     ConfigureStartup,
     RemoveFromSolution,
     RenameSolution,
+    Properties,
+    ScopeToThis,
+    AddProjectReference,
+    AddAssemblyReference,
+    UpdatePackage,
+    UpdateAllPackages,
+    RemoveReference,
+    OpenOnNuget,
+    InstallAsDirect,
+    GoToProject,
+    UnloadProject,
+    UnloadOthers,
+    ReloadProject,
+    SaveAsFilter,
+    ShowUnloaded,
+    HideUnloaded,
+    ManageSolutionPackages,
+    ConvertToCentral,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 42] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -85,6 +141,24 @@ impl ExplorerCommand {
         Self::ConfigureStartup,
         Self::RemoveFromSolution,
         Self::RenameSolution,
+        Self::Properties,
+        Self::ScopeToThis,
+        Self::AddProjectReference,
+        Self::AddAssemblyReference,
+        Self::UpdatePackage,
+        Self::UpdateAllPackages,
+        Self::RemoveReference,
+        Self::OpenOnNuget,
+        Self::InstallAsDirect,
+        Self::GoToProject,
+        Self::UnloadProject,
+        Self::UnloadOthers,
+        Self::ReloadProject,
+        Self::SaveAsFilter,
+        Self::ShowUnloaded,
+        Self::HideUnloaded,
+        Self::ManageSolutionPackages,
+        Self::ConvertToCentral,
     ];
 
     pub fn label(self) -> &'static str {
@@ -112,6 +186,24 @@ impl ExplorerCommand {
             Self::SetAsStartup => "Definir como projeto de inicialização",
             Self::ConfigureStartup => "Configurar projetos de inicialização...",
             Self::RemoveFromSolution => "Remover da solução",
+            Self::Properties => "Propriedades",
+            Self::ScopeToThis => "Escopo para este",
+            Self::AddProjectReference => "Adicionar Referência de Projeto...",
+            Self::AddAssemblyReference => "Adicionar Referência de Assembly...",
+            Self::UpdatePackage => "Atualizar...",
+            Self::UpdateAllPackages => "Atualizar todos",
+            Self::RemoveReference => "Remover",
+            Self::OpenOnNuget => "Abrir no nuget.org",
+            Self::InstallAsDirect => "Instalar como dependência direta",
+            Self::GoToProject => "Ir para o projeto",
+            Self::UnloadProject => "Descarregar projeto",
+            Self::UnloadOthers => "Descarregar projetos não relacionados",
+            Self::ReloadProject => "Recarregar projeto",
+            Self::SaveAsFilter => "Salvar como filtro de solução...",
+            Self::ShowUnloaded => "Mostrar projetos descarregados",
+            Self::HideUnloaded => "Ocultar projetos descarregados",
+            Self::ManageSolutionPackages => "Gerenciar pacotes NuGet para a solução...",
+            Self::ConvertToCentral => "Converter para gerenciamento central de pacotes...",
         }
     }
 
@@ -133,21 +225,35 @@ impl ExplorerCommand {
             Self::Rebuild => AppIcon::Refresh,
             Self::Clean => AppIcon::Broom,
             Self::RestorePackages => AppIcon::ArrowDown,
-            Self::ManagePackages => AppIcon::Cube,
+            Self::ManagePackages | Self::ManageSolutionPackages | Self::ConvertToCentral => {
+                AppIcon::Cube
+            }
             Self::SetAsStartup => AppIcon::Play,
             Self::ConfigureStartup => AppIcon::PlayCircle,
             Self::RemoveFromSolution => AppIcon::Dismiss,
+            Self::Properties => AppIcon::Settings,
+            Self::ScopeToThis => AppIcon::Layer,
+            Self::AddProjectReference | Self::GoToProject => AppIcon::Project,
+            Self::AddAssemblyReference => AppIcon::Library,
+            Self::UpdatePackage | Self::UpdateAllPackages => AppIcon::ArrowUp,
+            Self::RemoveReference => AppIcon::Delete,
+            Self::OpenOnNuget => AppIcon::Globe,
+            Self::InstallAsDirect => AppIcon::Pin,
+            Self::UnloadProject | Self::UnloadOthers => AppIcon::Subtract,
+            Self::ReloadProject => AppIcon::Refresh,
+            Self::SaveAsFilter => AppIcon::Filter,
+            Self::ShowUnloaded | Self::HideUnloaded => AppIcon::ShowAll,
         }
     }
 
-    fn bit(self) -> u32 {
-        1 << self as u32
+    fn bit(self) -> u64 {
+        1 << self as u64
     }
 }
 
 /// Which commands already work. Each feature turns its own on in phase 3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ready(u32);
+pub struct Ready(u64);
 
 impl Ready {
     /// What OLARIA-011 delivers: only "Abrir".
@@ -181,6 +287,24 @@ impl Ready {
             .with(ExplorerCommand::RemoveFromSolution)
             .with(ExplorerCommand::SetAsStartup)
             .with(ExplorerCommand::ConfigureStartup)
+            .with(ExplorerCommand::Properties)
+            .with(ExplorerCommand::ScopeToThis)
+            .with(ExplorerCommand::AddProjectReference)
+            .with(ExplorerCommand::AddAssemblyReference)
+            .with(ExplorerCommand::UpdatePackage)
+            .with(ExplorerCommand::UpdateAllPackages)
+            .with(ExplorerCommand::RemoveReference)
+            .with(ExplorerCommand::OpenOnNuget)
+            .with(ExplorerCommand::InstallAsDirect)
+            .with(ExplorerCommand::GoToProject)
+            .with(ExplorerCommand::UnloadProject)
+            .with(ExplorerCommand::UnloadOthers)
+            .with(ExplorerCommand::ReloadProject)
+            .with(ExplorerCommand::SaveAsFilter)
+            .with(ExplorerCommand::ShowUnloaded)
+            .with(ExplorerCommand::HideUnloaded)
+            .with(ExplorerCommand::ManageSolutionPackages)
+            .with(ExplorerCommand::ConvertToCentral)
     }
 
     pub fn all() -> Self {
@@ -215,6 +339,8 @@ pub struct MenuContext {
     pub is_busy: bool,
     /// The clicked project can be started: an executable.
     pub is_runnable: bool,
+    /// Opened from a solution filter (`.slnf`), and whether its unloaded projects show.
+    pub filter: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,7 +359,9 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         let enabled = match command {
             Paste => ctx.has_clipboard,
             SetAsStartup => !ctx.is_startup,
-            Build | Rebuild | Clean | RestorePackages => !ctx.is_busy,
+            Build | Rebuild | Clean | RestorePackages | UpdateAllPackages | InstallAsDirect => {
+                !ctx.is_busy
+            }
             _ => true,
         };
         MenuItem::Command { command, label: command.label(), icon: command.icon(), enabled }
@@ -247,8 +375,13 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
     let groups: Vec<Vec<MenuItem>> = match effective_kind(target.kind, ctx.solution_kind) {
         TargetKind::Solution => vec![
             commands(&[Build, Rebuild, Clean]),
-            commands(&[RestorePackages, ManagePackages]),
+            commands(&[RestorePackages, ManageSolutionPackages, ConvertToCentral]),
             commands(&[ConfigureStartup]),
+            match ctx.filter {
+                Some(true) => commands(&[SaveAsFilter, HideUnloaded]),
+                Some(false) => commands(&[SaveAsFilter, ShowUnloaded]),
+                None => commands(&[SaveAsFilter]),
+            },
             vec![add(&[NewProject, ExistingProject, NewSolutionFolder])],
             commands(&[Paste, RenameSolution]),
             commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
@@ -261,6 +394,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             let in_solution = ctx.solution_kind == SolutionKind::Solution;
             vec![
                 commands(&[Build, Rebuild, Clean]),
+                commands(&[ScopeToThis]),
                 vec![add(&[NewItem, NewFolder])],
                 commands(&[ManagePackages]),
                 match in_solution && ctx.is_runnable {
@@ -271,14 +405,25 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
                     true => commands(&[Paste, RemoveFromSolution]),
                     false => commands(&[Paste]),
                 },
+                match in_solution {
+                    true => commands(&[UnloadProject, UnloadOthers]),
+                    false => Vec::new(),
+                },
                 commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
+                commands(&[Properties]),
             ]
         }
+        TargetKind::UnloadedProject => vec![
+            commands(&[ReloadProject]),
+            commands(&[EditProjectFile, RemoveFromSolution]),
+            commands(&[CopyFullPath]),
+        ],
         TargetKind::MissingProject => {
             vec![commands(&[RemoveFromSolution]), commands(&[CopyFullPath])]
         }
         TargetKind::Folder => vec![
             vec![add(&[NewItem, NewFolder])],
+            commands(&[ScopeToThis]),
             commands(&[Cut, Copy, Paste, Delete, Rename]),
             commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
         ],
@@ -287,6 +432,24 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             commands(&[Cut, Copy, Paste, Delete, Rename]),
             commands(&[CopyFullPath, OpenInFileManager]),
         ],
+        // The dependency nodes are not files: nothing to rename, copy or delete.
+        TargetKind::Dependencies => vec![
+            commands(&[AddProjectReference, AddAssemblyReference, ManagePackages]),
+            commands(&[RestorePackages]),
+        ],
+        TargetKind::Packages => vec![commands(&[ManagePackages, UpdateAllPackages])],
+        TargetKind::Projects => vec![commands(&[AddProjectReference])],
+        TargetKind::Package => {
+            vec![commands(&[UpdatePackage, RemoveReference]), commands(&[OpenOnNuget])]
+        }
+        TargetKind::TransitivePackage => vec![commands(&[InstallAsDirect, OpenOnNuget])],
+        TargetKind::ProjectReference => vec![commands(&[GoToProject, RemoveReference])],
+        TargetKind::Assembly => vec![commands(&[RemoveReference, CopyFullPath])],
+        TargetKind::Framework | TargetKind::Analyzer => match target.path.as_os_str().is_empty() {
+            true => Vec::new(),
+            false => vec![commands(&[CopyFullPath])],
+        },
+        TargetKind::DependencyGroup => Vec::new(),
     };
     let items = groups.into_iter().flat_map(|group| [vec![Separator], group]).flatten().collect();
     prune(items, ctx.ready)
@@ -330,282 +493,4 @@ pub fn prune(items: Vec<MenuItem>, ready: Ready) -> Vec<MenuItem> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ExplorerCommand::*;
-
-    fn target(kind: TargetKind) -> Target {
-        Target { kind, path: PathBuf::from("/loja/Loja.Cli/Program.cs"), project: None }
-    }
-
-    fn context(ready: Ready, solution_kind: SolutionKind) -> MenuContext {
-        MenuContext {
-            ready,
-            has_clipboard: true,
-            solution_kind,
-            is_startup: false,
-            is_busy: false,
-            is_runnable: true,
-        }
-    }
-
-    /// The menu as text: commands by name, `-` for separators and `Adicionar[...]` for submenus.
-    fn outline(items: &[MenuItem]) -> Vec<String> {
-        items
-            .iter()
-            .map(|item| match item {
-                MenuItem::Command { command, .. } => format!("{command:?}"),
-                MenuItem::Submenu { label, items, .. } => {
-                    format!("{label}[{}]", outline(items).join(","))
-                }
-                MenuItem::Separator => "-".into(),
-            })
-            .collect()
-    }
-
-    fn menu(kind: TargetKind, ready: Ready, solution_kind: SolutionKind) -> Vec<String> {
-        outline(&menu_for(&target(kind), &context(ready, solution_kind)))
-    }
-
-    #[test]
-    fn solution_menu_follows_visual_studio_order() {
-        assert_eq!(
-            menu(TargetKind::Solution, Ready::all(), SolutionKind::Solution),
-            [
-                "Build",
-                "Rebuild",
-                "Clean",
-                "-",
-                "RestorePackages",
-                "ManagePackages",
-                "-",
-                "ConfigureStartup",
-                "-",
-                "Adicionar[NewProject,ExistingProject,NewSolutionFolder]",
-                "-",
-                "Paste",
-                "RenameSolution",
-                "-",
-                "CopyFullPath",
-                "OpenInFileManager",
-                "OpenInTerminal",
-            ]
-        );
-    }
-
-    #[test]
-    fn solution_folder_menu_only_adds() {
-        assert_eq!(
-            menu(TargetKind::SolutionFolder, Ready::all(), SolutionKind::Solution),
-            ["Adicionar[NewProject,ExistingProject,NewSolutionFolder]"]
-        );
-    }
-
-    #[test]
-    fn project_menu_follows_visual_studio_order() {
-        assert_eq!(
-            menu(TargetKind::Project, Ready::all(), SolutionKind::Solution),
-            [
-                "Build",
-                "Rebuild",
-                "Clean",
-                "-",
-                "Adicionar[NewItem,NewFolder]",
-                "-",
-                "ManagePackages",
-                "-",
-                "SetAsStartup",
-                "EditProjectFile",
-                "-",
-                "Paste",
-                "RemoveFromSolution",
-                "-",
-                "CopyFullPath",
-                "OpenInFileManager",
-                "OpenInTerminal",
-            ]
-        );
-    }
-
-    #[test]
-    fn missing_project_only_removes_or_copies_the_path() {
-        assert_eq!(
-            menu(TargetKind::MissingProject, Ready::all(), SolutionKind::Solution),
-            ["RemoveFromSolution", "-", "CopyFullPath"]
-        );
-        let ready = Ready::only_open().with(CopyFullPath);
-        assert_eq!(
-            menu(TargetKind::MissingProject, ready, SolutionKind::Solution),
-            ["CopyFullPath"]
-        );
-    }
-
-    #[test]
-    fn folder_menu_follows_visual_studio_order() {
-        assert_eq!(
-            menu(TargetKind::Folder, Ready::all(), SolutionKind::Solution),
-            [
-                "Adicionar[NewItem,NewFolder]",
-                "-",
-                "Cut",
-                "Copy",
-                "Paste",
-                "Delete",
-                "Rename",
-                "-",
-                "CopyFullPath",
-                "OpenInFileManager",
-                "OpenInTerminal",
-            ]
-        );
-    }
-
-    #[test]
-    fn file_menu_follows_visual_studio_order() {
-        assert_eq!(
-            menu(TargetKind::File, Ready::all(), SolutionKind::Solution),
-            [
-                "Open",
-                "-",
-                "Cut",
-                "Copy",
-                "Paste",
-                "Delete",
-                "Rename",
-                "-",
-                "CopyFullPath",
-                "OpenInFileManager",
-            ]
-        );
-    }
-
-    #[test]
-    fn only_open_is_ready_at_first() {
-        assert_eq!(menu(TargetKind::File, Ready::only_open(), SolutionKind::Solution), ["Open"]);
-        for kind in [
-            TargetKind::Solution,
-            TargetKind::SolutionFolder,
-            TargetKind::Project,
-            TargetKind::MissingProject,
-            TargetKind::Folder,
-        ] {
-            assert!(menu(kind, Ready::only_open(), SolutionKind::Solution).is_empty(), "{kind:?}");
-        }
-    }
-
-    #[test]
-    fn folder_opened_as_solution_gets_the_folder_menu() {
-        assert_eq!(
-            menu(TargetKind::Solution, Ready::all(), SolutionKind::Folder),
-            menu(TargetKind::Folder, Ready::all(), SolutionKind::Solution)
-        );
-    }
-
-    #[test]
-    fn standalone_project_has_no_solution_items() {
-        let items = menu(TargetKind::Project, Ready::all(), SolutionKind::Project);
-        assert!(!items.iter().any(|item| item == "SetAsStartup" || item == "RemoveFromSolution"));
-        assert!(items.iter().any(|item| item == "EditProjectFile"));
-    }
-
-    #[test]
-    fn paste_waits_for_the_clipboard_and_startup_is_not_set_twice() {
-        let ctx = MenuContext {
-            ready: Ready::all(),
-            has_clipboard: false,
-            solution_kind: SolutionKind::Solution,
-            is_startup: true,
-            is_busy: false,
-            is_runnable: true,
-        };
-        let items = menu_for(&target(TargetKind::Project), &ctx);
-        let enabled = |wanted: ExplorerCommand| {
-            items.iter().find_map(|item| match item {
-                MenuItem::Command { command, enabled, .. } if *command == wanted => Some(*enabled),
-                _ => None,
-            })
-        };
-        assert_eq!(enabled(Paste), Some(false));
-        assert_eq!(enabled(SetAsStartup), Some(false));
-        assert_eq!(enabled(Build), Some(true));
-    }
-
-    #[test]
-    fn only_executables_can_be_the_startup_project() {
-        let mut ctx = MenuContext {
-            ready: Ready::all(),
-            has_clipboard: false,
-            solution_kind: SolutionKind::Solution,
-            is_startup: false,
-            is_busy: false,
-            is_runnable: false,
-        };
-        let offers = |ctx: &MenuContext| {
-            menu_for(&target(TargetKind::Project), ctx)
-                .iter()
-                .any(|item| matches!(item, MenuItem::Command { command: SetAsStartup, .. }))
-        };
-        assert!(!offers(&ctx));
-        ctx.is_runnable = true;
-        assert!(offers(&ctx));
-    }
-
-    #[test]
-    fn build_commands_wait_while_something_builds_or_runs() {
-        let ctx = MenuContext {
-            ready: Ready::all(),
-            has_clipboard: false,
-            solution_kind: SolutionKind::Solution,
-            is_startup: false,
-            is_busy: true,
-            is_runnable: true,
-        };
-        let items = menu_for(&target(TargetKind::Solution), &ctx);
-        let enabled = |wanted: ExplorerCommand| {
-            items.iter().find_map(|item| match item {
-                MenuItem::Command { command, enabled, .. } if *command == wanted => Some(*enabled),
-                _ => None,
-            })
-        };
-        for command in [Build, Rebuild, Clean, RestorePackages] {
-            assert_eq!(enabled(command), Some(false), "{command:?}");
-        }
-        assert_eq!(enabled(ManagePackages), Some(true));
-        assert_eq!(enabled(CopyFullPath), Some(true));
-    }
-
-    #[test]
-    fn prune_drops_unready_items_empty_submenus_and_extra_separators() {
-        let command = |command: ExplorerCommand| MenuItem::Command {
-            command,
-            label: command.label(),
-            icon: command.icon(),
-            enabled: true,
-        };
-        let items = vec![
-            MenuItem::Separator,
-            command(Build),
-            MenuItem::Separator,
-            MenuItem::Separator,
-            MenuItem::Submenu {
-                label: "Adicionar",
-                icon: AppIcon::Add,
-                items: vec![command(NewItem)],
-            },
-            MenuItem::Separator,
-            command(Open),
-            MenuItem::Separator,
-            command(Delete),
-            MenuItem::Separator,
-        ];
-        assert_eq!(outline(&prune(items, Ready::only_open())), ["Open"]);
-    }
-
-    #[test]
-    fn ready_marks_each_command_on_its_own() {
-        let ready = Ready::only_open().with(Delete);
-        assert!(ready.is(Open) && ready.is(Delete));
-        assert!(!ready.is(Rename));
-        assert!(ExplorerCommand::ALL.iter().all(|command| Ready::all().is(*command)));
-    }
-}
+mod tests;

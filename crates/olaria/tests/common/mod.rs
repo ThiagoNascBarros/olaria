@@ -34,8 +34,13 @@ for arg; do
   case "$prev" in --output) out=$arg ;; --name) name=$arg ;; esac
   prev=$arg
 done
+case "$*" in *--dry-run*) echo "File actions would have been taken:"; echo "  Create: ./$name.csproj"
+  echo "  Create: ./Program.cs"; exit 0 ;; esac
 case "$1 $2" in
-  "--version ") echo 10.0.116 ;;
+  "--version ") v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' global.json 2>/dev/null | head -n 1)
+    case "${v:-10.0.116}" in 8.0.404|10.0.116) echo "${v:-10.0.116}" ;;
+      *) echo "SDK $v não encontrado" >&2; exit 145 ;; esac ;;
+  "--list-sdks ") printf '8.0.404 [/usr/share/dotnet/sdk]\n10.0.116 [/usr/lib/dotnet/sdk]\n' ;;
   "new sln") echo "<Solution></Solution>" > "$out/$name.slnx"; echo "solução criada" ;;
   "new console") mkdir -p "$out"; echo "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>" > "$out/$name.csproj"
     printf '\357\273\277Console.WriteLine("Hello, World!");\n' > "$out/Program.cs"; echo "projeto criado" ;;
@@ -43,7 +48,19 @@ case "$1 $2" in
       add) sed -i "s#</Solution>#<Project Path=\"$4\" /></Solution>#" "$2"; echo "projeto adicionado" ;;
       remove) sed -i "s#<Project Path=\"$4\" />##" "$2"; echo "projeto removido" ;;
     esac ;;
+  restore*) d=$(dirname "$0")
+    [ -f "$d/restore-falha" ] && { touch "$d/restore.falhou"; echo "error NU1101: pacote não encontrado" >&2; exit 1; }
+    [ -f "$d/restore-401" ] && [ -z "$NuGetPackageSourceCredentials_Empresa" ] && {
+      echo "error NU1301: https://pacotes.empresa/v3/index.json 401 (Unauthorized)" >&2; exit 1; }
+    echo "restauração concluída" ;;
+  "nuget "*) echo "$*" >> "$(dirname "$0")/nuget.log" ;;
+  "package search") cat "$(dirname "$0")/search.json" ;;
+  "list "*) cat "$(dirname "$0")/audit$4.json" || exit 1 ;;
   build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
+  msbuild*) case "$*" in
+      *getProperty:LangVersion*) echo '{"Properties":{"LangVersion":"preview","Optimize":"false"}}' ;;
+      *) echo "comando inesperado: $*" >&2; exit 1 ;;
+    esac ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
 esac
 "#;
@@ -272,6 +289,23 @@ impl Ui {
     }
 
     /// Clicks the element with this accessible name.
+    /// "Criar um projeto" (or "Novo projeto..." already clicked): waits for the templates and goes
+    /// to "Configurar seu novo projeto" with the console app chosen.
+    pub fn start_new_project(&mut self) {
+        if !self.shows("Pesquisar modelos") {
+            self.click("Criar um projeto");
+        }
+        self.wait_until("os modelos aparecerem", |ui| ui.shows("Aplicativo do Console C#"));
+        self.click("Próximo");
+    }
+
+    /// From "Configurar seu novo projeto": "Próximo", then "Criar" (or "Adicionar").
+    pub fn finish_new_project(&mut self) {
+        self.click("Próximo");
+        let create = if self.shows("Adicionar") { "Adicionar" } else { "Criar" };
+        self.click(create);
+    }
+
     pub fn click(&mut self, label: &str) {
         self.click_times(label, 1);
     }
@@ -310,6 +344,13 @@ impl Ui {
             window.dispatch_event(PlatformInput::MouseDown(down), cx);
             window.dispatch_event(PlatformInput::MouseUp(up), cx);
         });
+        self.settle();
+    }
+
+    /// Rests the pointer on the element with this accessible name, so that its hint shows.
+    pub fn hover(&mut self, label: &str) {
+        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        self.with(|window, cx| window.pointer_move(position, None, cx));
         self.settle();
     }
 

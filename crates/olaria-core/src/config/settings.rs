@@ -41,6 +41,8 @@ pub struct Settings {
     /// Size of the code, as a percentage, on top of the scale.
     pub editor_zoom: u16,
     pub auto_save: AutoSave,
+    /// "Acompanhar item ativo": the solution tree selects the file of each tab switched to.
+    pub track_active: bool,
     /// Options › Editor de Texto.
     pub editor: EditorOptions,
 }
@@ -140,6 +142,7 @@ impl Default for Settings {
             editor_zoom: 100,
             auto_save: AutoSave::default(),
             editor: EditorOptions::default(),
+            track_active: false,
         }
     }
 }
@@ -203,6 +206,11 @@ impl AppDirs {
 
     pub fn recent_file(&self) -> PathBuf {
         self.state.join("recent.json")
+    }
+
+    /// "Modelos de projeto recentes" of the new project screen.
+    pub fn recent_templates_file(&self) -> PathBuf {
+        self.state.join("recent-templates.json")
     }
 }
 

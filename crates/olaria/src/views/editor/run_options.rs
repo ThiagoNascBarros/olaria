@@ -35,7 +35,11 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.run_options = options;
+        let before = self.run_choice.build_config();
         self.run_choice = choice;
+        if self.run_choice.build_config() != before {
+            cx.emit(super::EditorEvent::ConfigChosen);
+        }
         self.fix_run_choice();
         self.follow_selection(cx);
         self.sync_explorer_startup(cx);
@@ -140,9 +144,6 @@ impl EditorView {
             checked,
             change,
         };
-        let configurations = [("Debug", false), ("Release", true)].map(|(name, release)| {
-            item(name.into(), choice.release == release, RunChoice { release, ..choice.clone() })
-        });
         let projects = self.run_options.projects.iter().map(|project| {
             let change = RunChoice {
                 project: Some(project.file.clone()),
@@ -164,6 +165,7 @@ impl EditorView {
         let is_active = self.running || self.busy.is_some();
         let debugger = self.debugger.read(cx);
         let (is_debugging, is_stopped) = (debugger.is_active(), debugger.stopped().is_some());
+        let lists = self.render_config_lists(cx);
         let command =
             |id: &'static str, icon: AppIcon, label: &'static str, action: Box<dyn Action>| {
                 Button::new(id)
@@ -175,15 +177,9 @@ impl EditorView {
                     .disabled(!is_stopped)
                     .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
             };
-        let configuration = if choice.release { "Release" } else { "Debug" };
         h_flex()
             .gap_1p5()
-            .child(menu(
-                "run-configuration",
-                configuration.into(),
-                "Configuração",
-                configurations.to_vec(),
-            ))
+            .child(lists)
             .when(projects.len() > 1, |bar| {
                 let label = project.clone().unwrap_or_default();
                 bar.child(menu("run-project", label, "Projeto de inicialização", projects))

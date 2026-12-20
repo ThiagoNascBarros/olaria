@@ -6,7 +6,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::dotnet::{Dotnet, DotnetError};
+use crate::dotnet::{
+    Dotnet, DotnetError,
+    templates::instantiate::{TemplateChoice, dry_run_files},
+};
 
 const MAX_NAME: usize = 100;
 const RESERVED: [&str; 22] = [
@@ -75,15 +78,14 @@ pub fn parse_location(text: &str, home: &Path) -> Result<PathBuf, LocationError>
     }
 }
 
-/// What the user asked for on the "Criar um projeto" screen.
+/// What the user asked for on the "Criar um novo projeto" screens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewProject {
     pub name: String,
     pub location: PathBuf,
     /// `None` puts the solution and the project in the same folder, named after the project.
     pub solution: Option<String>,
-    pub use_program_main: bool,
-    pub aot: bool,
+    pub template: TemplateChoice,
 }
 
 /// Paths that will be created.
@@ -123,7 +125,11 @@ impl NewProject {
         };
         Layout {
             solution_file: root.join(format!("{}.slnx", self.solution_name())),
-            project_file: project_dir.join(format!("{}.csproj", self.name)),
+            project_file: project_dir.join(format!(
+                "{}.{}",
+                self.name,
+                self.template.project_extension()
+            )),
             project_dir,
             root: root.to_path_buf(),
         }
@@ -169,22 +175,20 @@ impl NewProject {
         new_solution.extend(["--output".into(), ".".into()]);
         dotnet.run(&new_solution, &temp.root, on_line)?;
 
-        let mut new_project = args(&["new", "console", "--language", "C#", "--no-restore"]);
-        new_project.extend(["--framework".into(), framework.into()]);
-        new_project.extend(["--name".into(), self.name.clone().into()]);
-        new_project.extend(["--output".into(), project_dir.into()]);
-        if self.use_program_main {
-            new_project.push("--use-program-main".into());
-        }
-        if self.aot {
-            new_project.push("--aot".into());
-        }
+        let new_project = self.template.args(&self.name, project_dir, Some(&framework));
         dotnet.run(&new_project, &temp.root, on_line)?;
 
+        // Some templates create more than one project (Blazor with WebAssembly makes `.Client`).
+        let mut projects = project_files(&temp.root.join(project_dir), &temp.root);
+        projects.sort();
+        let main = temp.project_file.strip_prefix(&temp.root).unwrap_or(&temp.project_file);
         let mut add = args(&["sln"]);
         add.push(format!("{}.slnx", self.solution_name()).into());
         add.push("add".into());
-        add.push(PathBuf::from(project_dir).join(format!("{}.csproj", self.name)).into());
+        add.push(main.into());
+        for project in projects.iter().filter(|project| project.as_path() != main) {
+            add.push(project.into());
+        }
         dotnet.run(&add, &temp.root, on_line)?;
 
         // `rename` would accept an empty folder created by another program in the meantime, which
@@ -192,6 +196,55 @@ impl NewProject {
         fs::rename(&temp.root, &target.root).map_err(io_error(&target.root))?;
         Ok(target)
     }
+}
+
+impl NewProject {
+    /// Files that `dotnet new` would create, relative to the project folder, without creating
+    /// anything (`--dry-run`).
+    pub fn dry_run(&self, dotnet: &Dotnet) -> Result<Vec<String>, CreateError> {
+        validate_name(&self.name)?;
+        let existing = self.location.ancestors().find(|path| path.is_dir());
+        let cwd = existing.unwrap_or(Path::new("/"));
+        let framework = dotnet.sdk_version(cwd)?.framework();
+        let mut args = self.template.args(&self.name, ".", Some(&framework));
+        args.push("--dry-run".into());
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let english = dotnet.clone().with_variable("DOTNET_CLI_UI_LANGUAGE", "en");
+        Ok(dry_run_files(&english.capture(&args, cwd)?))
+    }
+
+    /// The file to open after creating: the first primary output that is not a project, or
+    /// `Program.cs`, if it exists.
+    pub fn main_file(&self, layout: &Layout) -> Option<PathBuf> {
+        let is_project = |path: &str| path.ends_with("proj");
+        self.template
+            .primary_outputs
+            .iter()
+            .filter(|path| !is_project(path))
+            .map(|path| layout.project_dir.join(path))
+            .chain([layout.project_dir.join("Program.cs")])
+            .find(|path| path.is_file())
+    }
+}
+
+/// Project files under `dir`, relative to `base` (the solution folder).
+fn project_files(dir: &Path, base: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else { continue };
+        for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+            let name = path.file_name().and_then(std::ffi::OsStr::to_str).unwrap_or("");
+            if path.is_dir() && !matches!(name, "bin" | "obj" | "node_modules") {
+                pending.push(path);
+            } else if [".csproj", ".fsproj", ".vbproj"].iter().any(|ext| name.ends_with(ext)) {
+                let relative = path.strip_prefix(base).unwrap_or(&path);
+                found.push(relative.to_path_buf());
+            }
+        }
+    }
+    found
 }
 
 fn args(list: &[&str]) -> Vec<OsString> {
@@ -207,8 +260,7 @@ mod tests {
             name: "App".into(),
             location: "/tmp/x".into(),
             solution: solution.map(Into::into),
-            use_program_main: false,
-            aot: false,
+            template: TemplateChoice::console(),
         }
     }
 

@@ -45,7 +45,7 @@ pub(super) fn folder_of(target: &Target) -> Option<PathBuf> {
         TargetKind::Project => target.path.parent().map(Path::to_path_buf),
         TargetKind::Folder | TargetKind::Solution => Some(target.path.clone()),
         TargetKind::File => target.path.parent().map(Path::to_path_buf),
-        TargetKind::SolutionFolder | TargetKind::MissingProject => None,
+        _ => None,
     }
 }
 

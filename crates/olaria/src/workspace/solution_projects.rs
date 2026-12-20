@@ -53,7 +53,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let solution_file = editor.read(cx).solution().path.clone();
+        let solution_file = editor.read(cx).solution().solution_file().to_path_buf();
         let adding = AddTo { solution_file, folder: folder_of(&target) };
         self.show_new_project(window, cx);
         if let Some(view) = self.new_project().cloned() {
@@ -74,6 +74,8 @@ impl Workspace {
         view.update(cx, |view, cx| {
             view.set_status(CreateStatus::Running("Iniciando o dotnet...".into()), cx);
         });
+        self.remember_template(&project);
+        let request = project.clone();
         let dotnet = self.dotnet.clone();
         let (sender, lines) = async_channel::unbounded();
         let creation = cx.background_spawn({
@@ -99,9 +101,17 @@ impl Workspace {
                         this.show(Screen::Editor, window, cx);
                         this.log_lines(log, cx);
                         this.after_solution_change(Some(csproj.clone()), window, cx);
-                        if let Some(editor) = this.editor().cloned() {
-                            let program = csproj.with_file_name("Program.cs");
-                            this.open_file(&editor, program, None, window, cx);
+                        let dir = csproj.parent().unwrap_or(&csproj).to_path_buf();
+                        let main = request
+                            .template
+                            .primary_outputs
+                            .iter()
+                            .filter(|path| !path.ends_with("proj"))
+                            .map(|path| dir.join(path))
+                            .chain([dir.join("Program.cs")])
+                            .find(|path| path.is_file());
+                        if let (Some(editor), Some(main)) = (this.editor().cloned(), main) {
+                            this.open_file(&editor, main, None, window, cx);
                         }
                     })
                     .ok();
@@ -124,7 +134,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let solution_file = editor.read(cx).solution().path.clone();
+        let solution_file = editor.read(cx).solution().solution_file().to_path_buf();
         let folder = folder_of(&target);
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -193,7 +203,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let solution_file = editor.read(cx).solution().path.clone();
+        let solution_file = editor.read(cx).solution().solution_file().to_path_buf();
         let csproj = target.path;
         let name = csproj.file_stem().map(|stem| stem.to_string_lossy().into_owned());
         let name = name.unwrap_or_default();
@@ -284,19 +294,30 @@ impl Workspace {
     ) {
         let Some(editor) = self.editor().cloned() else { return };
         let path = editor.read(cx).solution().path.clone();
-        let solution = match Solution::open(&path) {
-            Ok(solution) => solution,
-            Err(error) => return notify_error(error.to_string(), window, cx),
-        };
-        editor.update(cx, |editor, cx| {
-            editor.set_solution(solution, cx);
-            if let Some(reveal) = reveal {
-                editor.explorer().update(cx, |explorer, cx| explorer.reveal(reveal, cx));
-            }
-        });
-        let choice = editor.read(cx).run_choice().clone();
-        self.load_run_options(&editor, choice, cx);
-        self.schedule_session_save(cx);
+        // Reading the solution touches the disk, so it happens in the background (issue #36).
+        let reading = cx.background_spawn(async move { Solution::open(&path) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = reading.await;
+            this.update_in(cx, |this, window, cx| {
+                let solution = match result {
+                    Ok(solution) => solution,
+                    Err(error) => return notify_error(error.to_string(), window, cx),
+                };
+                editor.update(cx, |editor, cx| {
+                    editor.set_solution(solution, cx);
+                    if let Some(reveal) = reveal {
+                        editor.explorer().update(cx, |explorer, cx| explorer.reveal(reveal, cx));
+                    }
+                });
+                let choice = editor.read(cx).run_choice().clone();
+                this.load_run_options(&editor, choice, cx);
+                this.refresh_dependencies(cx);
+                this.load_configs(cx);
+                this.schedule_session_save(cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 }
 
