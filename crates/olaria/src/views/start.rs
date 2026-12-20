@@ -229,7 +229,7 @@ fn emit(
 fn icon_for(entry: &RecentEntry, cx: &App) -> (AppIcon, Hsla) {
     let colors = accents(cx);
     match entry.path.extension().and_then(OsStr::to_str) {
-        Some("sln" | "slnx") => (AppIcon::Branches, colors.clay),
+        Some("sln" | "slnx" | "slnf") => (AppIcon::Branches, colors.clay),
         Some("csproj") => (AppIcon::Project, colors.teal),
         _ => (AppIcon::Folder, colors.amber),
     }
@@ -312,7 +312,7 @@ impl Render for StartView {
                                     "open-project",
                                     AppIcon::FolderOpen,
                                     "Abrir um projeto ou solução",
-                                    "Abrir um arquivo .sln, .slnx ou .csproj",
+                                    "Abrir um arquivo .sln, .slnx, .slnf ou .csproj",
                                     StartEvent::OpenProject,
                                     cx,
                                 ))

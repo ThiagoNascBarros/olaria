@@ -99,6 +99,7 @@ enum NodeKind {
     SolutionFolder,
     Project,
     MissingProject,
+    UnloadedProject,
     Folder,
     File,
     /// The folder could not be read.
@@ -163,6 +164,8 @@ pub struct ExplorerPanel {
     clipboard: Option<Clip>,
     /// A build or a program is running.
     busy: bool,
+    /// "Mostrar projetos descarregados" of a solution filter.
+    show_unloaded: bool,
     /// The project Start runs, shown in bold, and the projects that can run.
     startup: Option<PathBuf>,
     runnable: Vec<PathBuf>,
@@ -224,6 +227,7 @@ impl ExplorerPanel {
             naming: None,
             clipboard: None,
             busy: false,
+            show_unloaded: false,
             startup: None,
             runnable: Vec::new(),
             filtering: Filtering::new(search),
@@ -377,6 +381,8 @@ impl ExplorerPanel {
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let mut builder = Builder {
+            unloaded: &self.solution.unloaded,
+            hide_unloaded: self.solution.base.is_some() && !self.show_unloaded,
             dirs: &self.dirs,
             dependencies: &self.dependencies,
             expanded: &self.expanded,
@@ -540,6 +546,7 @@ impl ExplorerPanel {
             NodeKind::SolutionFolder => TargetKind::SolutionFolder,
             NodeKind::Project => TargetKind::Project,
             NodeKind::MissingProject => TargetKind::MissingProject,
+            NodeKind::UnloadedProject => TargetKind::UnloadedProject,
             NodeKind::Folder => TargetKind::Folder,
             NodeKind::File => TargetKind::File,
             NodeKind::Dependency(kind) => kind,
@@ -558,6 +565,7 @@ impl ExplorerPanel {
             is_startup: self.startup.as_ref() == Some(&target.path),
             is_runnable: self.runnable.contains(&target.path),
             is_busy: self.busy,
+            filter: self.solution.base.is_some().then_some(self.show_unloaded),
         }
     }
 
@@ -590,6 +598,9 @@ impl ExplorerPanel {
     fn run(&mut self, command: ExplorerCommand, target: Target, cx: &mut Context<Self>) {
         if command == ExplorerCommand::GoToProject {
             return self.select_project(&target.path, cx);
+        }
+        if matches!(command, ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded) {
+            self.set_show_unloaded(command == ExplorerCommand::ShowUnloaded, cx);
         }
         if command == ExplorerCommand::ScopeToThis {
             let id = self.nodes.iter().find(|(_, node)| {
@@ -637,12 +648,13 @@ fn icon_for(node: &Node, cx: &App) -> (AppIcon, Hsla) {
         }
         NodeKind::Project => (AppIcon::Project, colors.teal),
         NodeKind::MissingProject => (AppIcon::Warning, colors.amber),
+        NodeKind::UnloadedProject => (AppIcon::Project, cx.theme().muted_foreground),
         NodeKind::Error => (AppIcon::Error, cx.theme().danger),
         NodeKind::File => match node.path.extension().and_then(OsStr::to_str) {
             Some("cs") => (AppIcon::DocumentText, colors.teal),
             Some("csproj" | "props" | "targets") => (AppIcon::Project, colors.teal),
             Some("json") => (AppIcon::Braces, colors.olive),
-            Some("sln" | "slnx") => (AppIcon::Branches, colors.clay),
+            Some("sln" | "slnx" | "slnf") => (AppIcon::Branches, colors.clay),
             _ => (AppIcon::Document, cx.theme().muted_foreground),
         },
     }
@@ -840,7 +852,10 @@ impl Render for ExplorerPanel {
                                     .ok()
                                     .flatten();
                                 let Some((target, items)) = found else { return menu };
-                                let menu = menu.action_context(focus_handle.clone());
+                                // A project menu is long: the window's height, not half of it,
+                                // as Visual Studio shows it whole.
+                                let height = window.viewport_size().height - gpui_kit::px(16.);
+                                let menu = menu.action_context(focus_handle.clone()).max_h(height);
                                 fill_menu(menu, &items, &explorer, &target, window, cx)
                             },
                         ),

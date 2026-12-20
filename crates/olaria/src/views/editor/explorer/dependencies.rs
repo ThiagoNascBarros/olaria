@@ -342,3 +342,17 @@ impl ExplorerPanel {
             .collect()
     }
 }
+
+impl ExplorerPanel {
+    pub fn show_unloaded(&self) -> bool {
+        self.show_unloaded
+    }
+
+    /// "Mostrar projetos descarregados" of a solution filter.
+    pub fn set_show_unloaded(&mut self, show: bool, cx: &mut Context<Self>) {
+        if self.show_unloaded != show {
+            self.show_unloaded = show;
+            self.rebuild(cx);
+        }
+    }
+}

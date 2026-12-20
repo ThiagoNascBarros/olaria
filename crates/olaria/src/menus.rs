@@ -182,6 +182,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
             item(AppIcon::Refresh, blue, "Recompilar tudo", Box::new(Rebuild)),
             item(AppIcon::Broom, gray, "Limpar", Box::new(Clean)),
+            line(),
+            item(
+                AppIcon::Settings,
+                gray,
+                "Gerenciador de Configurações...",
+                Box::new(ConfigurationManager),
+            ),
         ],
         vec![
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),

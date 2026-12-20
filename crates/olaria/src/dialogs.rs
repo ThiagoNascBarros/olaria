@@ -244,6 +244,16 @@ pub async fn ask_text(
     receiver.recv().await.ok()
 }
 
+/// "Usar o mais novo instalado" when `global.json` has nothing but the SDK.
+pub async fn confirm_delete_global_json(cx: &mut AsyncWindowContext) -> bool {
+    let message = "O global.json só fixa o SDK. Sem essa parte ele fica vazio e será excluído.";
+    let choices = vec![
+        Choice::new("Cancelar", Tone::Neutral, false),
+        Choice::new("Excluir global.json", Tone::Danger, true),
+    ];
+    ask("Usar o mais novo SDK instalado", message, choices, cx).await == Some(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,7 @@
 //! Builds the tree from the solution, the folders read and the filter's result.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -25,6 +25,9 @@ pub(super) struct Builder<'a> {
     pub(super) dirs: &'a HashMap<PathBuf, Result<Vec<DirEntry>, SharedString>>,
     /// What each project uses, by its `.csproj`, for the "Dependências" node.
     pub(super) dependencies: &'a HashMap<PathBuf, Dependencies>,
+    /// Projects that are not loaded, and whether a solution filter hides them.
+    pub(super) unloaded: &'a BTreeSet<PathBuf>,
+    pub(super) hide_unloaded: bool,
     pub(super) expanded: &'a HashSet<SharedString>,
     /// While searching or filtering: what to show instead of the folders read.
     pub(super) shown: Option<&'a Shown>,
@@ -57,7 +60,9 @@ impl Builder<'_> {
     ) -> TreeItem {
         let label = label.into();
         let project = match kind {
-            NodeKind::Project | NodeKind::MissingProject => Some(path.to_path_buf()),
+            NodeKind::Project | NodeKind::MissingProject | NodeKind::UnloadedProject => {
+                Some(path.to_path_buf())
+            }
             _ => self.project.clone(),
         };
         let mut children = children;
@@ -77,7 +82,11 @@ impl Builder<'_> {
         self.nodes.insert(id.clone(), node);
         let is_folder = !matches!(
             kind,
-            NodeKind::File | NodeKind::Error | NodeKind::MissingProject | NodeKind::Pending
+            NodeKind::File
+                | NodeKind::Error
+                | NodeKind::MissingProject
+                | NodeKind::UnloadedProject
+                | NodeKind::Pending
         );
         let is_open = self.is_open(&id);
         TreeItem::new(id, label).folder(is_folder).expanded(is_open).children(children)
@@ -111,6 +120,23 @@ impl Builder<'_> {
                     if !is_shown && !always {
                         return None;
                     }
+                }
+                if self.unloaded.contains(&project.file) {
+                    if self.hide_unloaded {
+                        return None;
+                    }
+                    let label = format!("{} (descarregado)", project.name);
+                    let item = self.item(
+                        id.clone(),
+                        label,
+                        NodeKind::UnloadedProject,
+                        &project.file,
+                        vec![],
+                    );
+                    if let Some(node) = self.nodes.get_mut(&id) {
+                        node.extra.faded = true;
+                    }
+                    return Some(item);
                 }
                 if !project.exists {
                     let label = format!("{} (não encontrado)", project.name);

@@ -3,6 +3,7 @@
 mod autosave;
 mod clipboard;
 mod closing;
+mod configs;
 mod debug;
 mod delete;
 mod dependencies;
@@ -22,11 +23,13 @@ mod project_properties;
 mod rename;
 mod render;
 mod run;
+mod sdk;
 mod session;
 mod solution_projects;
 mod start;
 mod startup;
 mod testing;
+mod unloading;
 
 use std::{
     collections::HashMap,
@@ -116,6 +119,7 @@ pub struct Workspace {
     tree_search: explorer_filter::TreeSearch,
     templates: new_project::Templates,
     dependencies: dependencies::DependencyState,
+    configs: configs::ConfigState,
     /// "Gerenciador de Referências" while it is open.
     reference_manager:
         Option<(Entity<crate::views::reference_manager::ReferenceManager>, Subscription)>,
@@ -188,6 +192,7 @@ impl Workspace {
             recents: RecentStore::new(dirs.recent_file()),
             templates: new_project::Templates::new(dirs.recent_templates_file()),
             dependencies: Default::default(),
+            configs: Default::default(),
             reference_manager: None,
             recents_revision: 0,
             dirs,
@@ -294,6 +299,11 @@ impl Workspace {
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
             EditorEvent::Log(line) => self.log(line.clone(), cx),
             EditorEvent::UndoReference => self.undo_reference(editor, window, cx),
+            EditorEvent::SdkChosen(version) => {
+                self.choose_sdk(editor, version.clone(), window, cx);
+            }
+            EditorEvent::ConfigChosen => self.on_config_chosen(cx),
+            EditorEvent::ConfigManager => self.show_config_manager(window, cx),
             EditorEvent::ApplyEdits(edits, before) => {
                 self.apply_file_edits(edits.clone(), before, window, cx);
             }

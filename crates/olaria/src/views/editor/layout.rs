@@ -137,6 +137,7 @@ impl EditorView {
             .text_color(cx.theme().muted_foreground)
             .children(undo);
         let language = self.language.clone();
+        let sdk = self.render_sdk(cx);
         let branch = self.git.read(cx).status().map(|status| {
             let name = status.branch.clone().unwrap_or_else(|| "sem branch".into());
             h_flex()
@@ -155,6 +156,7 @@ impl EditorView {
                 })
                 .child(div().flex_1())
                 .children(branch)
+                .children(sdk)
                 .child(language);
         };
         let (line, column) = active.cursor(cx);
@@ -182,6 +184,7 @@ impl EditorView {
         bar.child(idle)
             .child(div().flex_1())
             .children(branch)
+            .children(sdk)
             .child(language)
             .child(format!("Ln {line}, Col {column}"))
             .child(self.render_zoom())
