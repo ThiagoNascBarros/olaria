@@ -48,7 +48,13 @@ case "$1 $2" in
       add) sed -i "s#</Solution>#<Project Path=\"$4\" /></Solution>#" "$2"; echo "projeto adicionado" ;;
       remove) sed -i "s#<Project Path=\"$4\" />##" "$2"; echo "projeto removido" ;;
     esac ;;
-  restore*) echo "restauração concluída" ;;
+  restore*) d=$(dirname "$0")
+    [ -f "$d/restore-falha" ] && { touch "$d/restore.falhou"; echo "error NU1101: pacote não encontrado" >&2; exit 1; }
+    [ -f "$d/restore-401" ] && [ -z "$NuGetPackageSourceCredentials_Empresa" ] && {
+      echo "error NU1301: https://pacotes.empresa/v3/index.json 401 (Unauthorized)" >&2; exit 1; }
+    echo "restauração concluída" ;;
+  "nuget "*) echo "$*" >> "$(dirname "$0")/nuget.log" ;;
+  "package search") cat "$(dirname "$0")/search.json" ;;
   "list "*) cat "$(dirname "$0")/audit$4.json" || exit 1 ;;
   build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
   msbuild*) case "$*" in

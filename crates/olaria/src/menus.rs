@@ -220,6 +220,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Cube, clay, "Pacotes NuGet", Box::new(ManagePackages)),
+            item(
+                AppIcon::Cube,
+                clay,
+                "Pacotes NuGet da solução...",
+                Box::new(ManageSolutionPackages),
+            ),
             item(AppIcon::Console, gray, "Novo terminal", Box::new(NewTerminal)),
             item(AppIcon::Send, blue, "Enviar requisição HTTP", Box::new(SendRequest)),
         ],

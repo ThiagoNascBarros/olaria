@@ -43,6 +43,7 @@ actions!([
     ShowHistory,
     NewTerminal,
     ManagePackages,
+    ManageSolutionPackages,
     ConfigurationManager,
     UseSystemTheme,
     UseLightTheme,

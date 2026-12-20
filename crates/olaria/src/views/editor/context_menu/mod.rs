@@ -111,10 +111,12 @@ pub enum ExplorerCommand {
     SaveAsFilter,
     ShowUnloaded,
     HideUnloaded,
+    ManageSolutionPackages,
+    ConvertToCentral,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 42] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -155,6 +157,8 @@ impl ExplorerCommand {
         Self::SaveAsFilter,
         Self::ShowUnloaded,
         Self::HideUnloaded,
+        Self::ManageSolutionPackages,
+        Self::ConvertToCentral,
     ];
 
     pub fn label(self) -> &'static str {
@@ -198,6 +202,8 @@ impl ExplorerCommand {
             Self::SaveAsFilter => "Salvar como filtro de solução...",
             Self::ShowUnloaded => "Mostrar projetos descarregados",
             Self::HideUnloaded => "Ocultar projetos descarregados",
+            Self::ManageSolutionPackages => "Gerenciar pacotes NuGet para a solução...",
+            Self::ConvertToCentral => "Converter para gerenciamento central de pacotes...",
         }
     }
 
@@ -219,7 +225,9 @@ impl ExplorerCommand {
             Self::Rebuild => AppIcon::Refresh,
             Self::Clean => AppIcon::Broom,
             Self::RestorePackages => AppIcon::ArrowDown,
-            Self::ManagePackages => AppIcon::Cube,
+            Self::ManagePackages | Self::ManageSolutionPackages | Self::ConvertToCentral => {
+                AppIcon::Cube
+            }
             Self::SetAsStartup => AppIcon::Play,
             Self::ConfigureStartup => AppIcon::PlayCircle,
             Self::RemoveFromSolution => AppIcon::Dismiss,
@@ -295,6 +303,8 @@ impl Ready {
             .with(ExplorerCommand::SaveAsFilter)
             .with(ExplorerCommand::ShowUnloaded)
             .with(ExplorerCommand::HideUnloaded)
+            .with(ExplorerCommand::ManageSolutionPackages)
+            .with(ExplorerCommand::ConvertToCentral)
     }
 
     pub fn all() -> Self {
@@ -365,7 +375,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
     let groups: Vec<Vec<MenuItem>> = match effective_kind(target.kind, ctx.solution_kind) {
         TargetKind::Solution => vec![
             commands(&[Build, Rebuild, Clean]),
-            commands(&[RestorePackages, ManagePackages]),
+            commands(&[RestorePackages, ManageSolutionPackages, ConvertToCentral]),
             commands(&[ConfigureStartup]),
             match ctx.filter {
                 Some(true) => commands(&[SaveAsFilter, HideUnloaded]),
