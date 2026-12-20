@@ -2,7 +2,7 @@
 
 use gpui_kit::{App, AppContext as _, Context, Window};
 use olaria_core::{
-    config::settings::{Settings, ThemeChoice},
+    config::settings::{EditorVisuals, Settings, ThemeChoice},
     terminal::SystemTerminal,
 };
 
@@ -39,7 +39,7 @@ impl Workspace {
             let settings = self.settings.clone();
             let ratio = f32::from(settings.app_scale) / f32::from(before.app_scale.max(1));
             editor.update(cx, |editor, cx| {
-                editor.set_settings(settings, cx);
+                editor.set_settings(settings, window, cx);
                 editor.scale_docks(ratio, window, cx);
             });
         }
@@ -87,7 +87,28 @@ impl Workspace {
             has_editor: self.screen == Screen::Editor,
             settings: self.settings.clone(),
             runs_outside: self.editor().is_some_and(|editor| editor.read(cx).run_choice().outside),
+            word_wrap: self
+                .editor()
+                .and_then(|editor| editor.read(cx).active())
+                .is_some_and(|panel| panel.read(cx).word_wrap()),
         }
+    }
+
+    /// Turns an editor option on or off, in every open tab.
+    pub(super) fn toggle_editor_option(
+        &mut self,
+        option: fn(&mut EditorVisuals) -> &mut bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.change_settings(
+            |settings| {
+                let value = option(&mut settings.editor.all);
+                *value = !*value;
+            },
+            window,
+            cx,
+        );
     }
 
     /// Replaces the system terminal, for the tests.

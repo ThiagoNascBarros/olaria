@@ -2,11 +2,12 @@
 
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
+use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     App, AppContext as _, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement as _, Render, ScrollEvent, SharedString, Styled as _, Subscription, Window,
-    canvas,
+    ParentElement as _, Pixels, Point, Render, ScrollEvent, SharedString, Styled as _,
+    Subscription, Window, canvas,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -14,7 +15,7 @@ use gpui_kit::{
         h_flex,
         input::{
             Editor, EditorState, GutterColumn, InputEvent, InputHitArea, LineDecorationCollection,
-            RopeExt as _, TabSize,
+            RopeExt as _, TabSize, default_context_menu,
         },
         v_flex,
     },
@@ -25,6 +26,7 @@ use gpui_kit::{
 use jiff::Zoned;
 use lsp_types::{Position, Range as LspRange, TextEdit};
 use olaria_core::{
+    config::settings::EditorOptions,
     editing::{
         document::Document,
         editorconfig::EditorStyle,
@@ -34,8 +36,16 @@ use olaria_core::{
     http,
 };
 
-use super::{multi_edit::CursorMemory, response::SendMarks};
+use super::{
+    guides,
+    multi_edit::CursorMemory,
+    response::SendMarks,
+    visuals::{SCAN_DELAY, Visuals},
+};
 use crate::{
+    actions::{
+        GoToMatchingBrace, NextReference, PreviousReference, ToggleColumnGuide, ToggleWordWrap,
+    },
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
@@ -75,7 +85,10 @@ pub enum SaveProblem {
 
 pub struct DocumentPanel {
     document: Document,
-    editor: Entity<EditorState>,
+    pub(super) editor: Entity<EditorState>,
+    pub(super) visuals: Visuals,
+    /// Where the last right click was, to know the column of "Adicionar guia nesta coluna".
+    menu_position: Option<Point<Pixels>>,
     /// Text that is on disk, to know whether there are changes to save.
     saved: SharedString,
     dirty: bool,
@@ -97,13 +110,15 @@ impl DocumentPanel {
         document: Document,
         text: String,
         style: EditorStyle,
+        options: &EditorOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let saved = SharedString::from(text);
+        let language = language_of(&document);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(language_of(&document))
+                .language(language)
                 .line_number(true)
                 .soft_wrap(false)
                 .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
@@ -112,6 +127,7 @@ impl DocumentPanel {
         let subscriptions = [
             cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
+                    this.schedule_scan(SCAN_DELAY, cx);
                     this.update_dirty(cx);
                     this.update_send_marks(cx);
                     cx.emit(DocumentEvent::Edited);
@@ -120,9 +136,14 @@ impl DocumentPanel {
                 InputEvent::Blur | InputEvent::PressEnter { .. } => {}
             }),
             // There is no cursor event; the editor only reports that something changed.
-            cx.observe(&editor, |_, _, cx| cx.notify()),
+            cx.observe(&editor, |this, _, cx| {
+                this.on_editor_notified(cx);
+                cx.notify();
+            }),
         ];
         let mut this = Self {
+            visuals: Visuals::new(language, style.column_guides()),
+            menu_position: None,
             send_marks: None,
             cursor_memory: CursorMemory::default(),
             ctrl_alt_press: None,
@@ -135,6 +156,7 @@ impl DocumentPanel {
             _subscriptions: subscriptions,
         };
         this.update_send_marks(cx);
+        this.set_visual_options(options, window, cx);
         this
     }
 
@@ -493,7 +515,22 @@ impl Render for DocumentPanel {
         let root = self.on_advanced_actions(v_flex(), cx);
         root.size_full()
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
+            .on_action(cx.listener(|this, _: &GoToMatchingBrace, window, cx| {
+                this.go_to_pair(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextReference, window, cx| {
+                this.step_reference(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousReference, window, cx| {
+                this.step_reference(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleWordWrap, window, cx| {
+                this.toggle_word_wrap(window, cx);
+            }))
             .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Right {
+                    this.menu_position = Some(event.position);
+                }
                 let hit = editor.read(cx).hit_test(event.position);
                 let modifiers = event.modifiers;
                 // In Visual Studio, Ctrl+Alt+click adds a cursor; the kit starts a block on Linux.
@@ -519,9 +556,9 @@ impl Render for DocumentPanel {
             }))
             .child(
                 // Before the editor, which would otherwise scroll the text along with the zoom.
-                canvas(
-                    |bounds, _, _| bounds,
-                    move |_, bounds, window, _| {
+                canvas(|bounds: gpui_kit::Bounds<Pixels>, _, _| bounds, {
+                    let this = this.clone();
+                    move |_, bounds: gpui_kit::Bounds<Pixels>, window: &mut Window, _: &mut App| {
                         let panel = this.clone();
                         window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
                             if phase == DispatchPhase::Bubble {
@@ -541,19 +578,79 @@ impl Render for DocumentPanel {
                                 }
                             }
                         });
-                    },
-                )
+                    }
+                })
                 .absolute()
                 .size_full(),
             )
             .child(
-                div().flex_1().min_h_0().child(
-                    // Without this, the editor would use the input fields' border, too strong for a panel.
-                    Editor::new(&self.editor)
-                        .h_full()
-                        .text_size(code_size(cx))
-                        .border_color(cx.theme().border),
-                ),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        // Without this, the editor would use the input fields' border, too strong for a panel.
+                        Editor::new(&self.editor)
+                            .h_full()
+                            .text_size(code_size(cx))
+                            .border_color(cx.theme().border)
+                            .context_menu({
+                                let panel = this.downgrade();
+                                move |menu, window, cx| {
+                                    let Some(panel) = panel.upgrade() else { return menu };
+                                    panel.read(cx).context_menu(menu, window, cx)
+                                }
+                            }),
+                    )
+                    .child(
+                        // After the editor: guides and wrap marks go over the code.
+                        canvas(
+                            move |_, window, cx| {
+                                let width = guides::char_width(window, cx);
+                                let panel = this.read(cx);
+                                let wrap_marks =
+                                    panel.word_wrap() && panel.visual_options().wrap_glyphs;
+                                let editor = panel.editor.read(cx);
+                                guides::measure(editor, panel.column_guides(), wrap_marks, width)
+                            },
+                            |_, overlay, window, cx| guides::paint(&overlay, window, cx),
+                        )
+                        .absolute()
+                        .size_full(),
+                    ),
             )
+    }
+}
+
+impl DocumentPanel {
+    /// The editor's usual menu and, in the empty area after a line, the column guide items.
+    fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
+        let editor = self.editor.read(cx);
+        let mut menu = default_context_menu(menu, editor.context_menu_capabilities());
+        // Guides of the `.editorconfig` are changed there, not here.
+        if !self.visuals_follow_options() {
+            return menu;
+        }
+        let past_line_end =
+            editor.context_menu_hit().is_some_and(|hit| match (hit.area, hit.row) {
+                (InputHitArea::Text { offset, .. }, Some(row)) => {
+                    offset == editor.text().line_end_offset(row)
+                }
+                _ => false,
+            });
+        let column = self
+            .menu_position
+            .zip(guides::column_zero(editor))
+            .and_then(|(at, zero)| guides::column_at(zero, guides::char_width(window, cx), at.x));
+        let Some(column) = column.filter(|_| past_line_end) else { return menu };
+        let near = self.column_guides().iter().find(|guide| guide.abs_diff(column) <= 1);
+        menu = menu.separator();
+        match near {
+            Some(&guide) => menu.menu("Remover guia", Box::new(ToggleColumnGuide(guide))),
+            None => menu.menu(
+                format!("Adicionar guia nesta coluna ({column})"),
+                Box::new(ToggleColumnGuide(column)),
+            ),
+        }
     }
 }

@@ -8,7 +8,7 @@ use ec4rs::property::{
 
 use crate::editing::document::LineEnding;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditorStyle {
     pub use_tabs: bool,
     pub indent: usize,
@@ -16,6 +16,8 @@ pub struct EditorStyle {
     pub trim_trailing_whitespace: bool,
     pub final_newline: Option<bool>,
     pub max_line_length: Option<usize>,
+    /// Columns of the `guidelines` key, the same one Visual Studio's extension reads.
+    pub guidelines: Vec<usize>,
 }
 
 impl Default for EditorStyle {
@@ -27,6 +29,7 @@ impl Default for EditorStyle {
             trim_trailing_whitespace: false,
             final_newline: None,
             max_line_length: None,
+            guidelines: Vec::new(),
         }
     }
 }
@@ -61,6 +64,16 @@ impl EditorStyle {
                 Ok(MaxLineLen::Value(length)) => Some(length),
                 _ => None,
             },
+            guidelines: parse_guidelines(properties.get_raw_for_key("guidelines").into_str()),
+        }
+    }
+
+    /// Where to draw column guides for this file: `guidelines`, else `max_line_length`. Empty
+    /// when the `.editorconfig` says nothing, so the user's option applies.
+    pub fn column_guides(&self) -> Vec<usize> {
+        match (&self.guidelines[..], self.max_line_length) {
+            ([], Some(length)) => vec![length],
+            (columns, _) => columns.to_vec(),
         }
     }
 
@@ -95,12 +108,25 @@ impl EditorStyle {
     }
 }
 
+/// `guidelines = 80, 120` or, like the extension, `80 1px dotted, 120 2px solid red`: the colors
+/// and styles are ignored, the theme decides them.
+fn parse_guidelines(value: &str) -> Vec<usize> {
+    let mut columns: Vec<usize> = value
+        .split(',')
+        .filter_map(|item| item.split_whitespace().next()?.parse().ok())
+        .filter(|column| (1..=1000).contains(column))
+        .collect();
+    columns.sort_unstable();
+    columns.dedup();
+    columns
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
 
-    fn apply(style: EditorStyle, text: &str) -> String {
+    fn apply(style: &EditorStyle, text: &str) -> String {
         let mut result = text.to_owned();
         for (range, replacement) in style.fixes(text).into_iter().rev() {
             result.replace_range(range, replacement);
@@ -123,6 +149,20 @@ mod tests {
         assert_eq!((cs.indent, cs.max_line_length), (4, Some(120)));
         assert_eq!(cs.line_ending, Some(LineEnding::CrLf));
         assert_eq!((cs.trim_trailing_whitespace, cs.final_newline), (true, Some(true)));
+        assert_eq!(cs.column_guides(), [120]);
+        assert!(style("a.json").column_guides().is_empty());
+    }
+
+    #[test]
+    fn guidelines_come_before_max_line_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let rules = "root = true\n[*]\nmax_line_length = 100\nguidelines = 120 1px dotted, 80, x, 0\n\
+                     [*.md]\nguidelines = unset\n";
+        fs::write(dir.path().join(".editorconfig"), rules).unwrap();
+        let cs = EditorStyle::for_file(&dir.path().join("a.cs"));
+        assert_eq!(cs.guidelines, [80, 120]);
+        assert_eq!(cs.column_guides(), [80, 120]);
+        assert_eq!(EditorStyle::for_file(&dir.path().join("a.md")).column_guides(), [100]);
     }
 
     #[test]
@@ -132,11 +172,11 @@ mod tests {
             final_newline: Some(true),
             ..Default::default()
         };
-        assert_eq!(apply(style, "a  \n\tb\t\n  \nc "), "a\n\tb\n\nc\n");
-        assert_eq!(apply(style, "a\n"), "a\n");
-        assert_eq!(apply(style, ""), "");
+        assert_eq!(apply(&style, "a  \n\tb\t\n  \nc "), "a\n\tb\n\nc\n");
+        assert_eq!(apply(&style, "a\n"), "a\n");
+        assert_eq!(apply(&style, ""), "");
         let without = EditorStyle { final_newline: Some(false), ..Default::default() };
-        assert_eq!(apply(without, "a  \n\n"), "a  ");
+        assert_eq!(apply(&without, "a  \n\n"), "a  ");
         assert!(EditorStyle::default().fixes("a  \n\n").is_empty());
     }
 }
