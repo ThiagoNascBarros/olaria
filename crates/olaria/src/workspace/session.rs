@@ -16,6 +16,8 @@ impl Workspace {
         let editor = self.editor()?.read(cx);
         let documents = editor
             .documents()
+            // The preview tab is a look at a file, not something to bring back.
+            .filter(|panel| !panel.read(cx).is_preview())
             .map(|panel| {
                 let panel = panel.read(cx);
                 let document = panel.document();
@@ -38,6 +40,7 @@ impl Workspace {
                 active,
                 run: editor.run_choice().clone(),
                 breakpoints: editor.debugger().read(cx).breakpoints().to_vec(),
+                layout: editor.document_layout(cx),
                 show_all_files: editor.explorer().read(cx).show_all(),
                 unloaded: editor.unloaded_by_hand(),
                 show_unloaded: editor.explorer().read(cx).show_unloaded(),
@@ -135,18 +138,21 @@ impl Workspace {
                     (open, document, text, style)
                 })
                 .collect();
+            let layout = session.layout;
             let show_all = (session.show_all_files, session.show_unloaded, session.unloaded);
             (
                 documents,
                 session.active,
                 session.run,
                 session.breakpoints,
+                layout,
                 show_all,
                 recovered,
                 problem,
             )
         });
-        let (documents, active, run, breakpoints, show_all, recovered, problem) = loading.await;
+        let (documents, active, run, breakpoints, layout, show_all, recovered, problem) =
+            loading.await;
         let (show_all, show_unloaded, unloaded) = show_all;
         let explorer = editor.read_with(cx, |editor, _| editor.explorer().clone());
         explorer.update(cx, |explorer, cx| {
@@ -178,18 +184,21 @@ impl Workspace {
         this.update(cx, |this, cx| this.load_run_options(editor, run, cx)).ok();
         editor
             .update_in(cx, |editor, window, cx| {
+                let mut panels = Vec::new();
                 for (open, mut document, text, style) in documents {
                     if let Some(unsaved) = &open.unsaved {
                         document.set_disk_hash(unsaved.disk_hash);
                     }
-                    let panel = editor.add_document(document, text, style, window, cx);
+                    let panel = editor.create_document(document, text, style, window, cx);
                     panel.update(cx, |panel, cx| {
                         if let Some(unsaved) = open.unsaved {
                             panel.restore_unsaved(unsaved.text, window, cx);
                         }
                         panel.go_to(open.cursor, window, cx);
                     });
+                    panels.push(panel);
                 }
+                editor.restore_layout(layout.as_ref(), panels, window, cx);
                 if let Some(panel) = active.and_then(|path| editor.find(&path, cx)) {
                     editor.activate(&panel, window, cx);
                 }

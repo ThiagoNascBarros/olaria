@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
-use olaria_core::config::settings::{AutoSave, Settings, ThemeChoice};
+use olaria_core::config::settings::{AutoSave, CloseButton, Settings, TabPlacement, ThemeChoice};
 
 use crate::{
     actions::*,
@@ -12,8 +12,17 @@ use crate::{
     views::menu_bar::{Entry, MenuDefinition},
 };
 
-pub const NAMES: [&str; 8] =
-    ["Arquivo", "Editar", "Exibir", "Git", "Compilar", "Depurar", "Testar", "Ferramentas"];
+pub const NAMES: [&str; 9] = [
+    "Arquivo",
+    "Editar",
+    "Exibir",
+    "Git",
+    "Compilar",
+    "Depurar",
+    "Testar",
+    "Ferramentas",
+    "Janela",
+];
 
 /// What changes in the menus depending on the situation.
 #[derive(Debug, Clone, Default)]
@@ -179,6 +188,28 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         any(AppIcon::ZoomOut, blue, "Diminuir", Box::new(DecreaseScale)),
         any(AppIcon::Refresh, gray, "Voltar a 100%", Box::new(ResetScale)),
     ]);
+    let tabs = &settings.tabs;
+    let tab_option = |label, option, checked| {
+        choice(AppIcon::Tabs, gray, label, Box::new(SetTabOption(option)), checked)
+    };
+    let placement =
+        |label, value| tab_option(label, TabOption::Placement(value), tabs.placement == value);
+    let tab_options = vec![
+        placement("Abas em cima", TabPlacement::Top),
+        placement("Abas à esquerda", TabPlacement::Left),
+        placement("Abas à direita", TabPlacement::Right),
+        Entry::Separator,
+        tab_option("Mostrar abas em várias linhas", TabOption::MultiRow, tabs.multi_row),
+        tab_option("Abas fixadas em linha separada", TabOption::PinnedRow, tabs.pinned_row),
+        tab_option("Colorir abas por projeto", TabOption::ColorByProject, tabs.color_by_project),
+        tab_option(
+            "Botão fechar só ao passar o mouse",
+            TabOption::CloseOnHover,
+            tabs.close_button == CloseButton::OnHover,
+        ),
+        tab_option("Inserir abas novas à esquerda", TabOption::InsertLeft, tabs.insert_left),
+        tab_option("Permitir aba de visualização", TabOption::Preview, tabs.preview),
+    ];
     let editor = &settings.editor.all;
     let option = |icon, color, label: &str, action, checked| {
         entry(icon, color, label, action, false, checked)
@@ -434,6 +465,43 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Send, blue, "Enviar requisição HTTP", Box::new(SendRequest)),
             line(),
             submenu(AppIcon::DocumentSettings, gray, "Opções do editor".into(), editor_options),
+        ],
+        vec![
+            item(AppIcon::WindowNew, teal, "Nova Janela", Box::new(NewWindow)),
+            item(AppIcon::SplitHorizontal, teal, "Dividir", Box::new(SplitDocument)),
+            line(),
+            item(
+                AppIcon::SplitVertical,
+                blue,
+                "Novo Grupo de Guias Vertical",
+                Box::new(NewVerticalGroup),
+            ),
+            item(
+                AppIcon::SplitHorizontal,
+                blue,
+                "Novo Grupo de Guias Horizontal",
+                Box::new(NewHorizontalGroup),
+            ),
+            item(
+                AppIcon::ArrowNext,
+                blue,
+                "Mover para o próximo grupo de guias",
+                Box::new(MoveToNextGroup),
+            ),
+            item(
+                AppIcon::ArrowPrevious,
+                blue,
+                "Mover para o grupo de guias anterior",
+                Box::new(MoveToPreviousGroup),
+            ),
+            line(),
+            item(AppIcon::Pin, clay, "Fixar ou desafixar aba", Box::new(TogglePinTab)),
+            item(AppIcon::Document, gray, "Promover aba de visualização", Box::new(PromotePreview)),
+            item(AppIcon::ArrowRight, gray, "Próxima aba", Box::new(NextTab)),
+            item(AppIcon::ArrowLeft, gray, "Aba anterior", Box::new(PreviousTab)),
+            item(AppIcon::Dismiss, gray, "Fechar todos os documentos", Box::new(CloseAllDocuments)),
+            line(),
+            submenu(AppIcon::Tabs, gray, "Abas e janelas".into(), tab_options),
         ],
     ];
     NAMES.into_iter().zip(menus).map(|(name, entries)| MenuDefinition { name, entries }).collect()

@@ -59,6 +59,38 @@ actions!([
     UndoReplaceInFiles,
 ]);
 
+// "Janela" menu, as in Visual Studio.
+actions!([
+    NewWindow,
+    SplitDocument,
+    NewVerticalGroup,
+    NewHorizontalGroup,
+    MoveToNextGroup,
+    MoveToPreviousGroup,
+    CloseAllDocuments,
+    TogglePinTab,
+    PromotePreview,
+    NextTab,
+    PreviousTab,
+    PreviousUsedTab,
+]);
+
+/// One of the "Abas e Janelas" options, from the "Janela" menu until the Options screen exists.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetTabOption(pub TabOption);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabOption {
+    Placement(olaria_core::config::settings::TabPlacement),
+    MultiRow,
+    PinnedRow,
+    ColorByProject,
+    CloseOnHover,
+    InsertLeft,
+    Preview,
+}
+
 // Shortcuts of the quick find bar, active with the focus in it.
 actions!([
     ToggleMatchCase,
@@ -239,6 +271,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-=", IncreaseScale, None),
         KeyBinding::new("ctrl--", DecreaseScale, None),
         KeyBinding::new("ctrl-0", ResetScale, None),
+        KeyBinding::new("ctrl-alt-pagedown", NextTab, None),
+        KeyBinding::new("ctrl-alt-pageup", PreviousTab, None),
+        KeyBinding::new("ctrl-alt-home", PromotePreview, None),
+        KeyBinding::new("ctrl-tab", PreviousUsedTab, None),
         // Only in the code: in the tree, F2 renames the file.
         KeyBinding::new("f2", RenameSymbol, Some("Input")),
         KeyBinding::new("shift-f12", FindReferences, None),

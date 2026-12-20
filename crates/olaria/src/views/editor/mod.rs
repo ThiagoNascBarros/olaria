@@ -7,8 +7,11 @@ mod document;
 mod explorer;
 mod find;
 mod git;
+mod groups;
 pub mod guides;
 mod layout;
+mod layout_state;
+mod mirror;
 mod multi_edit;
 mod output;
 mod packages;
@@ -20,20 +23,29 @@ mod response;
 mod run_options;
 mod sdk_picker;
 pub mod solution_packages;
+mod split;
 mod startup;
+mod tab_bar;
+mod tab_menu;
 mod tabs;
 mod terminal;
 mod tests;
+mod view_panel;
 pub mod visuals;
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window,
-    component::dock::{DockArea, DockLayout, DockPlacement, DockSkin, PanelStyle, panel_handle},
+    component::dock::{
+        DockArea, DockEvent, DockLayout, DockPlacement, DockSkin, PanelId, PanelStyle, panel_handle,
+    },
 };
 use olaria_core::{
-    config::{session::RunChoice, settings::Settings},
+    config::{
+        session::RunChoice,
+        settings::{OpenSource, Settings, TabSettings},
+    },
     dotnet::solution::{DirEntry, Project, Solution},
     editing::{replace::ReplacePlan, search::SearchQuery},
 };
@@ -47,14 +59,17 @@ pub use explorer::{
 };
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
+pub use groups::DocumentTab;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use response::ResponsePanel;
 pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
+pub use tab_menu::TabCommand;
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
+pub use view_panel::DocumentViewPanel;
 
 use crate::{
     integrations::debugger::Debugger,
@@ -77,6 +92,8 @@ pub enum EditorEvent {
     SdkChosen(Option<String>),
     OpenFile(PathBuf),
     OpenAt(PathBuf, (u32, u32)),
+    /// Open with a single click or from a search, which may use the preview tab.
+    Preview(PathBuf, Option<(u32, u32)>, OpenSource),
     Search(SearchQuery, QuickScope),
     /// Plan a replacement in files, for the preview.
     PreviewReplace {
@@ -95,6 +112,8 @@ pub enum EditorEvent {
         scope: QuickScope,
     },
     CloseRequested(Entity<DocumentPanel>),
+    /// "Fechar todos…": asks once about the unsaved ones.
+    CloseMany(Vec<Entity<DocumentPanel>>),
     ApplyEdits(FileEdits, OpenTexts),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
     Log(String),
@@ -165,10 +184,16 @@ pub struct EditorView {
     /// One "Propriedades" tab per project.
     properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
+    /// "Nova Janela" tabs.
+    views: Vec<(Entity<DocumentViewPanel>, Subscription)>,
     active: Option<Entity<DocumentPanel>>,
+    /// Document tabs, most recently used first.
+    recent: Vec<PanelId>,
+    /// Read by the tab bar as it draws.
+    tab_settings: Rc<Cell<TabSettings>>,
     /// The last replacement in files, while "Desfazer" can bring it back.
     replace_undo: Option<SharedString>,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 8],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -206,6 +231,9 @@ impl EditorView {
                 cx.emit(match event {
                     ExplorerEvent::LoadDir(path) => EditorEvent::LoadDir(path.clone()),
                     ExplorerEvent::OpenFile(path) => EditorEvent::OpenFile(path.clone()),
+                    ExplorerEvent::Preview(path) => {
+                        EditorEvent::Preview(path.clone(), None, OpenSource::Explorer)
+                    }
                     ExplorerEvent::Command(command, target) => {
                         EditorEvent::ExplorerCommand(*command, target.clone())
                     }
@@ -223,7 +251,9 @@ impl EditorView {
             cx.subscribe(&find, |_, _, event: &FindEvent, cx| {
                 cx.emit(match event {
                     FindEvent::Search(query, scope) => EditorEvent::Search(query.clone(), *scope),
-                    FindEvent::Open(path, position) => EditorEvent::OpenAt(path.clone(), *position),
+                    FindEvent::Open(path, position) => {
+                        EditorEvent::Preview(path.clone(), Some(*position), OpenSource::Find)
+                    }
                     FindEvent::Preview { query, replacement, scope } => {
                         EditorEvent::PreviewReplace {
                             query: query.clone(),
@@ -237,7 +267,20 @@ impl EditorView {
             }),
         ];
 
-        let (dock, skin) = DockSkin::dock_area("editor", None, window, cx);
+        let tab_settings = Rc::new(Cell::new(TabSettings::default()));
+        let (dock, skin) = {
+            let (editor, tabs) = (cx.weak_entity(), tab_settings.clone());
+            let mut skin = None;
+            let dock = cx.new(|cx| {
+                let inner = DockSkin::new(cx);
+                skin = Some(inner.clone());
+                let area = cx.weak_entity();
+                let renderer = tab_bar::DocumentSkin { inner, area, editor, tabs };
+                DockArea::new("editor", None, window, cx).with_renderer(Rc::new(renderer))
+            });
+            (dock, skin)
+        };
+        let Some(skin) = skin else { unreachable!("DockSkin::new runs inside the constructor") };
         skin.set_panel_style(PanelStyle::TabBar, cx);
         dock.update(cx, |dock, cx| {
             let explorer = DockLayout::tabs()
@@ -256,6 +299,13 @@ impl EditorView {
             dock.set_dock_size(DockPlacement::Bottom, ui_px(200., cx), window, cx);
         });
 
+        // Moving tabs between groups changes the layout that the session saves.
+        let layout = cx.subscribe(&dock, |_, _, event: &DockEvent, cx| {
+            if matches!(event, DockEvent::LayoutChanged) {
+                cx.notify();
+            }
+        });
+        let [a, b, c, d, e, f, g] = subscriptions;
         Self {
             solution,
             debugger,
@@ -287,9 +337,12 @@ impl EditorView {
             solution_packages: None,
             properties: Vec::new(),
             documents: Vec::new(),
+            views: Vec::new(),
             active: None,
+            recent: Vec::new(),
+            tab_settings,
             replace_undo: None,
-            _subscriptions: subscriptions,
+            _subscriptions: [a, b, c, d, e, f, g, layout],
         }
     }
 
@@ -347,6 +400,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let changed_editor = settings.editor != self.settings.editor;
+        self.tab_settings.set(settings.tabs);
+        self.dock.update(cx, |_, cx| cx.notify());
         self.settings = settings;
         if changed_editor {
             let options = self.settings.editor.clone();

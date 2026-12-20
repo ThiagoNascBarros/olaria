@@ -32,6 +32,7 @@ mod start;
 mod startup;
 mod testing;
 mod unloading;
+mod window_menu;
 
 use std::{
     collections::HashMap,
@@ -333,6 +334,10 @@ impl Workspace {
                 });
             }
             EditorEvent::CloseRequested(panel) => self.close_document(panel.clone(), window, cx),
+            EditorEvent::CloseMany(panels) => self.close_documents(panels.clone(), window, cx),
+            EditorEvent::Preview(path, position, source) => {
+                self.preview_file(editor, path.clone(), *position, *source, window, cx);
+            }
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);
             }

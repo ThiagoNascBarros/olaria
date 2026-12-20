@@ -65,6 +65,8 @@ pub enum ExplorerEvent {
     /// The folder's contents must be read and passed to [`ExplorerPanel::set_dir`].
     LoadDir(PathBuf),
     OpenFile(PathBuf),
+    /// A single click on a file: Visual Studio shows it in the preview tab.
+    Preview(PathBuf),
     /// A command chosen in the right-click menu or by its shortcut.
     Command(ExplorerCommand, Target),
     /// The search or a filter changed: compute it and pass it to [`ExplorerPanel::set_result`].
@@ -534,7 +536,7 @@ impl ExplorerPanel {
 
     fn open_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.selected_id(cx) {
-            self.open(&id, cx);
+            self.open(&id, true, cx);
         }
     }
 
@@ -615,11 +617,15 @@ impl ExplorerPanel {
         cx.emit(ExplorerEvent::Command(command, target));
     }
 
-    fn open(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+    fn open(&mut self, id: &SharedString, permanent: bool, cx: &mut Context<Self>) {
         if let Some(node) = self.nodes.get(id)
             && node.kind == NodeKind::File
         {
-            cx.emit(ExplorerEvent::OpenFile(node.path.clone()));
+            let path = node.path.clone();
+            cx.emit(match permanent {
+                true => ExplorerEvent::OpenFile(path),
+                false => ExplorerEvent::Preview(path),
+            });
         }
     }
 }
@@ -799,9 +805,8 @@ impl Render for ExplorerPanel {
                                 .selected(selected)
                                 .when(is_cut, |row| row.opacity(0.5))
                                 .on_click(move |event, _, cx| {
-                                    if event.click_count() == 2 {
-                                        this.update(cx, |this, cx| this.open(&id, cx)).ok();
-                                    }
+                                    let permanent = event.click_count() == 2;
+                                    this.update(cx, |this, cx| this.open(&id, permanent, cx)).ok();
                                 })
                                 .child(
                                     h_flex()

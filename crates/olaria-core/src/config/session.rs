@@ -7,6 +7,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use super::layout::DocumentLayout;
 use crate::{
     debug::breakpoint::Breakpoint,
     editing::document::hash,
@@ -21,6 +22,9 @@ pub struct Session {
     pub active: Option<PathBuf>,
     pub run: RunChoice,
     pub breakpoints: Vec<Breakpoint>,
+    /// How the tabs were arranged. Sessions saved before it open every tab in one group.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<DocumentLayout>,
     /// "Mostrar todos os arquivos" in the solution tree.
     pub show_all_files: bool,
     /// Projects unloaded by "Descarregar projeto".
@@ -42,6 +46,9 @@ impl Session {
         self.run.project.iter_mut().for_each(moved);
         self.unloaded.iter_mut().for_each(moved);
         self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
+        if let Some(layout) = &mut self.layout {
+            layout.remap_paths(from, to);
+        }
     }
 
     /// Forgets everything at `path`, or inside it, after it was deleted.
@@ -49,6 +56,9 @@ impl Session {
         self.documents.retain(|document| !document.path.starts_with(path));
         self.active = self.active.take().filter(|active| !active.starts_with(path));
         self.breakpoints.retain(|point| !point.path.starts_with(path));
+        if let Some(layout) = &mut self.layout {
+            layout.forget_under(path);
+        }
     }
 }
 
@@ -234,6 +244,7 @@ mod tests {
             active: Some("/a/Mod/P.cs".into()),
             run: RunChoice { project: Some("/a/Mod/M.csproj".into()), ..Default::default() },
             breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
+            layout: None,
             show_all_files: false,
             ..Session::default()
         };
@@ -255,6 +266,7 @@ mod tests {
             active: Some("/a/Mod/P.cs".into()),
             run: RunChoice::default(),
             breakpoints: vec![point("/a/Mod/P.cs"), point("/a/Outro.cs")],
+            layout: None,
             show_all_files: false,
             ..Session::default()
         };
@@ -277,6 +289,12 @@ mod tests {
             active: Some("/a/Program.cs".into()),
             run: RunChoice { release: true, ..Default::default() },
             breakpoints: vec![Breakpoint { path: "/a/B.cs".into(), line: 4, condition: None }],
+            layout: Some(DocumentLayout {
+                root: crate::config::layout::LayoutNode::Group {
+                    tabs: vec![crate::config::layout::TabEntry::new("/a/Program.cs")],
+                    active: 0,
+                },
+            }),
             show_all_files: true,
             ..Session::default()
         };

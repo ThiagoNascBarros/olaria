@@ -288,7 +288,6 @@ impl Ui {
         self.cx.update_window(self.window, |_, window, cx| act(window, cx)).unwrap()
     }
 
-    /// Clicks the element with this accessible name.
     /// "Criar um projeto" (or "Novo projeto..." already clicked): waits for the templates and goes
     /// to "Configurar seu novo projeto" with the console app chosen.
     pub fn start_new_project(&mut self) {
@@ -306,6 +305,7 @@ impl Ui {
         self.click(create);
     }
 
+    /// Clicks the element with this accessible name.
     pub fn click(&mut self, label: &str) {
         self.click_times(label, 1);
     }
@@ -315,7 +315,7 @@ impl Ui {
     }
 
     fn click_times(&mut self, label: &str, times: usize) {
-        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        let position = self.with(|window, _| find(window, label).bounds().center());
         self.click_at(position, times);
     }
 
@@ -335,7 +335,7 @@ impl Ui {
 
     /// Right-clicks the element with this accessible name.
     pub fn right_click(&mut self, label: &str) {
-        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        let position = self.with(|window, _| find(window, label).bounds().center());
         self.with(|window, cx| {
             let button = MouseButton::Right;
             window.pointer_move(position, None, cx);
@@ -380,11 +380,11 @@ impl Ui {
     }
 
     pub fn shows(&mut self, label: &str) -> bool {
-        self.with(|window, _| window.try_find_by_label(label).is_some())
+        self.with(|window, _| try_find(window, label).is_some())
     }
 
     pub fn right_edge(&mut self, label: &str) -> f32 {
-        self.with(|window, _| window.find_by_label(label).bounds().right().into())
+        self.with(|window, _| find(window, label).bounds().right().into())
     }
 
     pub fn shot(&mut self, name: &str) {
@@ -396,4 +396,19 @@ impl Ui {
         fs::create_dir_all(&dir).unwrap();
         image.save(dir.join(format!("{name}.png"))).unwrap();
     }
+}
+
+/// The element with this accessible name. A document tab has the name of its file, like the item
+/// of the Solution Explorer: when both show, the other one is meant (tests reach tabs by role).
+fn try_find(window: &Window, label: &str) -> Option<gpui_kit::test::ElementSnapshot> {
+    let mut found = window.find_all_by_label(label);
+    if found.len() > 1 {
+        found.retain(|element| element.role() != Some(gpui_kit::Role::Tab));
+    }
+    assert!(found.len() <= 1, "rótulo ambíguo {label:?}: {} elementos", found.len());
+    found.pop()
+}
+
+fn find(window: &Window, label: &str) -> gpui_kit::test::ElementSnapshot {
+    try_find(window, label).unwrap_or_else(|| window.find_by_label(label))
 }

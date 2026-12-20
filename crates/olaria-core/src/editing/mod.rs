@@ -10,4 +10,5 @@ pub mod occurrences;
 pub mod replace;
 pub mod replace_journal;
 pub mod search;
+pub mod tab_order;
 pub mod tree_filter;

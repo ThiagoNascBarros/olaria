@@ -32,7 +32,10 @@ use crate::{
     },
     assets::AppIcon,
     theme::ui,
-    views::{editor::Only, logo},
+    views::{
+        editor::{DocumentTab, Only},
+        logo,
+    },
 };
 
 impl Workspace {
@@ -185,7 +188,9 @@ impl Render for Workspace {
                 let column = action.0;
                 this.change_settings(|s| s.editor.toggle_guide(column), window, cx);
             }))
-            .when(self.screen == Screen::Editor, |root| Self::editor_actions(root, cx))
+            .when(self.screen == Screen::Editor, |root| {
+                Self::editor_actions(Self::window_actions(root, cx), cx)
+            })
             .child(self.render_title_bar(cx))
             .child(div().flex_1().min_h_0().child(content))
             .children(self.go_to_file.as_ref().map(|open| open.view.clone()))
@@ -211,9 +216,19 @@ impl Workspace {
             this.save_all(this.dirty(cx), window, cx);
         }))
         .on_action(cx.listener(|this, _: &CloseDocument, window, cx| {
-            let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
-            if let Some(active) = active {
-                this.close_document(active, window, cx);
+            // Closes the tab in use, even a pinned one, as Ctrl+F4 does in VS.
+            let Some(editor) = this.editor().cloned() else { return };
+            match editor.read(cx).active_tab() {
+                Some(DocumentTab::View(view)) => editor.update(cx, |editor, cx| {
+                    editor.remove_view(&view, window, cx);
+                }),
+                Some(DocumentTab::Document(active)) => this.close_document(active, window, cx),
+                None => {
+                    let active = editor.read(cx).active().cloned();
+                    if let Some(active) = active {
+                        this.close_document(active, window, cx);
+                    }
+                }
             }
         }))
         .on_action(cx.listener(|this, _: &CloseSolution, window, cx| {
