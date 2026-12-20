@@ -38,6 +38,9 @@ pub fn plan_move(source: &Path, dest_dir: &Path) -> MovePlan {
     if source.parent() == Some(dest_dir) {
         return MovePlan::Noop;
     }
+    if !dest_dir.is_dir() {
+        return MovePlan::Invalid(FileOpError::NotAFolder(dest_dir.to_path_buf()));
+    }
     if source.is_dir() && is_inside(dest_dir, source) {
         return MovePlan::Invalid(FileOpError::IntoItself);
     }
@@ -191,6 +194,11 @@ mod tests {
         fs::write(&to, "").unwrap();
         let conflict = plan_move(&file, &t.root.join("Servicos"));
         assert!(matches!(conflict, MovePlan::Conflict { existing } if existing == to));
+        // A destination that is not a folder is refused here, in the background, not in the UI.
+        let not_folder = plan_move(&to, &file);
+        assert!(matches!(not_folder, MovePlan::Invalid(FileOpError::NotAFolder(p)) if p == file));
+        let gone = plan_move(&to, &t.root.join("Sumiu"));
+        assert!(matches!(gone, MovePlan::Invalid(FileOpError::NotAFolder(_))));
     }
 
     #[test]

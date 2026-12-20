@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, SharedString, Styled as _, Subscription,
-    WeakEntity, Window, anchored,
+    IntoElement, KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, WeakEntity, Window, anchored,
     component::{
         ActiveTheme as _, Sizable as _,
         input::{Input, InputEvent, InputState},
@@ -230,6 +230,9 @@ impl NameField {
             deferred(
                 anchored().anchor(Anchor::TopLeft).snap_to_window_with_margin(px(4.)).child(
                     div()
+                        .id("tree-name-note")
+                        .aria_label(text.clone())
+                        .test_support()
                         .mt(ui(24.))
                         .px_2()
                         .py_1()
