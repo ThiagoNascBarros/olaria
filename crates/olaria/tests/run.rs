@@ -1,4 +1,4 @@
-//! Compilar, executar e instalar pacotes com o SDK de verdade.
+//! Build, run and install packages with the real SDK.
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
 mod common;
@@ -40,7 +40,7 @@ fn shortcuts_survive_hiding_the_focused_terminal() {
     ui.open_solution(ui.home.join("Loja.csproj"));
     ui.act(NewTerminal);
     ui.wait_until("o shell abrir", |ui| !ui.terminal().trim().is_empty());
-    // Outra aba cobre o terminal, que estava com o foco.
+    // Another tab covers the terminal, which had focus.
     ui.act(ShowProblems);
     ui.press("ctrl-shift-g");
     assert!(ui.shows("Criar repositório"));
@@ -55,12 +55,12 @@ fn builds_shows_errors_and_runs_with_input() {
     ui.with(|window, cx| window.input("int x = \"a\";\n", cx));
     ui.press("ctrl-shift-b");
     ui.wait_until("o erro da compilação", |ui| ui.errors().contains(&"CS0029".to_owned()));
-    // Compilar salva antes.
+    // Building saves first.
     assert!(fs::read_to_string(folder.join("Program.cs")).unwrap().starts_with("int x"));
     ui.act(ShowProblems);
     ui.shot("31-erro-de-compilacao");
 
-    // Apaga a linha com o erro.
+    // Deletes the line with the error.
     ui.double_click("Program.cs");
     ui.press("ctrl-home");
     ui.press("shift-down");

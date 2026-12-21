@@ -1,4 +1,4 @@
-//! Encontrar, executar e depurar os testes da solução.
+//! Finding, running and debugging the solution's tests.
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -7,8 +7,8 @@ use std::{
 };
 
 use gpui_kit::{AppContext as _, Context, Entity, Window};
-use olaria_core::{
-    dotnet::DotnetError,
+use olaria_core::dotnet::{
+    DotnetError,
     testing::{self, TestId, TestResult},
 };
 
@@ -16,13 +16,13 @@ use super::{Workspace, notify_error, run::DotnetCommand};
 use crate::views::editor::{EditorView, TestsEvent};
 
 impl Workspace {
-    /// Procura os testes outra vez. Chame quando o código em disco mudar.
+    /// Searches for tests again. Call when the code on disk changes.
     pub(super) fn discover_tests(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = self.editor() else { return };
         let solution = editor.read(cx).solution().clone();
         let tests = editor.read(cx).tests().downgrade();
         let discovering = cx.background_spawn(async move { testing::discover(&solution) });
-        // Trocar a tarefa descarta a procura anterior, que já está velha.
+        // Replacing the task drops the previous search, which is already stale.
         self.run.discovering = Some(cx.spawn(async move |_, cx| {
             let found = discovering.await;
             tests.update(cx, |tests, cx| tests.set_tests(found, cx)).ok();
@@ -92,15 +92,20 @@ impl Workspace {
             Ok(reports) => reports,
             Err(error) => return notify_error(error.to_string(), window, cx),
         };
-        let configuration = if editor.read(cx).run_choice().release { "Release" } else { "Debug" };
         let mut files = Vec::new();
         let mut commands = Vec::new();
         for (index, (project, (total, chosen))) in projects.into_iter().enumerate() {
             let report = reports.path().join(format!("{index}.trx"));
             let folder = project.parent().unwrap_or(&project).to_path_buf();
             files.push((report.clone(), project.clone()));
+            let config = self.project_config(&project, cx);
+            let step = olaria_core::dotnet::configs::BuildStep::project(&project, &config);
             let mut arguments: Vec<OsString> = vec!["test".into(), project.into_os_string()];
-            arguments.extend(["-c", configuration, "-nologo", "-v", "minimal"].map(Into::into));
+            arguments.extend(["-c".into(), step.configuration.into()]);
+            if let Some(platform) = step.platform {
+                arguments.push(format!("-p:Platform={platform}").into());
+            }
+            arguments.extend(["-nologo", "-v", "minimal"].map(Into::into));
             let logger = format!("trx;LogFileName={}", report.display());
             arguments.extend(["--logger".into(), logger.into()]);
             if chosen.len() < total {
@@ -117,7 +122,7 @@ impl Workspace {
             let finished = running.await;
             let reading = cx.background_spawn(async move {
                 let results = read_reports(&files);
-                // Só agora a pasta com os relatórios pode ser apagada.
+                // Only now can the folder with the reports be deleted.
                 drop(reports);
                 results
             });
@@ -127,7 +132,7 @@ impl Workspace {
                 panel.update(cx, |panel, cx| panel.finish(results.unwrap_or_default(), cx));
                 match finished {
                     Err(DotnetError::Cancelled) => this.log("Testes interrompidos.", cx),
-                    // Com relatório, "falhou" quer dizer só que algum teste falhou.
+                    // With a report, "failed" only means that some test failed.
                     Err(error) if !found => this.report_build_failure(&error, window, cx),
                     _ => {}
                 }
@@ -136,7 +141,7 @@ impl Workspace {
         }));
     }
 
-    /// Liga o depurador ao processo de testes que está esperando por ele.
+    /// Attaches the debugger to the test process that is waiting for it.
     pub(super) fn attach_to_tests(
         &mut self,
         process: i64,
@@ -156,7 +161,7 @@ impl Workspace {
     }
 }
 
-/// `None` se nenhum relatório foi gerado, como quando o projeto não compila.
+/// `None` if no report was generated, as when the project does not build.
 fn read_reports(files: &[(PathBuf, PathBuf)]) -> Option<Vec<TestResult>> {
     let mut results = None;
     for (file, project) in files {

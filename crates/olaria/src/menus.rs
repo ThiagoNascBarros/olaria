@@ -1,9 +1,9 @@
-//! O que cada menu mostra.
+//! What each menu shows.
 
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
-use olaria_core::settings::{AutoSave, Settings, ThemeChoice};
+use olaria_core::config::settings::{AutoSave, CloseButton, Settings, TabPlacement, ThemeChoice};
 
 use crate::{
     actions::*,
@@ -12,16 +12,124 @@ use crate::{
     views::menu_bar::{Entry, MenuDefinition},
 };
 
-pub const NAMES: [&str; 8] =
-    ["Arquivo", "Editar", "Exibir", "Git", "Compilar", "Depurar", "Testar", "Ferramentas"];
+pub const NAMES: [&str; 9] = [
+    "Arquivo",
+    "Editar",
+    "Exibir",
+    "Git",
+    "Compilar",
+    "Depurar",
+    "Testar",
+    "Ferramentas",
+    "Janela",
+];
 
-/// O que muda nos menus conforme a situação.
+/// What changes in the menus depending on the situation.
 #[derive(Debug, Clone, Default)]
 pub struct MenuState {
-    /// Se o editor está na tela. Sem ele, o que age em uma solução fica desligado.
+    /// Whether the editor is on screen. Without it, anything acting on a solution is disabled.
     pub has_editor: bool,
     pub settings: Settings,
     pub runs_outside: bool,
+    /// Whether the tab with the focus wraps lines.
+    pub word_wrap: bool,
+}
+
+/// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
+fn advanced(
+    item: &impl Fn(AppIcon, Hsla, &str, Box<dyn Action>) -> Entry,
+    enabled: bool,
+    gray: Hsla,
+    blue: Hsla,
+    teal: Hsla,
+) -> Vec<Entry> {
+    let chord = |icon, color, label: &str, keys: &str, chord| Entry::Chord {
+        icon,
+        color,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    vec![
+        item(AppIcon::Copy, gray, "Duplicar", Box::new(DuplicateSelection)),
+        item(AppIcon::ArrowUp, gray, "Mover linhas para cima", Box::new(MoveLinesUp)),
+        item(AppIcon::ArrowDown, gray, "Mover linhas para baixo", Box::new(MoveLinesDown)),
+        item(AppIcon::Delete, gray, "Excluir linha", Box::new(DeleteLines)),
+        item(AppIcon::Cut, gray, "Recortar linha", Box::new(CutLines)),
+        item(AppIcon::Add, gray, "Abrir linha acima", Box::new(OpenLineAbove)),
+        item(AppIcon::Add, gray, "Abrir linha abaixo", Box::new(OpenLineBelow)),
+        chord(
+            AppIcon::NumberedList,
+            gray,
+            "Juntar linhas",
+            "Shift+Alt+L, Shift+Alt+J",
+            Chord::JoinLines,
+        ),
+        Entry::Separator,
+        item(AppIcon::Format, blue, "Colocar em maiúsculas", Box::new(MakeUppercase)),
+        item(AppIcon::Format, blue, "Colocar em minúsculas", Box::new(MakeLowercase)),
+        Entry::Separator,
+        chord(AppIcon::Code, teal, "Comentar seleção", "Ctrl+K, Ctrl+C", Chord::Comment),
+        chord(
+            AppIcon::Code,
+            teal,
+            "Remover comentário da seleção",
+            "Ctrl+K, Ctrl+U",
+            Chord::Uncomment,
+        ),
+        chord(
+            AppIcon::Code,
+            teal,
+            "Alternar comentário de linha",
+            "Ctrl+K, Ctrl+/",
+            Chord::ToggleLineComment,
+        ),
+        item(AppIcon::Braces, teal, "Alternar comentário de bloco", Box::new(ToggleBlockComment)),
+    ]
+}
+
+/// Editar › Vários cursores, like Visual Studio's Edit › Multiple Carets.
+fn carets(
+    item: &impl Fn(AppIcon, Hsla, &str, Box<dyn Action>) -> Entry,
+    enabled: bool,
+    blue: Hsla,
+) -> Vec<Entry> {
+    let chord = |icon, color, label: &str, keys: &str, chord| Entry::Chord {
+        icon,
+        color,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    vec![
+        item(
+            AppIcon::Add,
+            blue,
+            "Inserir cursor na próxima ocorrência",
+            Box::new(InsertNextMatchingCaret),
+        ),
+        item(
+            AppIcon::SelectAll,
+            blue,
+            "Inserir cursores em todas as ocorrências",
+            Box::new(InsertCaretsAtAllMatching),
+        ),
+        chord(
+            AppIcon::ArrowRight,
+            blue,
+            "Pular para a próxima ocorrência",
+            "Ctrl+K, Ctrl+D",
+            Chord::SkipMatch,
+        ),
+        item(
+            AppIcon::Subtract,
+            blue,
+            "Remover o último cursor",
+            Box::new(RemoveLastSecondaryCaret),
+        ),
+    ]
 }
 
 pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
@@ -80,6 +188,108 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         any(AppIcon::ZoomOut, blue, "Diminuir", Box::new(DecreaseScale)),
         any(AppIcon::Refresh, gray, "Voltar a 100%", Box::new(ResetScale)),
     ]);
+    let tabs = &settings.tabs;
+    let tab_option = |label, option, checked| {
+        choice(AppIcon::Tabs, gray, label, Box::new(SetTabOption(option)), checked)
+    };
+    let placement =
+        |label, value| tab_option(label, TabOption::Placement(value), tabs.placement == value);
+    let tab_options = vec![
+        placement("Abas em cima", TabPlacement::Top),
+        placement("Abas à esquerda", TabPlacement::Left),
+        placement("Abas à direita", TabPlacement::Right),
+        Entry::Separator,
+        tab_option("Mostrar abas em várias linhas", TabOption::MultiRow, tabs.multi_row),
+        tab_option("Abas fixadas em linha separada", TabOption::PinnedRow, tabs.pinned_row),
+        tab_option("Colorir abas por projeto", TabOption::ColorByProject, tabs.color_by_project),
+        tab_option(
+            "Botão fechar só ao passar o mouse",
+            TabOption::CloseOnHover,
+            tabs.close_button == CloseButton::OnHover,
+        ),
+        tab_option("Inserir abas novas à esquerda", TabOption::InsertLeft, tabs.insert_left),
+        tab_option("Permitir aba de visualização", TabOption::Preview, tabs.preview),
+    ];
+    let editor = &settings.editor.all;
+    let option = |icon, color, label: &str, action, checked| {
+        entry(icon, color, label, action, false, checked)
+    };
+    let guide = |column: usize| {
+        let label = format!("Guia na coluna {column}");
+        let checked = editor.column_guides.contains(&column);
+        option(AppIcon::Ruler, gray, &label, Box::new(ToggleColumnGuide(column)), checked)
+    };
+    let display = vec![
+        entry(
+            AppIcon::TextWrap,
+            blue,
+            "Quebra automática de linha",
+            Box::new(ToggleWordWrap),
+            !state.has_editor,
+            state.word_wrap,
+        ),
+        option(
+            AppIcon::Whitespace,
+            gray,
+            "Exibir espaço em branco (Ctrl+R, Ctrl+W)",
+            Box::new(SetShowWhitespace(!editor.show_whitespace)),
+            editor.show_whitespace,
+        ),
+        line(),
+        item(AppIcon::Braces, amber, "Ir para o par", Box::new(GoToMatchingBrace)),
+        item(AppIcon::ArrowDown, gray, "Próxima referência", Box::new(NextReference)),
+        item(AppIcon::ArrowUp, gray, "Referência anterior", Box::new(PreviousReference)),
+    ];
+    // Until the Options screen exists, the editor options live in Ferramentas.
+    let editor_options = vec![
+        option(
+            AppIcon::TextWrap,
+            blue,
+            "Quebra automática de linha em novas abas",
+            Box::new(ToggleDefaultWordWrap),
+            editor.word_wrap,
+        ),
+        option(
+            AppIcon::TextWrap,
+            gray,
+            "Mostrar glifos de quebra visual",
+            Box::new(ToggleWrapGlyphs),
+            editor.wrap_glyphs,
+        ),
+        option(
+            AppIcon::Whitespace,
+            red,
+            "Mostrar só espaços no fim da linha",
+            Box::new(ToggleTrailingWhitespace),
+            editor.highlight_trailing_whitespace,
+        ),
+        line(),
+        option(
+            AppIcon::Braces,
+            amber,
+            "Colorização de pares de chaves",
+            Box::new(ToggleBracketColors),
+            editor.bracket_colors,
+        ),
+        option(
+            AppIcon::BracesCheckmark,
+            amber,
+            "Realçar par correspondente",
+            Box::new(ToggleBracketMatch),
+            editor.bracket_match,
+        ),
+        option(
+            AppIcon::Highlight,
+            gray,
+            "Realçar referências ao símbolo sob o cursor",
+            Box::new(ToggleReferenceHighlight),
+            editor.highlight_references,
+        ),
+        line(),
+        guide(80),
+        guide(100),
+        guide(120),
+    ];
     let run_in = |icon, label, outside| {
         choice(icon, gray, label, Box::new(RunOutside(outside)), state.runs_outside == outside)
     };
@@ -117,14 +327,39 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             any(AppIcon::Undo, gray, "Desfazer", Box::new(input::Undo)),
             any(AppIcon::Redo, gray, "Refazer", Box::new(input::Redo)),
             line(),
-            any(AppIcon::Cut, gray, "Recortar", Box::new(input::Cut)),
+            any(AppIcon::Cut, gray, "Recortar", Box::new(CutSelectionOrLine)),
             any(AppIcon::Copy, gray, "Copiar", Box::new(input::Copy)),
-            any(AppIcon::Paste, gray, "Colar", Box::new(input::Paste)),
+            any(AppIcon::Paste, gray, "Colar", Box::new(PasteSelectionOrLines)),
             any(AppIcon::SelectAll, gray, "Selecionar tudo", Box::new(input::SelectAll)),
             line(),
             any(AppIcon::Search, blue, "Localizar", Box::new(input::Search)),
+            any(AppIcon::ReplaceNext, blue, "Substituir", Box::new(input::Replace)),
             item(AppIcon::DocumentSearch, blue, "Localizar em arquivos", Box::new(FindInFiles)),
+            item(AppIcon::ReplaceAll, blue, "Substituir em arquivos", Box::new(ReplaceInFiles)),
+            item(
+                AppIcon::Undo,
+                gray,
+                "Desfazer substituição em arquivos",
+                Box::new(UndoReplaceInFiles),
+            ),
             item(AppIcon::Document, blue, "Ir para arquivo...", Box::new(GoToFile)),
+            line(),
+            submenu(
+                AppIcon::Code,
+                teal,
+                "Avançado".into(),
+                advanced(&item, state.has_editor, gray, blue, teal)
+                    .into_iter()
+                    .chain(std::iter::once(line()))
+                    .chain(display)
+                    .collect(),
+            ),
+            submenu(
+                AppIcon::SelectAll,
+                blue,
+                "Vários cursores".into(),
+                carets(&item, state.has_editor, blue),
+            ),
             line(),
             item(AppIcon::Enter, teal, "Ir para definição", Box::new(input::GoToDefinition)),
             item(AppIcon::Link, teal, "Localizar referências", Box::new(FindReferences)),
@@ -134,6 +369,20 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Layer, teal, "Gerenciador de soluções", Box::new(ToggleExplorer)),
+            item(
+                AppIcon::Search,
+                teal,
+                "Pesquisar no Gerenciador de soluções",
+                Box::new(ExplorerSearch),
+            ),
+            entry(
+                AppIcon::Sync,
+                teal,
+                "Acompanhar item ativo",
+                Box::new(ToggleTrackActive),
+                false,
+                settings.track_active,
+            ),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             line(),
@@ -168,6 +417,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
             item(AppIcon::Refresh, blue, "Recompilar tudo", Box::new(Rebuild)),
             item(AppIcon::Broom, gray, "Limpar", Box::new(Clean)),
+            line(),
+            item(
+                AppIcon::Settings,
+                gray,
+                "Gerenciador de Configurações...",
+                Box::new(ConfigurationManager),
+            ),
         ],
         vec![
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
@@ -199,8 +455,53 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Cube, clay, "Pacotes NuGet", Box::new(ManagePackages)),
+            item(
+                AppIcon::Cube,
+                clay,
+                "Pacotes NuGet da solução...",
+                Box::new(ManageSolutionPackages),
+            ),
             item(AppIcon::Console, gray, "Novo terminal", Box::new(NewTerminal)),
             item(AppIcon::Send, blue, "Enviar requisição HTTP", Box::new(SendRequest)),
+            line(),
+            submenu(AppIcon::DocumentSettings, gray, "Opções do editor".into(), editor_options),
+        ],
+        vec![
+            item(AppIcon::WindowNew, teal, "Nova Janela", Box::new(NewWindow)),
+            item(AppIcon::SplitHorizontal, teal, "Dividir", Box::new(SplitDocument)),
+            line(),
+            item(
+                AppIcon::SplitVertical,
+                blue,
+                "Novo Grupo de Guias Vertical",
+                Box::new(NewVerticalGroup),
+            ),
+            item(
+                AppIcon::SplitHorizontal,
+                blue,
+                "Novo Grupo de Guias Horizontal",
+                Box::new(NewHorizontalGroup),
+            ),
+            item(
+                AppIcon::ArrowNext,
+                blue,
+                "Mover para o próximo grupo de guias",
+                Box::new(MoveToNextGroup),
+            ),
+            item(
+                AppIcon::ArrowPrevious,
+                blue,
+                "Mover para o grupo de guias anterior",
+                Box::new(MoveToPreviousGroup),
+            ),
+            line(),
+            item(AppIcon::Pin, clay, "Fixar ou desafixar aba", Box::new(TogglePinTab)),
+            item(AppIcon::Document, gray, "Promover aba de visualização", Box::new(PromotePreview)),
+            item(AppIcon::ArrowRight, gray, "Próxima aba", Box::new(NextTab)),
+            item(AppIcon::ArrowLeft, gray, "Aba anterior", Box::new(PreviousTab)),
+            item(AppIcon::Dismiss, gray, "Fechar todos os documentos", Box::new(CloseAllDocuments)),
+            line(),
+            submenu(AppIcon::Tabs, gray, "Abas e janelas".into(), tab_options),
         ],
     ];
     NAMES.into_iter().zip(menus).map(|(name, entries)| MenuDefinition { name, entries }).collect()

@@ -1,4 +1,4 @@
-//! Gerenciador de Testes e o resultado do teste escolhido.
+//! Test Explorer and the result of the selected test.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -23,7 +23,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, uniform_list,
 };
-use olaria_core::testing::{Outcome, TestId, TestMethod, TestResult, stack_location};
+use olaria_core::dotnet::testing::{Outcome, TestId, TestMethod, TestResult, stack_location};
 
 use crate::{
     assets::AppIcon,
@@ -35,7 +35,7 @@ pub enum TestsEvent {
     Run(Vec<TestId>),
     Debug(Vec<TestId>),
     Open(PathBuf, u32),
-    /// Outro teste foi escolhido, e o resultado dele deve aparecer.
+    /// Another test was selected, and its result should appear.
     Selected,
 }
 
@@ -53,9 +53,9 @@ struct Row {
     outcome: Option<Outcome>,
     duration: Duration,
     is_running: bool,
-    /// Testes que esta linha representa.
+    /// Tests this row represents.
     tests: Vec<TestId>,
-    /// Arquivo e linha, para um método.
+    /// File and line, for a method.
     place: Option<(PathBuf, u32)>,
 }
 
@@ -117,7 +117,7 @@ impl TestsPanel {
         }
     }
 
-    /// Marca o que está rodando. Os resultados anteriores dos mesmos testes deixam de valer.
+    /// Marks what is running. Previous results of the same tests stop being valid.
     pub fn start(&mut self, tests: Vec<TestId>, cx: &mut Context<Self>) {
         for test in &tests {
             self.results.remove(test);
@@ -135,7 +135,7 @@ impl TestsPanel {
         cx.emit(TestsEvent::Selected);
     }
 
-    /// Métodos por situação: aprovados, com falha e ignorados.
+    /// Methods by status: passed, failed and skipped.
     pub fn counts(&self) -> (usize, usize, usize) {
         let count = |wanted| {
             let outcomes = self.tests.iter().map(|test| self.outcome(&test.id));
@@ -149,7 +149,7 @@ impl TestsPanel {
         ids.filter(|id| self.outcome(id) == Some(Outcome::Failed)).cloned().collect()
     }
 
-    /// Resultados do teste escolhido, ou do primeiro que falhou.
+    /// Results of the selected test, or of the first one that failed.
     pub fn shown_results(&self) -> Vec<TestResult> {
         if let Some(RowKey::Method(id)) = &self.selected
             && let Some(results) = self.results.get(id)
@@ -161,7 +161,7 @@ impl TestsPanel {
         results.flatten().filter(|r| r.outcome == Outcome::Failed).cloned().collect()
     }
 
-    /// A pior situação entre os casos do método.
+    /// The worst status among the method's cases.
     fn outcome(&self, id: &TestId) -> Option<Outcome> {
         self.results.get(id)?.iter().map(|result| result.outcome).min()
     }
@@ -433,10 +433,10 @@ impl Render for TestsPanel {
     }
 }
 
-/// Resultados desenhados de uma vez; uma lista maior deixaria o painel lento.
+/// Results drawn at once; a larger list would make the panel slow.
 const SHOWN_RESULTS: usize = 50;
 
-/// Painel "Resultado do teste": a mensagem e o lugar da falha.
+/// "Resultado do teste" (Test result) panel: the message and the location of the failure.
 pub struct TestResultPanel {
     tests: Entity<TestsPanel>,
     focus_handle: FocusHandle,

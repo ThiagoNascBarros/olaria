@@ -1,4 +1,4 @@
-//! Ícones e fontes embutidos no executável.
+//! Icons and fonts embedded in the executable.
 
 use std::borrow::Cow;
 
@@ -6,7 +6,7 @@ use gpui_kit::{App, AssetSource, Result, SharedString, component::IconNamed};
 
 macro_rules! app_icons {
     ($($name:ident => $file:literal,)*) => {
-        /// Ícones Fluent da Olaria. A cor vem do texto ao redor.
+        /// Olaria's Fluent icons. The color comes from the surrounding text.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum AppIcon { $($name,)* }
 
@@ -44,6 +44,13 @@ app_icons! {
     Info => "info",
     Moon => "weather-moon",
     Pin => "pin",
+    PinOff => "pin-off",
+    SplitVertical => "split-vertical",
+    SplitHorizontal => "split-horizontal",
+    WindowNew => "window-new",
+    ArrowNext => "arrow-next",
+    ArrowPrevious => "arrow-previous",
+    Tabs => "tab-desktop",
     Project => "app-generic",
     Redo => "arrow-redo",
     Refresh => "arrow-clockwise",
@@ -97,9 +104,40 @@ app_icons! {
     PanelBottom => "panel-bottom",
     Layer => "layer",
     Warning => "warning",
+    CodeCs => "code-cs-rectangle",
+    DocumentCs => "document-cs",
+    PlugConnected => "plug-connected",
+    NumberedList => "text-number-list-ltr",
+    DocumentTable => "document-table",
+    Code => "code",
+    DocumentSettings => "document-settings",
+    Mention => "mention",
+    DocumentMention => "document-mention",
+    DocumentGlobe => "document-globe",
+    DocumentCss => "document-css",
+    DocumentJavaScript => "document-javascript",
+    GlobeArrow => "globe-arrow-forward",
+    DocumentCode => "document-code",
+    ReplaceNext => "arrow-swap",
+    ReplaceAll => "arrow-repeat-all",
+    PreserveCase => "text-change-case",
+    TextWrap => "text-wrap",
+    Whitespace => "text-paragraph",
+    Ruler => "ruler",
+    Highlight => "highlight",
+    BracesCheckmark => "braces-checkmark",
+    Settings => "settings",
+    Reset => "arrow-counterclockwise",
+    Home => "home",
+    CollapseAll => "subtract-square-multiple",
+    ShowAll => "document-multiple",
+    Library => "library",
+    Server => "server",
+    Puzzle => "puzzle-piece",
+    Unpin => "pin-off",
 }
 
-/// Os ícones da Olaria e, na falta deles, os que os componentes do kit usam.
+/// Olaria's icons and, where they are missing, the ones the kit's components use.
 pub struct Assets;
 
 impl AssetSource for Assets {
@@ -135,7 +173,7 @@ mod tests {
     #[test]
     fn every_icon_has_something_to_paint() {
         for (name, bytes) in ICONS {
-            // Na raiz, `fill="none"` deixa invisível todo traço sem cor própria.
+            // At the root, `fill="none"` makes invisible every stroke without its own color.
             let root = String::from_utf8_lossy(bytes).split('>').next().unwrap_or("").to_owned();
             assert!(!root.contains(r#"fill="none""#), "{name}");
         }

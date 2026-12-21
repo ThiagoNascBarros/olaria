@@ -5,7 +5,7 @@ use gpui_kit::{
     component::TitleBar, px, size,
 };
 use olaria::{assets::Assets, workspace::Workspace};
-use olaria_core::{dotnet::Dotnet, settings::AppDirs};
+use olaria_core::{config::settings::AppDirs, dotnet::Dotnet};
 
 fn main() {
     let argument = std::env::args_os().nth(1);
@@ -18,7 +18,7 @@ fn main() {
         std::process::exit(1);
     };
     let dotnet = Dotnet::locate(&dirs.home);
-    // `olaria caminho` abre a solução, o projeto ou a pasta direto.
+    // `olaria <path>` opens the solution, project or folder directly.
     let path = argument.map(PathBuf::from);
 
     gpui_kit::application().with_assets(Assets).run(move |cx| {

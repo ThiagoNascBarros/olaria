@@ -1,4 +1,4 @@
-//! Painel "Localizar": busca em todos os arquivos da solução.
+//! "Find" panel: searches and replaces in many files, with a preview before replacing.
 
 use std::{path::PathBuf, rc::Rc};
 
@@ -12,6 +12,7 @@ use gpui_kit::{
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{Input, InputEvent, InputState},
+        menu::{DropdownMenu as _, PopupMenuItem},
         spinner::Spinner,
         v_flex,
     },
@@ -19,8 +20,12 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px, uniform_list,
 };
-use olaria_core::search::{LineMatch, SearchQuery, SearchResults};
+use olaria_core::editing::{
+    replace::ReplacePlan,
+    search::{LineMatch, SearchQuery, SearchResults},
+};
 
+use super::{QuickScope, replace_preview::Preview};
 use crate::{
     assets::AppIcon,
     theme::{accents, editor_background, ui},
@@ -28,8 +33,18 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FindEvent {
-    Search(SearchQuery),
+    Search(SearchQuery, QuickScope),
     Open(PathBuf, (u32, u32)),
+    /// Plan the replacement, to show it before anything changes.
+    Preview {
+        query: SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
+    /// Replace what the user kept checked.
+    Apply(ReplacePlan),
+    /// Undo the last replacement in files.
+    Undo,
 }
 
 #[derive(Clone)]
@@ -47,17 +62,30 @@ enum Status {
     Failed(SharedString),
 }
 
+/// Scopes of the panel: the selection belongs to the quick bar.
+const SCOPES: [QuickScope; 4] =
+    [QuickScope::Document, QuickScope::OpenDocuments, QuickScope::Project, QuickScope::Solution];
+
 pub struct FindPanel {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     text: Entity<InputState>,
+    replacement: Entity<InputState>,
     include: Entity<InputState>,
     match_case: bool,
     whole_word: bool,
     regex: bool,
+    preserve_case: bool,
+    replace_mode: bool,
+    scope: QuickScope,
     status: Status,
     rows: Rc<Vec<Row>>,
+    pub(super) preview: Option<Preview>,
+    /// Files that changed after the preview.
+    pub(super) changed: Vec<PathBuf>,
+    /// The last replacement in files, which can be undone.
+    undo: Option<SharedString>,
     focus_handle: FocusHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<FindEvent> for FindPanel {}
@@ -66,29 +94,68 @@ impl EventEmitter<PanelEvent> for FindPanel {}
 impl FindPanel {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let text = cx.new(|cx| InputState::new(window, cx).placeholder("Localizar em arquivos"));
-        let include = cx.new(|cx| InputState::new(window, cx).placeholder("Tipos, como *.cs"));
+        let replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Substituir por"));
+        let include = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Tipos, como *.cs; !*.Designer.cs"));
         let on_input = |this: &mut Self, _, event: &InputEvent, cx: &mut Context<Self>| {
             if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
                 this.search(cx);
             }
         };
-        let subscriptions = [cx.subscribe(&text, on_input), cx.subscribe(&include, on_input)];
+        let subscriptions = [
+            cx.subscribe(&text, on_input),
+            cx.subscribe(&include, on_input),
+            cx.subscribe(&replacement, |this, _, event: &InputEvent, cx| match event {
+                // The preview shows the old replacement: it would no longer be what gets applied.
+                InputEvent::Change => this.clear_preview(cx),
+                InputEvent::PressEnter { .. } => this.preview(cx),
+                InputEvent::Focus | InputEvent::Blur => {}
+            }),
+        ];
         Self {
             root,
             text,
+            replacement,
             include,
             match_case: false,
             whole_word: false,
             regex: false,
+            preserve_case: false,
+            replace_mode: false,
+            scope: QuickScope::Solution,
             status: Status::Idle,
             rows: Rc::default(),
+            preview: None,
+            changed: Vec::new(),
+            undo: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
     }
 
-    /// Leva o foco ao campo. Um texto selecionado no editor vira a busca.
+    /// Moves focus to the field. Text selected in the editor becomes the search.
     pub fn start(&mut self, selected: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_in(false, selected, window, cx);
+    }
+
+    /// Like [`FindPanel::start`], with the "Replace" tab.
+    pub fn start_replace(
+        &mut self,
+        selected: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_in(true, selected, window, cx);
+    }
+
+    fn start_in(
+        &mut self,
+        replace_mode: bool,
+        selected: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace_mode = replace_mode;
         let is_word = !selected.is_empty() && !selected.contains('\n');
         self.text.update(cx, |text, cx| {
             if is_word {
@@ -99,23 +166,153 @@ impl FindPanel {
         if is_word {
             self.search(cx);
         }
+        cx.notify();
     }
 
-    fn search(&mut self, cx: &mut Context<Self>) {
-        self.status = Status::Searching;
-        cx.emit(FindEvent::Search(SearchQuery {
+    /// Opens the preview of a replacement started elsewhere, like the quick bar.
+    pub fn start_preview(
+        &mut self,
+        query: &SearchQuery,
+        replacement: &str,
+        scope: QuickScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace_mode = true;
+        (self.match_case, self.whole_word, self.regex, self.preserve_case) =
+            (query.match_case, query.whole_word, query.regex, query.preserve_case);
+        self.scope = scope;
+        self.text.update(cx, |text, cx| text.set_value(query.text.clone(), window, cx));
+        self.replacement.update(cx, |text, cx| text.set_value(replacement.to_owned(), window, cx));
+        self.preview(cx);
+    }
+
+    pub fn query(&self, cx: &App) -> SearchQuery {
+        SearchQuery {
             text: self.text.read(cx).value().into(),
             match_case: self.match_case,
             whole_word: self.whole_word,
             regex: self.regex,
+            preserve_case: self.preserve_case,
             include: self.include.read(cx).value().into(),
-        }));
+            exclude: String::new(),
+        }
+    }
+
+    fn search(&mut self, cx: &mut Context<Self>) {
+        self.status = Status::Searching;
+        self.clear_preview(cx);
+        cx.emit(FindEvent::Search(self.query(cx), self.scope));
         cx.notify();
     }
 
-    /// Mostra lugares do código que não vieram de uma busca por texto, como as referências.
+    fn preview(&mut self, cx: &mut Context<Self>) {
+        if self.text.read(cx).value().is_empty() {
+            return;
+        }
+        self.status = Status::Searching;
+        self.changed.clear();
+        let replacement = self.replacement.read(cx).value().to_string();
+        cx.emit(FindEvent::Preview { query: self.query(cx), replacement, scope: self.scope });
+        cx.notify();
+    }
+
+    pub(super) fn redo_preview(&mut self, cx: &mut Context<Self>) {
+        self.preview(cx);
+    }
+
+    fn clear_preview(&mut self, cx: &mut Context<Self>) {
+        if self.preview.take().is_some() || !self.changed.is_empty() {
+            self.changed.clear();
+            self.status = Status::Idle;
+            cx.notify();
+        }
+    }
+
+    pub fn set_preview(&mut self, plan: Result<ReplacePlan, SharedString>, cx: &mut Context<Self>) {
+        match plan {
+            Ok(plan) => {
+                let preview = Preview::new(plan);
+                self.status = Status::Done(preview.summary().into());
+                self.preview = Some(preview);
+            }
+            Err(message) => {
+                self.preview = None;
+                self.status = Status::Failed(message);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Files that changed after the preview, which applying did not touch.
+    pub fn set_changed(&mut self, changed: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.changed = changed;
+        cx.notify();
+    }
+
+    /// The replacement was applied. `undo` describes it while it can be undone.
+    pub fn set_applied(
+        &mut self,
+        message: SharedString,
+        undo: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.preview = None;
+        self.changed.clear();
+        self.status = Status::Done(message);
+        self.undo = undo;
+        cx.notify();
+    }
+
+    pub fn set_undo(&mut self, undo: Option<SharedString>, cx: &mut Context<Self>) {
+        self.undo = undo;
+        cx.notify();
+    }
+
+    pub fn set_message(&mut self, message: SharedString, cx: &mut Context<Self>) {
+        self.status = Status::Done(message);
+        cx.notify();
+    }
+
+    /// What the status line says, after a search or a replacement.
+    pub fn message(&self) -> Option<&SharedString> {
+        match &self.status {
+            Status::Done(text) | Status::Failed(text) => Some(text),
+            Status::Idle | Status::Searching => None,
+        }
+    }
+
+    pub fn preview_plan(&self) -> Option<&ReplacePlan> {
+        self.preview.as_ref().map(Preview::plan)
+    }
+
+    pub(super) fn update_preview(
+        &mut self,
+        change: impl FnOnce(&mut Preview),
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(preview) = &mut self.preview {
+            change(preview);
+            self.status = Status::Done(preview.summary().into());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn apply(&mut self, cx: &mut Context<Self>) {
+        if let Some(preview) = &self.preview {
+            let plan = preview.to_apply();
+            if !plan.files.is_empty() {
+                self.status = Status::Searching;
+                cx.emit(FindEvent::Apply(plan));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Shows places in the code that did not come from a text search, like references.
     pub fn show_locations(&mut self, title: &str, results: SearchResults, cx: &mut Context<Self>) {
         let status = format!("{title}: {}", summary(&results));
+        self.replace_mode = false;
         self.rows = Rc::new(self.to_rows(results));
         self.status = Status::Done(status.into());
         cx.notify();
@@ -226,8 +423,90 @@ impl FindPanel {
         Toggle::new(id).small().label(label).tooltip(tooltip).checked(checked).on_click(
             cx.listener(move |this, checked: &bool, _, cx| {
                 set(this, *checked);
-                this.search(cx);
+                match this.replace_mode && this.preview.is_some() {
+                    true => this.preview(cx),
+                    false => this.search(cx),
+                }
             }),
+        )
+    }
+
+    fn render_mode(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let tab = |id: &'static str, label: &'static str, replace: bool| {
+            let selected = self.replace_mode == replace;
+            Button::new(id)
+                .small()
+                .label(label)
+                .when(selected, |button| button.primary())
+                .when(!selected, |button| button.ghost())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.replace_mode = replace;
+                    this.text.update(cx, |text, cx| text.focus(window, cx));
+                    cx.notify();
+                }))
+        };
+        h_flex().gap_0p5().child(tab("find-mode-find", "Localizar", false)).child(tab(
+            "find-mode-replace",
+            "Substituir",
+            true,
+        ))
+    }
+
+    fn render_scope(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let current = self.scope;
+        let this = cx.entity().downgrade();
+        Button::new("find-scope")
+            .small()
+            .outline()
+            .label(current.label())
+            .accessibility_label(format!("Examinar: {}", current.label()))
+            .tooltip("Examinar")
+            .dropdown_menu(move |mut menu, _, _| {
+                for scope in SCOPES {
+                    let this = this.clone();
+                    let item = PopupMenuItem::new(scope.label())
+                        .checked(scope == current)
+                        .on_click(move |_, _, cx| {
+                            this.update(cx, |this, cx| {
+                                this.scope = scope;
+                                this.search(cx);
+                            })
+                            .ok();
+                        });
+                    menu = menu.item(item);
+                }
+                menu
+            })
+    }
+
+    fn render_status(&self, cx: &App) -> Option<gpui_kit::AnyElement> {
+        let muted = cx.theme().muted_foreground;
+        match &self.status {
+            Status::Idle => None,
+            Status::Searching => Some(Spinner::new().small().into_any_element()),
+            Status::Done(text) => {
+                Some(div().text_xs().text_color(muted).child(text.clone()).into_any_element())
+            }
+            Status::Failed(text) => Some(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().danger)
+                    .child(text.clone())
+                    .into_any_element(),
+            ),
+        }
+    }
+
+    fn render_undo(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let undo = self.undo.clone()?;
+        Some(
+            Button::new("find-undo")
+                .small()
+                .ghost()
+                .icon(Icon::new(AppIcon::Undo))
+                .label("Desfazer substituição")
+                .tooltip(undo)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(FindEvent::Undo))),
         )
     }
 }
@@ -242,10 +521,17 @@ fn summary(results: &SearchResults) -> SharedString {
     }
     let lines = plural(results.matches, "resultado", "resultados");
     let files = plural(results.files.len(), "arquivo", "arquivos");
-    match results.truncated {
-        true => format!("Primeiros {lines} em {files}. Refine a busca para ver o resto.").into(),
-        false => format!("{lines} em {files}").into(),
+    let mut text = match results.truncated {
+        true => format!("Primeiros {lines} em {files}. Refine a busca para ver o resto."),
+        false => format!("{lines} em {files}"),
+    };
+    if results.skipped > 0 {
+        text.push_str(&format!(
+            " · {} (binário ou maior que 10 MB)",
+            plural(results.skipped, "arquivo pulado", "arquivos pulados")
+        ));
     }
+    text.into()
 }
 
 impl BasePanel for FindPanel {
@@ -280,80 +566,116 @@ impl Focusable for FindPanel {
 
 impl Render for FindPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let status = match &self.status {
-            Status::Idle => None,
-            Status::Searching => Some(Spinner::new().small().into_any_element()),
-            Status::Done(text) => {
-                Some(div().text_xs().text_color(muted).child(text.clone()).into_any_element())
-            }
-            Status::Failed(text) => Some(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().danger)
-                    .child(text.clone())
-                    .into_any_element(),
+        let status = self.render_status(cx);
+        let results = match (&self.preview, self.replace_mode) {
+            (Some(_), true) => Some(self.render_preview(cx).into_any_element()),
+            (None, false) if !self.rows.is_empty() => Some(
+                uniform_list(
+                    "find-results",
+                    self.rows.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1()
+                .into_any_element(),
             ),
+            _ => None,
         };
-        let list = uniform_list(
-            "find-results",
-            self.rows.len(),
-            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()
-            }),
-        );
+        let replace_row = self.replace_mode.then(|| {
+            h_flex()
+                .gap_2()
+                .pl(ui(166.))
+                .child(
+                    div().w(ui(360.)).child(
+                        Input::new(&self.replacement)
+                            .id("find-replacement")
+                            .small()
+                            .aria_label("Substituir em arquivos")
+                            .prefix(Icon::new(AppIcon::ReplaceAll).small()),
+                    ),
+                )
+                .child(
+                    Toggle::new("find-preserve")
+                        .small()
+                        .icon(Icon::new(AppIcon::PreserveCase))
+                        .tooltip("Preservar maiúsculas")
+                        .checked(self.preserve_case)
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            this.preserve_case = *checked;
+                            this.clear_preview(cx);
+                        })),
+                )
+                .child(
+                    Button::new("find-preview")
+                        .small()
+                        .outline()
+                        .label("Visualizar substituição")
+                        .on_click(cx.listener(|this, _, _, cx| this.preview(cx))),
+                )
+        });
         v_flex()
             .size_full()
             .bg(editor_background(cx))
             .track_focus(&self.focus_handle)
             .child(
-                h_flex()
+                v_flex()
                     .flex_none()
                     .p_2()
-                    .gap_2()
+                    .gap_1p5()
                     .child(
-                        div().w(ui(360.)).child(
-                            Input::new(&self.text)
-                                .id("find-text")
-                                .small()
-                                .aria_label("Localizar em arquivos")
-                                .prefix(Icon::new(IconName::Search).small()),
-                        ),
+                        h_flex()
+                            .gap_2()
+                            .child(self.render_mode(cx))
+                            .child(
+                                div().w(ui(360.)).child(
+                                    Input::new(&self.text)
+                                        .id("find-text")
+                                        .small()
+                                        .aria_label("Localizar em arquivos")
+                                        .prefix(Icon::new(IconName::Search).small()),
+                                ),
+                            )
+                            .child(self.render_toggle(
+                                "find-case",
+                                "Aa",
+                                "Diferenciar maiúsculas",
+                                self.match_case,
+                                |this, value| this.match_case = value,
+                                cx,
+                            ))
+                            .child(self.render_toggle(
+                                "find-word",
+                                "ab",
+                                "Palavra inteira",
+                                self.whole_word,
+                                |this, value| this.whole_word = value,
+                                cx,
+                            ))
+                            .child(self.render_toggle(
+                                "find-regex",
+                                ".*",
+                                "Expressão regular",
+                                self.regex,
+                                |this, value| this.regex = value,
+                                cx,
+                            ))
+                            .child(self.render_scope(cx))
+                            .child(
+                                div().w(ui(180.)).child(
+                                    Input::new(&self.include)
+                                        .id("find-include")
+                                        .small()
+                                        .aria_label("Tipos de arquivo"),
+                                ),
+                            )
+                            .children(status)
+                            .child(div().flex_1())
+                            .children(self.render_undo(cx)),
                     )
-                    .child(self.render_toggle(
-                        "find-case",
-                        "Aa",
-                        "Diferenciar maiúsculas",
-                        self.match_case,
-                        |this, value| this.match_case = value,
-                        cx,
-                    ))
-                    .child(self.render_toggle(
-                        "find-word",
-                        "ab",
-                        "Palavra inteira",
-                        self.whole_word,
-                        |this, value| this.whole_word = value,
-                        cx,
-                    ))
-                    .child(self.render_toggle(
-                        "find-regex",
-                        ".*",
-                        "Expressão regular",
-                        self.regex,
-                        |this, value| this.regex = value,
-                        cx,
-                    ))
-                    .child(
-                        div().w(ui(180.)).child(
-                            Input::new(&self.include)
-                                .id("find-include")
-                                .small()
-                                .aria_label("Tipos de arquivo"),
-                        ),
-                    )
-                    .children(status),
+                    .children(replace_row),
             )
-            .when(!self.rows.is_empty(), |panel| panel.child(list.flex_1()))
+            .children(self.render_changed(cx))
+            .children(results)
     }
 }

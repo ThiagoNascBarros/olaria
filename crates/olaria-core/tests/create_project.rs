@@ -1,4 +1,4 @@
-//! Criação de projeto de ponta a ponta, com um `dotnet` falso e com o SDK instalado.
+//! End-to-end project creation, with a fake `dotnet` and with the installed SDK.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 
 use std::{
@@ -6,10 +6,13 @@ use std::{
 };
 
 use olaria_core::{
-    dotnet::{Dotnet, DotnetError},
-    process::Cancel,
-    project::{CreateError, NewProject},
-    solution::Solution,
+    dotnet::{
+        Dotnet, DotnetError,
+        project::{CreateError, NewProject},
+        solution::Solution,
+        templates::instantiate::TemplateChoice,
+    },
+    support::process::Cancel,
 };
 
 fn request(location: &Path, solution: Option<&str>) -> NewProject {
@@ -17,8 +20,7 @@ fn request(location: &Path, solution: Option<&str>) -> NewProject {
         name: "Café.Cli".into(),
         location: location.to_path_buf(),
         solution: solution.map(Into::into),
-        use_program_main: true,
-        aot: false,
+        template: TemplateChoice::console_with(true, false),
     }
 }
 
@@ -26,8 +28,8 @@ fn fake_dotnet(dir: &Path, script: &str) -> Dotnet {
     let path = dir.join("dotnet-falso");
     fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    // Um teste paralelo pode ter feito fork com este arquivo ainda aberto para escrita, e até o
-    // filho dele trocar de programa o sistema recusa executá-lo.
+    // A parallel test may have forked with this file still open for writing, and until its
+    // child switches programs the system refuses to execute it.
     while matches!(
         Command::new(&path).arg("--version").output(),
         Err(error) if error.kind() == ErrorKind::ExecutableFileBusy
@@ -101,7 +103,7 @@ fn output_bigger_than_the_pipe_does_not_deadlock() {
     assert_eq!(*lines.lock().unwrap(), 100_002);
 }
 
-/// Precisa do .NET SDK: `cargo test -- --ignored`.
+/// Requires the .NET SDK: `cargo test -- --ignored`.
 #[test]
 #[ignore = "usa o .NET SDK instalado"]
 fn created_project_opens_and_builds_with_the_real_sdk() {

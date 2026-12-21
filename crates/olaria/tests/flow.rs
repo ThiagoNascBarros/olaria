@@ -1,4 +1,4 @@
-//! Fluxos completos na janela, com disco de verdade.
+//! Complete flows in the window, with a real disk.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
@@ -8,26 +8,26 @@ use std::{fs, path::PathBuf};
 
 use common::Ui;
 use gpui_kit::{component::input, test::TestWindowExt as _};
-use olaria_core::settings::AutoSave;
+use olaria_core::config::settings::AutoSave;
 
 impl Ui {
     fn project(&self) -> PathBuf {
         self.home.join("projetos/Loja/Loja.Cli")
     }
 
-    /// Cria o projeto pela tela e chega ao editor com o `Program.cs` aberto.
+    /// Creates the project through the UI and reaches the editor with `Program.cs` open.
     fn create_project(&mut self) {
-        self.click("Criar um projeto");
+        self.start_new_project();
         self.fill("name", "Loja.Cli");
         self.fill("solution", "Loja");
-        self.click("Criar projeto");
+        self.finish_new_project();
     }
 
     fn program(&self) -> PathBuf {
         self.project().join("Program.cs")
     }
 
-    /// Digita no começo do arquivo aberto.
+    /// Types at the start of the open file.
     fn type_at_start(&mut self, text: &str) {
         self.press("ctrl-home");
         self.with(|window, cx| window.input(text, cx));
@@ -66,13 +66,13 @@ fn creates_edits_and_saves_a_console_project() {
     let mut ui = Ui::new();
     ui.shot("01-inicio");
 
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "1 inválido");
     ui.shot("02-criar-com-erro");
     ui.fill("name", "Loja.Cli");
     ui.fill("solution", "Loja");
     ui.shot("03-criar");
-    ui.click("Criar projeto");
+    ui.finish_new_project();
     ui.shot("04-editor");
     assert_eq!(ui.active_text(), HELLO);
 
@@ -88,19 +88,19 @@ fn creates_edits_and_saves_a_console_project() {
 #[test]
 fn solution_name_follows_the_project_until_edited() {
     let mut ui = Ui::new();
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "Agenda");
-    ui.click("Criar projeto");
+    ui.finish_new_project();
     assert!(ui.home.join("projetos/Agenda/Agenda/Agenda.csproj").exists());
 }
 
 #[test]
 fn same_folder_option_skips_the_inner_folder() {
     let mut ui = Ui::new();
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "Agenda");
-    ui.click("Colocar a solução e o projeto na mesma pasta");
-    ui.click("Criar projeto");
+    ui.click("Colocar a solução e o projeto no mesmo diretório");
+    ui.finish_new_project();
     assert!(ui.home.join("projetos/Agenda/Agenda.csproj").exists());
     assert_eq!(ui.active_text(), HELLO);
 }
@@ -112,7 +112,7 @@ fn creation_failure_keeps_the_form_and_explains() {
     ui.create_project();
     ui.shot("06-criar-falhou");
 
-    assert!(ui.shows("Criar projeto"), "o formulário continua na tela");
+    assert!(ui.shows("Criar"), "o formulário continua na tela");
     assert_eq!(ui.open_tabs(), 0);
     assert_eq!(fs::read_dir(ui.home.join("projetos/Loja")).unwrap().count(), 0);
 }
@@ -120,10 +120,10 @@ fn creation_failure_keeps_the_form_and_explains() {
 #[test]
 fn long_solution_name_keeps_the_title_bar_usable() {
     let mut ui = Ui::new();
-    ui.click("Criar um projeto");
+    ui.start_new_project();
     ui.fill("name", "App");
     ui.fill("solution", &"NomeMuitoLongo".repeat(7));
-    ui.click("Criar projeto");
+    ui.finish_new_project();
     ui.shot("10-nome-longo");
     assert!(ui.right_edge("Mudar para o tema escuro") <= 1440.);
 }
@@ -136,7 +136,7 @@ fn opening_the_same_file_twice_keeps_one_tab() {
     ui.double_click("Program.cs");
     ui.double_click("Loja.Cli.csproj");
     assert_eq!(ui.open_tabs(), 2);
-    assert_eq!(ui.active_text(), "<Project/>\n");
+    assert!(ui.active_text().starts_with("<Project Sdk="), "{}", ui.active_text());
 }
 
 #[test]
@@ -247,11 +247,11 @@ fn shortcuts_still_work_after_closing_a_tab_with_the_mouse() {
     ui.click("Fechar Program.cs");
     assert_eq!(ui.open_tabs(), 0);
     ui.press("ctrl-shift-n");
-    assert!(ui.shows("Criar projeto"), "sem abas, os atalhos ainda chegam à janela");
+    assert!(ui.shows("Pesquisar modelos"), "sem abas, os atalhos ainda chegam à janela");
 }
 
-/// Interrompe a gravação em pontos diferentes, desfaz e fecha. O disco tem de acabar igual ao
-/// último texto visto, com ou sem pergunta.
+/// Interrupts saving at different points, undoes and closes. The disk must end up equal to the
+/// last text seen, with or without a prompt.
 #[test]
 fn closing_during_a_save_never_loses_the_last_edit() {
     let mut ui = Ui::new();
@@ -376,7 +376,7 @@ fn closing_the_solution_interrupts_the_build() {
     ui.act(olaria::actions::CloseSolution);
     ui.wait_until("o dotnet ser encerrado", |ui| ui.build_process().is_none());
 
-    // A solução aberta em seguida não herda nada da anterior.
+    // The solution opened next inherits nothing from the previous one.
     ui.open_solution(ui.home.join("projetos/Loja/Loja.slnx"));
     assert!(!ui.shows("Parar"));
 }
@@ -405,7 +405,7 @@ fn unsaved_text_of_a_deleted_file_is_kept_elsewhere() {
     assert_eq!(ui.recovered_texts(), [format!("// não salvo\n{HELLO}")]);
 }
 
-/// Nenhum comando do menu pode derrubar o aplicativo, seja qual for a tela ou o foco.
+/// No menu command may crash the app, whatever the screen or focus.
 #[test]
 fn every_command_is_safe_everywhere() {
     use olaria::actions::*;
@@ -480,7 +480,7 @@ fn every_command_is_safe_everywhere() {
             ui.press("escape");
         }
     };
-    // Na tela inicial, com um arquivo em foco e com a árvore em foco.
+    // On the start screen, with a file focused and with the tree focused.
     run_all(&mut Ui::new());
     let mut ui = Ui::new();
     ui.create_project();

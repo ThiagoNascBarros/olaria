@@ -1,15 +1,15 @@
-//! Temas claro e escuro da Olaria.
+//! Olaria's light and dark themes.
 
 use gpui_kit::{
     App, Global, Hsla, Pixels, Rems, Result, Window,
     component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry},
     px, rems,
 };
-use olaria_core::settings::{Settings, ThemeChoice};
+use olaria_core::config::settings::{Settings, ThemeChoice};
 
 const THEMES: &str = include_str!("../assets/themes/olaria.json");
 
-/// Registra os temas e faz deles o claro e o escuro do aplicativo.
+/// Registers the themes and makes them the app's light and dark themes.
 pub fn install(cx: &mut App) -> Result<()> {
     ThemeRegistry::global_mut(cx).load_themes_from_str(THEMES)?;
     let find = |name: &str, cx: &App| {
@@ -32,21 +32,21 @@ pub fn apply(settings: &Settings, window: &mut Window, cx: &mut App) {
     }
     let (smallest, largest) = EDITOR_ZOOM_RANGE;
     cx.set_global(EditorZoom(f32::from(settings.editor_zoom.clamp(smallest, largest)) / 100.));
-    // O arquivo de preferências pode ter sido editado à mão.
+    // The preferences file may have been edited by hand.
     let scale = f32::from(settings.app_scale.clamp(APP_SCALES[0], APP_SCALES[5])) / 100.;
     Theme::update(cx, |theme| {
-        // O kit mede a interface inteira em relação a `font_size`.
+        // The kit sizes the whole interface relative to `font_size`.
         theme.font_size = px(BASE_SIZE * scale);
         theme.mono_font_size = px(CODE_SIZE * scale);
     });
     cx.refresh_windows();
 }
 
-/// Tamanhos da interface, em porcentagem.
+/// Interface sizes, in percent.
 pub const APP_SCALES: [u16; 6] = [80, 90, 100, 110, 130, 150];
-/// Tamanhos do código oferecidos no menu, em porcentagem.
+/// Code sizes offered in the menu, in percent.
 pub const EDITOR_ZOOMS: [u16; 6] = [50, 75, 100, 125, 150, 200];
-/// Menor e maior tamanho do código com a roda do mouse.
+/// Smallest and largest code size with the mouse wheel.
 pub const EDITOR_ZOOM_RANGE: (u16, u16) = (50, 300);
 
 const BASE_SIZE: f32 = 16.;
@@ -56,35 +56,35 @@ struct EditorZoom(f32);
 
 impl Global for EditorZoom {}
 
-/// Tamanho da fonte do código, já com a escala e o zoom.
+/// Code font size, with scale and zoom already applied.
 pub fn code_size(cx: &App) -> Pixels {
     cx.theme().mono_font_size * cx.try_global::<EditorZoom>().map_or(1., |zoom| zoom.0)
 }
 
-/// Uma medida da interface, em pixels na escala de 100%. Cresce com ela.
+/// An interface measure, in pixels at 100% scale. Grows with it.
 pub fn ui(size: f32) -> Rems {
     rems(size / BASE_SIZE)
 }
 
-/// Como [`ui`], para o que só aceita pixels.
+/// Like [`ui`], for things that only accept pixels.
 pub fn ui_px(size: f32, cx: &App) -> Pixels {
     cx.theme().font_size * (size / BASE_SIZE)
 }
 
-/// Cores com significado fixo na interface. Veja `specs/02-identidade-visual.md`.
+/// Colors with a fixed meaning in the interface. See `specs/02-identidade-visual.md`.
 pub struct Accents {
-    /// Solução, projeto em destaque, Olaria.
+    /// Solution, highlighted project, Olaria.
     pub clay: Hsla,
-    /// Pastas e avisos.
+    /// Folders and warnings.
     pub amber: Hsla,
-    /// Salvar e informação.
+    /// Save and information.
     pub blue: Hsla,
-    /// C# e projetos.
+    /// C# and projects.
     pub teal: Hsla,
-    /// Dados, como JSON.
+    /// Data, such as JSON.
     pub olive: Hsla,
     pub breakpoint: Hsla,
-    /// Linha em que o programa parou.
+    /// Line where the program stopped.
     pub current_line: Hsla,
 }
 
@@ -101,7 +101,63 @@ pub fn accents(cx: &App) -> Accents {
     }
 }
 
-/// Fundo do editor, usado também em campos e quadros "afundados".
+/// Colors of the editor's visual aids (OLARIA-038).
+///
+/// They live here and not in `olaria.json` because the kit's theme has no keys for them and drops
+/// the ones it does not know.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditorColors {
+    /// Bracket pairs by level, repeating every three: gold, orchid and blue, like Visual Studio.
+    pub brackets: [Hsla; 3],
+    /// Background of the pair next to the cursor.
+    pub bracket_match: Hsla,
+    /// Wavy line under a delimiter without a partner.
+    pub orphan: Hsla,
+    /// Background of the occurrences of the symbol under the cursor.
+    pub reference: Hsla,
+    /// The same, where the symbol is written.
+    pub reference_write: Hsla,
+    pub guide: Hsla,
+    /// Spaces at the end of the line.
+    pub trailing: Hsla,
+    /// The `↵` mark of wrapped lines.
+    pub wrap_glyph: Hsla,
+}
+
+fn hex(value: u32) -> Hsla {
+    gpui_kit::rgba(value).into()
+}
+
+pub fn editor_colors(cx: &App) -> EditorColors {
+    editor_colors_for(cx.theme().mode.is_dark())
+}
+
+pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
+    match dark {
+        true => EditorColors {
+            brackets: [hex(0xFFD700FF), hex(0xDA70D6FF), hex(0x179FFFFF)],
+            bracket_match: hex(0x6A6964A0),
+            orphan: hex(0xF0605AFF),
+            reference: hex(0x4A494570),
+            reference_write: hex(0x6A6964B0),
+            guide: hex(0x4A4945FF),
+            trailing: hex(0xF0605A40),
+            wrap_glyph: hex(0x75726AFF),
+        },
+        false => EditorColors {
+            brackets: [hex(0x8F6A00FF), hex(0xA0339BFF), hex(0x0B66BFFF)],
+            bracket_match: hex(0xC9C5B6C0),
+            orphan: hex(0xB3261EFF),
+            reference: hex(0xD8D4C680),
+            reference_write: hex(0xC0BBA8C0),
+            guide: hex(0xD1CEC1FF),
+            trailing: hex(0xB3261E30),
+            wrap_glyph: hex(0x9A968AFF),
+        },
+    }
+}
+
+/// Editor background, also used in "sunken" fields and frames.
 pub fn editor_background(cx: &App) -> Hsla {
     cx.theme().highlight_theme.style.editor_background.unwrap_or(cx.theme().background)
 }
@@ -111,7 +167,7 @@ mod tests {
     use gpui_kit::component::ThemeSet;
     use serde_json::Value;
 
-    /// Caminhos de todos os valores do JSON, como `colors/border`.
+    /// Paths of all values in the JSON, like `colors/border`.
     fn keys(value: &Value, prefix: &str, found: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
@@ -129,7 +185,33 @@ mod tests {
         }
     }
 
-    /// O kit ignora chaves que não conhece, então um erro de digitação passaria despercebido.
+    /// Contrast of a color against a background, as in WCAG.
+    fn contrast(color: gpui_kit::Hsla, background: gpui_kit::Hsla) -> f32 {
+        let luminance = |color: gpui_kit::Hsla| {
+            let rgb = color.to_rgb();
+            let channel = |c: f32| match c <= 0.03928 {
+                true => c / 12.92,
+                false => ((c + 0.055) / 1.055).powf(2.4),
+            };
+            0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b)
+        };
+        let (a, b) = (luminance(color), luminance(background));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn bracket_colors_stand_out_in_both_themes() {
+        // Editor backgrounds of `olaria.json`.
+        for (dark, background) in [(false, 0xFAF9F5FF), (true, 0x1F1E1DFF)] {
+            let background = super::hex(background);
+            for color in super::editor_colors_for(dark).brackets {
+                let ratio = contrast(color, background);
+                assert!(ratio >= 3., "contraste {ratio:.2} abaixo de 3:1 (escuro: {dark})");
+            }
+        }
+    }
+
+    /// The kit ignores keys it does not know, so a typo would go unnoticed.
     #[test]
     fn every_theme_key_is_known_to_the_kit() {
         let source: Value = serde_json::from_str(super::THEMES).unwrap();

@@ -4,20 +4,24 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 ec4rs = "1"
 ignore = "0.4"
 jiff = { version = "0.2", features = ["serde"] }
 regex = "1"
+regex-syntax = "0.8"
 roxmltree = "0.21"
 rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"
 tree-sitter = "0.27"
 tree-sitter-c-sharp = "0.23"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true
