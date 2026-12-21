@@ -1,26 +1,23 @@
 //! Explorer files and find in files.
 
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::path::PathBuf;
 
 use gpui_kit::{AppContext as _, Context, Entity, SharedString, Window};
 use olaria_core::{
-    dotnet::solution::list_dir,
-    editing::{
-        document::Document,
-        editorconfig::EditorStyle,
-        search::{self, SearchQuery},
-    },
+    config::settings::OpenSource,
+    dotnet::solution::list_dir_with,
+    editing::{document::Document, editorconfig::EditorStyle},
 };
 
 use super::{Workspace, notify_error, run::BuildKind};
-use crate::views::editor::{EditorView, ExplorerCommand, Target};
+use crate::views::{
+    editor::{DocumentPanel, EditorView, ExplorerCommand, Target},
+    reference_manager::ReferenceTab,
+};
+
+/// What to do with a tab once it is open.
+pub(super) type AfterOpen =
+    Box<dyn FnOnce(&Entity<DocumentPanel>, &mut Window, &mut gpui_kit::App)>;
 
 impl Workspace {
     /// One branch per command of the tree's menu. The empty ones belong to the feature that
@@ -69,6 +66,35 @@ impl Workspace {
             ExplorerCommand::RenameSolution => {
                 self.rename_solution_item(editor, target, window, cx)
             }
+            ExplorerCommand::Properties => self.show_project_properties(editor, target, window, cx),
+            ExplorerCommand::AddProjectReference => {
+                self.show_reference_manager(editor, target, ReferenceTab::Projects, window, cx)
+            }
+            ExplorerCommand::AddAssemblyReference => {
+                self.show_reference_manager(editor, target, ReferenceTab::Browse, window, cx)
+            }
+            ExplorerCommand::UpdatePackage => self.manage_packages(editor, target, window, cx),
+            ExplorerCommand::UpdateAllPackages => {
+                self.update_all_packages(editor, target, window, cx)
+            }
+            ExplorerCommand::RemoveReference => self.remove_reference(editor, target, window, cx),
+            ExplorerCommand::OpenOnNuget => self.open_on_nuget(target, cx),
+            ExplorerCommand::InstallAsDirect => self.install_as_direct(editor, target, window, cx),
+            ExplorerCommand::UnloadProject => {
+                self.change_unloaded(editor, |set| _ = set.insert(target.path.clone()), cx)
+            }
+            ExplorerCommand::ReloadProject => {
+                self.change_unloaded(editor, |set| _ = set.remove(&target.path), cx)
+            }
+            ExplorerCommand::UnloadOthers => self.unload_unrelated(editor, target, cx),
+            ExplorerCommand::SaveAsFilter => self.save_as_filter(editor, window, cx),
+            ExplorerCommand::ManageSolutionPackages => self.show_solution_packages(window, cx),
+            ExplorerCommand::ConvertToCentral => self.convert_to_central(window, cx),
+            ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded => {
+                self.schedule_session_save(cx)
+            }
+            // The tree selects the project and changes its own root.
+            ExplorerCommand::GoToProject | ExplorerCommand::ScopeToThis => {}
         }
     }
 
@@ -78,10 +104,13 @@ impl Workspace {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
+        // Whatever made the tree read a folder again may have changed the files the search knows.
+        self.tree_search.forget_files();
+        let show_all = editor.read(cx).explorer().read(cx).show_all();
         let editor = editor.downgrade();
         let listing = cx.background_spawn({
             let path = path.clone();
-            async move { list_dir(&path) }
+            async move { list_dir_with(&path, show_all) }
         });
         cx.spawn(async move |_, cx| {
             let entries = listing.await.map_err(|error| SharedString::from(error.to_string()));
@@ -98,6 +127,51 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_file_as(editor, path, position, false, None, window, cx);
+    }
+
+    /// Like [`Workspace::open_file`], then runs `after` on the tab, open or opened.
+    pub(super) fn open_file_then(
+        &mut self,
+        editor: &Entity<EditorView>,
+        path: PathBuf,
+        position: Option<(u32, u32)>,
+        after: Option<AfterOpen>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_file_as(editor, path, position, false, after, window, cx);
+    }
+
+    /// Opens a file from a single click or a search: in the preview tab, if the options say so.
+    pub(super) fn preview_file(
+        &mut self,
+        editor: &Entity<EditorView>,
+        path: PathBuf,
+        position: Option<(u32, u32)>,
+        source: OpenSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let preview = self.settings.tabs.previews(source);
+        self.open_file_as(editor, path, position, preview, None, window, cx);
+    }
+
+    /// Opens a file, or brings its tab to the front. `preview` opens it in the preview tab; an
+    /// already open preview opened again without it becomes a normal tab. Then runs `after` on
+    /// the tab.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn open_file_as(
+        &mut self,
+        editor: &Entity<EditorView>,
+        path: PathBuf,
+        position: Option<(u32, u32)>,
+        preview: bool,
+        after: Option<AfterOpen>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let after = std::cell::Cell::new(after);
         let editor = editor.downgrade();
         let opening = cx.background_spawn({
             let path = path.clone();
@@ -107,9 +181,19 @@ impl Workspace {
             // An already open file is just brought to the front, with the text being edited.
             let activate = |editor: &mut EditorView, window: &mut Window, cx: &mut Context<_>| {
                 let Some(panel) = editor.find(&path, cx) else { return false };
-                editor.activate(&panel, window, cx);
+                match preview {
+                    // A click on the file in the tree shows it, but the focus stays in the tree.
+                    true => editor.show(&panel, window, cx),
+                    false => {
+                        editor.promote(&panel, cx);
+                        editor.activate(&panel, window, cx);
+                    }
+                }
                 if let Some(position) = position {
                     panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
+                }
+                if let Some(after) = after.take() {
+                    after(&panel, window, cx);
                 }
                 true
             };
@@ -121,9 +205,12 @@ impl Workspace {
                 // Another double click may have opened the same file during the read.
                 Ok(_) if activate(editor, window, cx) => None,
                 Ok((document, text)) => {
-                    let panel = editor.add_document(document, text, style, window, cx);
+                    let panel = editor.add_document(document, text, style, preview, window, cx);
                     if let Some(position) = position {
                         panel.update(cx, |panel, cx| panel.go_to(position, window, cx));
+                    }
+                    if let Some(after) = after.take() {
+                        after(&panel, window, cx);
                     }
                     Some(panel)
                 }
@@ -134,38 +221,6 @@ impl Workspace {
             });
             if let Ok(Some(panel)) = added {
                 this.update(cx, |this, cx| this.attach_language(&panel, cx)).ok();
-            }
-        })
-        .detach();
-    }
-
-    pub(super) fn search(
-        &mut self,
-        editor: &Entity<EditorView>,
-        query: SearchQuery,
-        cx: &mut Context<Self>,
-    ) {
-        self.search_cancel.store(true, Ordering::Relaxed);
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.search_cancel = cancel.clone();
-
-        let (roots, unsaved) = editor.read_with(cx, |editor, cx| {
-            (search::roots(editor.solution()), editor.unsaved_texts(cx))
-        });
-        let find = editor.read(cx).find_panel().downgrade();
-        let is_cancelled = cancel.clone();
-        let timer = cx.background_executor().timer(Duration::from_millis(150));
-        cx.spawn(async move |_, cx| {
-            // Waits for typing to settle before scanning the disk.
-            timer.await;
-            if is_cancelled.load(Ordering::Relaxed) {
-                return;
-            }
-            let searching = cx
-                .background_spawn(async move { search::search(&roots, &query, &unsaved, &cancel) });
-            let results = searching.await.map_err(|error| SharedString::from(error.to_string()));
-            if !is_cancelled.load(Ordering::Relaxed) {
-                find.update(cx, |find, cx| find.set_results(results, cx)).ok();
             }
         })
         .detach();

@@ -10,6 +10,7 @@ use olaria_core::{
         Dotnet, DotnetError,
         project::{CreateError, NewProject},
         solution::Solution,
+        templates::instantiate::TemplateChoice,
     },
     support::process::Cancel,
 };
@@ -19,8 +20,7 @@ fn request(location: &Path, solution: Option<&str>) -> NewProject {
         name: "Café.Cli".into(),
         location: location.to_path_buf(),
         solution: solution.map(Into::into),
-        use_program_main: true,
-        aot: false,
+        template: TemplateChoice::console_with(true, false),
     }
 }
 

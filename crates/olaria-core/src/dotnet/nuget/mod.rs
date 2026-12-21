@@ -6,6 +6,12 @@ use serde_json::Value;
 
 use crate::dotnet::{Dotnet, DotnetError};
 
+pub mod central;
+pub mod credentials;
+pub mod plan;
+pub mod solution;
+pub mod sources;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageSummary {
     pub id: String,
@@ -31,8 +37,34 @@ pub enum NuGetError {
 }
 
 pub fn search(dotnet: &Dotnet, text: &str, cwd: &Path) -> Result<Vec<PackageSummary>, NuGetError> {
-    let arguments =
-        ["package", "search", text, "--take", "30", "--format", "json", "--verbosity", "detailed"];
+    search_in(dotnet, text, cwd, None, false)
+}
+
+/// Searches one source (`None`: every enabled one), with previews when `prerelease`.
+pub fn search_in(
+    dotnet: &Dotnet,
+    text: &str,
+    cwd: &Path,
+    source: Option<&str>,
+    prerelease: bool,
+) -> Result<Vec<PackageSummary>, NuGetError> {
+    let mut arguments = vec![
+        "package",
+        "search",
+        text,
+        "--take",
+        "30",
+        "--format",
+        "json",
+        "--verbosity",
+        "detailed",
+    ];
+    if let Some(source) = source {
+        arguments.extend(["--source", source]);
+    }
+    if prerelease {
+        arguments.push("--prerelease");
+    }
     Ok(parse_search(&dotnet.capture(&arguments, cwd)?)?)
 }
 
@@ -56,7 +88,7 @@ pub fn installed(dotnet: &Dotnet, project: &Path) -> Result<Vec<InstalledPackage
     Ok(packages)
 }
 
-fn json_body(text: &str) -> &str {
+pub(crate) fn json_body(text: &str) -> &str {
     // dotnet sometimes writes a warning before the JSON.
     text.find('{').map_or(text, |start| &text[start..])
 }

@@ -9,7 +9,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored,
     component::{
-        Icon, Selectable as _, Side, Sizable as _,
+        ActiveTheme as _, Icon, Selectable as _, Side, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         menu::{PopupMenu, PopupMenuItem},
@@ -31,6 +31,15 @@ pub enum Entry {
         action: Box<dyn Action>,
         disabled: bool,
         checked: bool,
+    },
+    /// An item that shows a chord, such as `Ctrl+K, Ctrl+C`, next to its label.
+    Chord {
+        icon: AppIcon,
+        color: Hsla,
+        label: SharedString,
+        keys: SharedString,
+        action: Box<dyn Action>,
+        disabled: bool,
     },
     Submenu {
         icon: AppIcon,
@@ -143,6 +152,23 @@ fn fill(
                     .disabled(*disabled)
                     .checked(*checked),
             ),
+            Entry::Chord { icon, color, label, keys, action, disabled } => {
+                let (text, keys) = (label.clone(), keys.clone());
+                menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        h_flex().flex_1().justify_between().gap_4().child(text.clone()).child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(keys.clone()),
+                        )
+                    })
+                    .icon(Icon::new(*icon).text_color(*color))
+                    .accessibility_label(label.clone())
+                    .action(action.boxed_clone())
+                    .disabled(*disabled),
+                )
+            }
             Entry::Submenu { icon, color, label, entries } => {
                 let icon = Icon::new(*icon).text_color(*color);
                 let entries = entries.clone();

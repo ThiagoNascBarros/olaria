@@ -34,8 +34,13 @@ for arg; do
   case "$prev" in --output) out=$arg ;; --name) name=$arg ;; esac
   prev=$arg
 done
+case "$*" in *--dry-run*) echo "File actions would have been taken:"; echo "  Create: ./$name.csproj"
+  echo "  Create: ./Program.cs"; exit 0 ;; esac
 case "$1 $2" in
-  "--version ") echo 10.0.116 ;;
+  "--version ") v=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' global.json 2>/dev/null | head -n 1)
+    case "${v:-10.0.116}" in 8.0.404|10.0.116) echo "${v:-10.0.116}" ;;
+      *) echo "SDK $v não encontrado" >&2; exit 145 ;; esac ;;
+  "--list-sdks ") printf '8.0.404 [/usr/share/dotnet/sdk]\n10.0.116 [/usr/lib/dotnet/sdk]\n' ;;
   "new sln") echo "<Solution></Solution>" > "$out/$name.slnx"; echo "solução criada" ;;
   "new console") mkdir -p "$out"; echo "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>" > "$out/$name.csproj"
     printf '\357\273\277Console.WriteLine("Hello, World!");\n' > "$out/Program.cs"; echo "projeto criado" ;;
@@ -43,7 +48,19 @@ case "$1 $2" in
       add) sed -i "s#</Solution>#<Project Path=\"$4\" /></Solution>#" "$2"; echo "projeto adicionado" ;;
       remove) sed -i "s#<Project Path=\"$4\" />##" "$2"; echo "projeto removido" ;;
     esac ;;
+  restore*) d=$(dirname "$0")
+    [ -f "$d/restore-falha" ] && { touch "$d/restore.falhou"; echo "error NU1101: pacote não encontrado" >&2; exit 1; }
+    [ -f "$d/restore-401" ] && [ -z "$NuGetPackageSourceCredentials_Empresa" ] && {
+      echo "error NU1301: https://pacotes.empresa/v3/index.json 401 (Unauthorized)" >&2; exit 1; }
+    echo "restauração concluída" ;;
+  "nuget "*) echo "$*" >> "$(dirname "$0")/nuget.log" ;;
+  "package search") cat "$(dirname "$0")/search.json" ;;
+  "list "*) cat "$(dirname "$0")/audit$4.json" || exit 1 ;;
   build*) echo $$ > "$(dirname "$0")/build.pid"; sleep 300 ;;
+  msbuild*) case "$*" in
+      *getProperty:LangVersion*) echo '{"Properties":{"LangVersion":"preview","Optimize":"false"}}' ;;
+      *) echo "comando inesperado: $*" >&2; exit 1 ;;
+    esac ;;
   *) echo "comando inesperado: $*" >&2; exit 1 ;;
 esac
 "#;
@@ -271,6 +288,23 @@ impl Ui {
         self.cx.update_window(self.window, |_, window, cx| act(window, cx)).unwrap()
     }
 
+    /// "Criar um projeto" (or "Novo projeto..." already clicked): waits for the templates and goes
+    /// to "Configurar seu novo projeto" with the console app chosen.
+    pub fn start_new_project(&mut self) {
+        if !self.shows("Pesquisar modelos") {
+            self.click("Criar um projeto");
+        }
+        self.wait_until("os modelos aparecerem", |ui| ui.shows("Aplicativo do Console C#"));
+        self.click("Próximo");
+    }
+
+    /// From "Configurar seu novo projeto": "Próximo", then "Criar" (or "Adicionar").
+    pub fn finish_new_project(&mut self) {
+        self.click("Próximo");
+        let create = if self.shows("Adicionar") { "Adicionar" } else { "Criar" };
+        self.click(create);
+    }
+
     /// Clicks the element with this accessible name.
     pub fn click(&mut self, label: &str) {
         self.click_times(label, 1);
@@ -281,7 +315,7 @@ impl Ui {
     }
 
     fn click_times(&mut self, label: &str, times: usize) {
-        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        let position = self.with(|window, _| find(window, label).bounds().center());
         self.click_at(position, times);
     }
 
@@ -301,7 +335,7 @@ impl Ui {
 
     /// Right-clicks the element with this accessible name.
     pub fn right_click(&mut self, label: &str) {
-        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        let position = self.with(|window, _| find(window, label).bounds().center());
         self.with(|window, cx| {
             let button = MouseButton::Right;
             window.pointer_move(position, None, cx);
@@ -310,6 +344,13 @@ impl Ui {
             window.dispatch_event(PlatformInput::MouseDown(down), cx);
             window.dispatch_event(PlatformInput::MouseUp(up), cx);
         });
+        self.settle();
+    }
+
+    /// Rests the pointer on the element with this accessible name, so that its hint shows.
+    pub fn hover(&mut self, label: &str) {
+        let position = self.with(|window, _| window.find_by_label(label).bounds().center());
+        self.with(|window, cx| window.pointer_move(position, None, cx));
         self.settle();
     }
 
@@ -322,8 +363,9 @@ impl Ui {
         self.settle();
     }
 
+    /// Presses keys; a space separates the keys of a chord, like `ctrl-k ctrl-c`.
     pub fn press(&mut self, keys: &str) {
-        self.with(|window, cx| window.press(keys, cx));
+        self.with(|window, cx| keys.split(' ').for_each(|key| window.press(key, cx)));
         self.settle();
     }
 
@@ -338,18 +380,35 @@ impl Ui {
     }
 
     pub fn shows(&mut self, label: &str) -> bool {
-        self.with(|window, _| window.try_find_by_label(label).is_some())
+        self.with(|window, _| try_find(window, label).is_some())
     }
 
     pub fn right_edge(&mut self, label: &str) -> f32 {
-        self.with(|window, _| window.find_by_label(label).bounds().right().into())
+        self.with(|window, _| find(window, label).bounds().right().into())
     }
 
     pub fn shot(&mut self, name: &str) {
         let Some(dir) = self.shots.clone() else { return };
+        // An inactive window hides the editor's selections; a person sees the window in front.
+        self.with(|window, _| window.activate_window());
         self.settle();
         let image = self.cx.capture_screenshot(self.window).unwrap();
         fs::create_dir_all(&dir).unwrap();
         image.save(dir.join(format!("{name}.png"))).unwrap();
     }
+}
+
+/// The element with this accessible name. A document tab has the name of its file, like the item
+/// of the Solution Explorer: when both show, the other one is meant (tests reach tabs by role).
+fn try_find(window: &Window, label: &str) -> Option<gpui_kit::test::ElementSnapshot> {
+    let mut found = window.find_all_by_label(label);
+    if found.len() > 1 {
+        found.retain(|element| element.role() != Some(gpui_kit::Role::Tab));
+    }
+    assert!(found.len() <= 1, "rótulo ambíguo {label:?}: {} elementos", found.len());
+    found.pop()
+}
+
+fn find(window: &Window, label: &str) -> gpui_kit::test::ElementSnapshot {
+    try_find(window, label).unwrap_or_else(|| window.find_by_label(label))
 }

@@ -1,19 +1,23 @@
 //! An editor tab.
 
+mod quick;
+
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
+use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     App, AppContext as _, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
-    ScrollEvent, SharedString, Styled as _, Subscription, Window, canvas,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, Render, ScrollEvent, SharedString, Styled as _,
+    Subscription, Window, canvas,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{
-            Editor, EditorState, GutterColumn, InputEvent, InputHitArea, LineDecorationCollection,
-            RopeExt as _, TabSize,
+            self, Editor, EditorState, GutterColumn, InputEvent, InputHitArea,
+            LineDecorationCollection, RopeExt as _, TabSize, default_context_menu,
         },
         v_flex,
     },
@@ -24,16 +28,30 @@ use gpui_kit::{
 use jiff::Zoned;
 use lsp_types::{Position, Range as LspRange, TextEdit};
 use olaria_core::{
+    config::settings::EditorOptions,
     editing::{
         document::Document,
         editorconfig::EditorStyle,
         edits::{self, PositionEdit},
+        line_ops::Sel,
     },
     http,
 };
 
-use super::response::SendMarks;
+pub use quick::FindElsewhere;
+
+use super::{
+    QuickScope, guides,
+    multi_edit::CursorMemory,
+    response::SendMarks,
+    split::Split,
+    visuals::{SCAN_DELAY, Visuals},
+};
 use crate::{
+    actions::{
+        FindNext, FindPrevious, GoToMatchingBrace, NextReference, PreviousReference,
+        ToggleColumnGuide, ToggleWordWrap,
+    },
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
@@ -43,6 +61,8 @@ use crate::{
 pub enum DocumentEvent {
     /// The tab became the one that receives commands.
     Activated,
+    /// The dock brought the tab to the front of its group, which is not using it.
+    Shown,
     CloseRequested,
     Edited,
     /// Show another place in the code, like a symbol's definition.
@@ -55,6 +75,16 @@ pub enum DocumentEvent {
     Resolve(ConflictChoice),
     /// Zoom the code in or out with the mouse wheel.
     Zoom(bool),
+    /// The preview tab became a normal one, because it was edited.
+    Promoted,
+    /// The quick bar went past this file's last match in a search of many files.
+    FindElsewhere(FindElsewhere),
+    /// "Replace all" of the quick bar in many files, which goes through the preview.
+    ReplaceInFiles {
+        query: olaria_core::editing::search::SearchQuery,
+        replacement: String,
+        scope: QuickScope,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,7 +103,10 @@ pub enum SaveProblem {
 
 pub struct DocumentPanel {
     document: Document,
-    editor: Entity<EditorState>,
+    pub(super) editor: Entity<EditorState>,
+    pub(super) visuals: Visuals,
+    /// Where the last right click was, to know the column of "Adicionar guia nesta coluna".
+    menu_position: Option<Point<Pixels>>,
     /// Text that is on disk, to know whether there are changes to save.
     saved: SharedString,
     dirty: bool,
@@ -81,7 +114,28 @@ pub struct DocumentPanel {
     saved_at: Option<Zoned>,
     /// Send buttons in the gutter of an `.http` file.
     send_marks: Option<LineDecorationCollection>,
+    style: EditorStyle,
+    pub(super) tab: TabState,
+    /// The second editor of "Dividir", below the first.
+    pub(super) split: Option<Split>,
+    /// Created the first time the user searches in the tab.
+    quick: Option<quick::QuickBar>,
+    pub(super) cursor_memory: CursorMemory,
+    /// Selections before a `Ctrl+Alt` press, restored with a new cursor if the press was a click.
+    ctrl_alt_press: Option<Vec<Sel>>,
     _subscriptions: [Subscription; 2],
+}
+
+/// How the document's tab looks and behaves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TabState {
+    pub pinned: bool,
+    /// Opened with a single click: italic, on the right, replaced by the next preview.
+    pub preview: bool,
+    /// How many tabs show this document ("Nova Janela" adds one).
+    pub views: usize,
+    /// Index of the project the file is in, for "Colorir abas por projeto".
+    pub project: Option<usize>,
 }
 
 impl EventEmitter<DocumentEvent> for DocumentPanel {}
@@ -92,21 +146,30 @@ impl DocumentPanel {
         document: Document,
         text: String,
         style: EditorStyle,
+        options: &EditorOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let saved = SharedString::from(text);
+        let language = language_of(&document);
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(language_of(&document))
+                .language(language)
                 .line_number(true)
                 .soft_wrap(false)
+                // Olaria's own bar takes Ctrl+F and Ctrl+H, with regex and scopes.
+                .searchable(false)
                 .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
                 .default_value(saved.clone())
         });
         let subscriptions = [
             cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
                 InputEvent::Change => {
+                    if this.tab.preview {
+                        this.tab.preview = false;
+                        cx.emit(DocumentEvent::Promoted);
+                    }
+                    this.schedule_scan(SCAN_DELAY, cx);
                     this.update_dirty(cx);
                     this.update_send_marks(cx);
                     cx.emit(DocumentEvent::Edited);
@@ -115,10 +178,21 @@ impl DocumentPanel {
                 InputEvent::Blur | InputEvent::PressEnter { .. } => {}
             }),
             // There is no cursor event; the editor only reports that something changed.
-            cx.observe(&editor, |_, _, cx| cx.notify()),
+            cx.observe(&editor, |this, _, cx| {
+                this.on_editor_notified(cx);
+                cx.notify();
+            }),
         ];
         let mut this = Self {
+            visuals: Visuals::new(language, style.column_guides()),
+            menu_position: None,
             send_marks: None,
+            style,
+            tab: TabState { views: 1, ..TabState::default() },
+            split: None,
+            quick: None,
+            cursor_memory: CursorMemory::default(),
+            ctrl_alt_press: None,
             document,
             editor,
             saved,
@@ -128,6 +202,7 @@ impl DocumentPanel {
             _subscriptions: subscriptions,
         };
         this.update_send_marks(cx);
+        this.set_visual_options(options, window, cx);
         this
     }
 
@@ -144,6 +219,63 @@ impl DocumentPanel {
 
     pub fn editor(&self) -> &Entity<EditorState> {
         &self.editor
+    }
+
+    /// Another editor of the same text, for "Dividir" and "Nova Janela", kept in step with this
+    /// one. The subscriptions keep the two linked; drop them to unlink.
+    pub fn new_view_editor<T: 'static>(
+        this: &Entity<Self>,
+        window: &mut Window,
+        cx: &mut Context<T>,
+    ) -> (Entity<EditorState>, [Subscription; 2]) {
+        let parts = this.read(cx).view_parts(cx);
+        Self::build_view_editor(parts, window, cx)
+    }
+
+    /// What a new editor for this document needs, read without the entity (so it also works while
+    /// the document is being updated).
+    pub(super) fn view_parts(&self, cx: &App) -> ViewParts {
+        ViewParts {
+            source: self.editor.clone(),
+            text: self.editor.read(cx).value(),
+            language: language_of(&self.document),
+            style: self.style.clone(),
+        }
+    }
+
+    pub(super) fn build_view_editor<T: 'static>(
+        parts: ViewParts,
+        window: &mut Window,
+        cx: &mut Context<T>,
+    ) -> (Entity<EditorState>, [Subscription; 2]) {
+        let ViewParts { source, text, language, style } = parts;
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(language)
+                .line_number(true)
+                .soft_wrap(false)
+                .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
+                .default_value(text)
+        });
+        let links = super::mirror::link(&source, &editor, window, cx);
+        (editor, links)
+    }
+
+    pub fn tab(&self) -> TabState {
+        self.tab
+    }
+
+    pub fn is_preview(&self) -> bool {
+        self.tab.preview
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        self.tab.pinned
+    }
+
+    pub fn set_tab(&mut self, tab: TabState, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
     }
 
     pub fn text(&self, cx: &App) -> SharedString {
@@ -171,6 +303,11 @@ impl DocumentPanel {
     pub fn name(&self) -> SharedString {
         let path = self.document.path();
         path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into()
+    }
+
+    /// The tab's title: the name, numbered when "Nova Janela" opened more tabs of it.
+    pub fn title(&self) -> SharedString {
+        olaria_core::editing::tab_order::view_title(&self.name(), 1, self.tab.views).into()
     }
 
     /// Replaces the text without marking it as saved. Used to restore what was being edited.
@@ -209,6 +346,23 @@ impl DocumentPanel {
             }
             editor.set_selected_range(cursor..cursor, cx);
         });
+        self.after_edit(cx);
+    }
+
+    /// A `Ctrl+Alt` press without a drag adds a cursor to the ones there were.
+    fn finish_ctrl_alt_click(&mut self, cx: &mut Context<Self>) {
+        let Some(mut before) = self.ctrl_alt_press.take() else { return };
+        let now = self.selections(cx);
+        if let [cursor] = now.as_slice()
+            && cursor.is_empty()
+        {
+            before.push(*cursor);
+            let ranges = before.iter().map(|sel| (sel.range(), sel.head < sel.anchor)).collect();
+            self.editor.update(cx, |editor, cx| editor.set_selections(ranges, cx));
+        }
+    }
+
+    pub(super) fn after_edit(&mut self, cx: &mut Context<Self>) {
         self.update_dirty(cx);
         cx.emit(DocumentEvent::Edited);
     }
@@ -413,7 +567,7 @@ impl BasePanel for DocumentPanel {
 
     fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
         if active {
-            cx.emit(DocumentEvent::Activated);
+            cx.emit(DocumentEvent::Shown);
         }
     }
 }
@@ -466,11 +620,50 @@ impl Render for DocumentPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = self.editor.clone();
         let this = cx.entity();
-        v_flex()
-            .size_full()
+        let bar = self.quick_find().cloned();
+        let root = self.on_advanced_actions(v_flex(), cx);
+        root.size_full()
+            .on_action(cx.listener(|this, _: &input::Search, window, cx| {
+                this.open_quick_find(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &input::Replace, window, cx| {
+                this.open_quick_find(true, window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &FindNext, window, cx| this.find_next(true, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.find_next(false, window, cx);
+            }))
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
-            .capture_any_mouse_down(cx.listener(move |_, event: &MouseDownEvent, _, cx| {
+            .on_action(cx.listener(|this, _: &GoToMatchingBrace, window, cx| {
+                this.go_to_pair(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextReference, window, cx| {
+                this.step_reference(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousReference, window, cx| {
+                this.step_reference(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleWordWrap, window, cx| {
+                this.toggle_word_wrap(window, cx);
+            }))
+            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Right {
+                    this.menu_position = Some(event.position);
+                }
                 let hit = editor.read(cx).hit_test(event.position);
+                let modifiers = event.modifiers;
+                // In Visual Studio, Ctrl+Alt+click adds a cursor; the kit starts a block on Linux.
+                // The block still starts, for a drag; a plain click gets the cursor on release.
+                if event.button == MouseButton::Left
+                    && modifiers.control
+                    && modifiers.alt
+                    && !modifiers.shift
+                    && hit.is_some_and(|hit| matches!(hit.area, InputHitArea::Text { .. }))
+                {
+                    this.ctrl_alt_press = Some(this.selections(cx));
+                }
                 if let Some(hit) = hit
                     && event.button == MouseButton::Left
                     && let InputHitArea::Gutter { column, .. } = hit.area
@@ -484,9 +677,15 @@ impl Render for DocumentPanel {
             }))
             .child(
                 // Before the editor, which would otherwise scroll the text along with the zoom.
-                canvas(
-                    |bounds, _, _| bounds,
-                    move |_, bounds, window, _| {
+                canvas(|bounds: gpui_kit::Bounds<Pixels>, _, _| bounds, {
+                    let this = this.clone();
+                    move |_, bounds: gpui_kit::Bounds<Pixels>, window: &mut Window, _: &mut App| {
+                        let panel = this.clone();
+                        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                panel.update(cx, |panel, cx| panel.finish_ctrl_alt_click(cx));
+                            }
+                        });
                         window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
                             let is_zoom = phase == DispatchPhase::Capture
                                 && event.modifiers.control
@@ -500,19 +699,104 @@ impl Render for DocumentPanel {
                                 }
                             }
                         });
-                    },
-                )
+                    }
+                })
                 .absolute()
                 .size_full(),
             )
-            .child(
-                div().flex_1().min_h_0().child(
-                    // Without this, the editor would use the input fields' border, too strong for a panel.
-                    Editor::new(&self.editor)
-                        .h_full()
-                        .text_size(code_size(cx))
-                        .border_color(cx.theme().border),
+            .map(|panel| match &self.split {
+                Some(split) => panel.child(split.render(&self.editor, cx)),
+                None => panel.child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(
+                            // Without this, the editor would use the input fields' border, too strong for a panel.
+                            Editor::new(&self.editor)
+                                .h_full()
+                                .text_size(code_size(cx))
+                                .border_color(cx.theme().border)
+                                .context_menu({
+                                    let panel = this.downgrade();
+                                    move |menu, window, cx| {
+                                        let Some(panel) = panel.upgrade() else { return menu };
+                                        panel.read(cx).context_menu(menu, window, cx)
+                                    }
+                                }),
+                        )
+                        .child(
+                            // After the editor: guides and wrap marks go over the code.
+                            canvas(
+                                move |_, window, cx| {
+                                    let width = guides::char_width(window, cx);
+                                    let panel = this.read(cx);
+                                    let wrap_marks =
+                                        panel.word_wrap() && panel.visual_options().wrap_glyphs;
+                                    let editor = panel.editor.read(cx);
+                                    guides::measure(
+                                        editor,
+                                        panel.column_guides(),
+                                        wrap_marks,
+                                        width,
+                                    )
+                                },
+                                |_, overlay, window, cx| guides::paint(&overlay, window, cx),
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        // Clear of the scrollbar, with its marks.
+                        .children(
+                            bar.map(|bar| div().absolute().top_1().right(ui(22.)).child(bar)),
+                        ),
                 ),
-            )
+            })
+    }
+}
+
+/// The editor of a document, as drawn in a tab.
+pub(super) fn code_editor(editor: &Entity<EditorState>, cx: &App) -> Editor {
+    // Without this, the editor would use the input fields' border, too strong for a panel.
+    Editor::new(editor).h_full().text_size(code_size(cx)).border_color(cx.theme().border)
+}
+
+pub(super) struct ViewParts {
+    source: Entity<EditorState>,
+    text: SharedString,
+    language: &'static str,
+    style: EditorStyle,
+}
+
+impl DocumentPanel {
+    /// The editor's usual menu and, in the empty area after a line, the column guide items.
+    fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
+        let editor = self.editor.read(cx);
+        let mut menu = default_context_menu(menu, editor.context_menu_capabilities());
+        // Guides of the `.editorconfig` are changed there, not here.
+        if !self.visuals_follow_options() {
+            return menu;
+        }
+        let past_line_end =
+            editor.context_menu_hit().is_some_and(|hit| match (hit.area, hit.row) {
+                (InputHitArea::Text { offset, .. }, Some(row)) => {
+                    offset == editor.text().line_end_offset(row)
+                }
+                _ => false,
+            });
+        let column = self
+            .menu_position
+            .zip(guides::column_zero(editor))
+            .and_then(|(at, zero)| guides::column_at(zero, guides::char_width(window, cx), at.x));
+        let Some(column) = column.filter(|_| past_line_end) else { return menu };
+        let near = self.column_guides().iter().find(|guide| guide.abs_diff(column) <= 1);
+        menu = menu.separator();
+        match near {
+            Some(&guide) => menu.menu("Remover guia", Box::new(ToggleColumnGuide(guide))),
+            None => menu.menu(
+                format!("Adicionar guia nesta coluna ({column})"),
+                Box::new(ToggleColumnGuide(column)),
+            ),
+        }
     }
 }

@@ -14,6 +14,7 @@ use olaria_core::{
     dotnet::{
         DotnetError,
         commands::build_args,
+        configs::BuildStep,
         msbuild::{self, parse_diagnostic},
         solution::SolutionKind,
         testing,
@@ -123,10 +124,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<bool>> {
-        let release = self.editor()?.read(cx).run_choice().release;
         let folder = target.parent().unwrap_or(&target).to_path_buf();
-        let arguments = build_args(kind, &target, release);
-        let commands = vec![DotnetCommand { arguments, folder }];
+        let commands: Vec<DotnetCommand> = self
+            .build_steps(&target, cx)
+            .iter()
+            .map(|step| DotnetCommand { arguments: build_args(kind, step), folder: folder.clone() })
+            .collect();
+        if commands.is_empty() {
+            let message = "Nenhum projeto marcado para compilar nesta configuração.";
+            notify_error(message, window, cx);
+            return None;
+        }
         let building = self.execute("Compilando...", commands, false, window, cx)?;
         Some(cx.spawn_in(window, async move |this, cx| {
             let result = building.await;
@@ -310,12 +318,13 @@ impl Workspace {
         let Some(building) = self.build(BuildKind::Build, project.clone(), window, cx) else {
             return;
         };
+        let step = BuildStep::project(&project, &self.project_config(&project, cx));
         self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
             if !building.await {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
-                let configuration = if choice.release { "Release" } else { "Debug" };
+                let configuration = step.configuration.as_str();
                 let file = project.to_string_lossy().into_owned();
                 let mut arguments: Vec<String> = match watch {
                     true => ["watch", "--project", &file, "run", "-c", configuration].to_vec(),
@@ -326,6 +335,9 @@ impl Workspace {
                 .into_iter()
                 .map(String::from)
                 .collect();
+                if let Some(platform) = &step.platform {
+                    arguments.push(format!("-p:Platform={platform}"));
+                }
                 match choice.profile {
                     Some(profile) => arguments.extend(["--launch-profile".into(), profile]),
                     None => arguments.push("--no-launch-profile".into()),

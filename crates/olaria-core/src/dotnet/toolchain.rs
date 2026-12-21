@@ -56,7 +56,7 @@ impl SdkVersion {
 #[derive(Debug, Clone)]
 pub struct Dotnet {
     program: PathBuf,
-    environment: Vec<(&'static str, &'static str)>,
+    environment: Vec<(String, String)>,
 }
 
 impl Dotnet {
@@ -79,14 +79,17 @@ impl Dotnet {
     }
 
     /// Adds an environment variable to the commands.
-    pub fn with_variable(mut self, name: &'static str, value: &'static str) -> Self {
-        self.environment.push((name, value));
+    pub fn with_variable(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        let name = name.into();
+        self.environment.retain(|(other, _)| *other != name);
+        self.environment.push((name, value.into()));
         self
     }
 
     /// Makes this same `dotnet` reachable by a program that looks for it on its own.
     pub fn add_to_environment(&self, command: &mut Command) {
         command.env("DOTNET_CLI_TELEMETRY_OPTOUT", "1").env("DOTNET_NOLOGO", "1");
+        command.envs(self.environment.iter().map(|(name, value)| (name.as_str(), value.as_str())));
         let real = self.program.canonicalize().unwrap_or_else(|_| self.program.clone());
         if let Some(dir) = real.parent().filter(|dir| dir.is_absolute()) {
             let path = env::var_os("PATH").unwrap_or_default();
@@ -104,7 +107,7 @@ impl Dotnet {
             .env("DOTNET_NOLOGO", "1")
             .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
             .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
-            .envs(self.environment.iter().copied())
+            .envs(self.environment.iter().map(|(name, value)| (name.as_str(), value.as_str())))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
