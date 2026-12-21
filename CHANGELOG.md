@@ -2,7 +2,7 @@
 
 ## 0.3.0
 
-### What's new
+### Solutions tree
 
 Right-clicking a node in the `Soluções` (Solutions) tree opens a context menu, like Visual Studio's:
 
@@ -14,6 +14,23 @@ Right-clicking a node in the `Soluções` (Solutions) tree opens a context menu,
 - **Solution and project actions:** build, rebuild, clean, restore and manage NuGet packages, edit the project file, copy the full path, open the folder in the file manager or in a terminal, rename the solution
 - **Add a new or existing project** to the solution, and **remove** one from it
 - **Startup project:** choose which project `Iniciar` (Start) runs, or let it follow the open file. The choice is saved with the solution
+- **Search and filters:** find files by name or content (`Ctrl+;`), show only pending changes or open files, show all files, sync with the active document and scope the tree to a folder
+
+### Projects
+
+- **New project from any .NET template:** class library, Web API, MVC, Blazor, Worker, tests and any other project template installed in the SDK, in three steps
+- **Project properties** (`Alt+Enter`): edit the `.csproj` on a screen, with search and a value per configuration, keeping the file's formatting
+- **Dependencies:** each project lists its packages, projects, frameworks and analyzers, with warnings for vulnerable and deprecated packages, and a reference manager
+- **Configuration, platform and SDK:** choose them in the toolbar and the status bar, edit them in the configuration manager, and open `.slnf` solution filters
+- **NuGet for the whole solution:** update, consolidate and uninstall in bulk with a preview, central package management, package sources and sign-in to private sources. Saving a private source's password needs the `libsecret-tools` package
+
+### Editor
+
+- **Multiple cursors and block selection**, plus commands to duplicate, move, delete, join and comment lines
+- **Quick find and replace** (`Ctrl+F`, `Ctrl+H`) with regex, and **replace in files** (`Ctrl+Shift+H`) with a preview and undo
+- **Tabs and groups:** pinned tabs, preview tab, side-by-side groups, split editor and vertical tabs. The layout comes back when you reopen the solution
+- **Easier reading:** colored bracket pairs, highlighted references, word wrap, visible whitespace and column guides
+- `Ctrl+]` now goes to the matching bracket; indent and unindent with `Tab` and `Shift+Tab`
 
 ### Install
 
