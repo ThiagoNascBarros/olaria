@@ -14,7 +14,13 @@ use olaria_core::editing::{
 };
 
 use super::document::DocumentPanel;
-use crate::actions::*;
+use crate::actions::{
+    CommentSelection, CutLines, CutSelectionOrLine, DeleteLines, DuplicateSelection,
+    InsertCaretsAtAllMatching, InsertNextMatchingCaret, JoinLines, MakeLowercase, MakeUppercase,
+    MoveLinesDown, MoveLinesUp, OpenLineAbove, OpenLineBelow, PasteSelectionOrLines,
+    RemoveLastSecondaryCaret, SkipMatchingCaret, ToggleBlockComment, ToggleLineComment,
+    UncommentSelection,
+};
 
 /// What multi-cursor commands remember between presses.
 #[derive(Debug, Default)]
