@@ -64,6 +64,14 @@ impl EditorView {
             .and_then(|stopped| Some(frame_label(stopped.frames.get(stopped.frame)?)))
             .unwrap_or_default();
         let current_frame = stopped.map(|stopped| stopped.frame);
+        let thread = debugger.current_thread().map(|key| debugger.thread_label(key));
+        let threads: Vec<_> = current
+            .threads()
+            .iter()
+            .map(|thread| (current.id, thread.id))
+            .map(|key| (key, debugger.thread_label(key), Some(key) == debugger.current_thread()))
+            .collect();
+        let of_thread = self.debugger.clone();
         let muted = cx.theme().muted_foreground;
         let list = |id: &'static str, name: &'static str, label: SharedString| {
             Button::new(id)
@@ -114,6 +122,25 @@ impl EditorView {
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(StopProcess), cx);
                             }),
+                    )
+                })
+                .when_some(thread.filter(|_| !threads.is_empty()), |bar, thread| {
+                    bar.child(title("Thread:")).child(
+                        list("location-thread", "Thread", thread).dropdown_menu(
+                            move |menu, _, _| {
+                                threads.iter().fold(menu, |menu, (key, label, is_current)| {
+                                    let (debugger, key) = (of_thread.clone(), *key);
+                                    let item = PopupMenuItem::new(label.clone());
+                                    menu.item(item.checked(*is_current).on_click(
+                                        move |_, _, cx| {
+                                            debugger.update(cx, |debugger, cx| {
+                                                debugger.choose_thread(key, None, cx);
+                                            });
+                                        },
+                                    ))
+                                })
+                            },
+                        ),
                     )
                 })
                 .when(!frame.is_empty(), |bar| {

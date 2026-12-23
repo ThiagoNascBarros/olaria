@@ -14,9 +14,10 @@ use olaria_core::{
 
 use super::{
     Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind, DiffPanel,
-    DiffSource, EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExportCsv, GitEvent,
-    PackagesEvent, PackagesPanel, ProjectPropertiesPanel, PropertiesEvent, QuickScope,
-    ResponsePanel, TerminalCommand, TerminalEvent, TerminalPanel, VisualizerPanel,
+    DiffSource, EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExplorerCommand,
+    ExportCsv, GitEvent, PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel,
+    PropertiesEvent, QuickScope, ResponsePanel, RevealFile, Target, TargetKind, TerminalCommand,
+    TerminalEvent, TerminalPanel, VisualizerPanel,
 };
 
 impl EditorView {
@@ -51,6 +52,11 @@ impl EditorView {
             return panel.clone();
         }
         let panel = cx.new(|cx| DebugPanel::new(kind, kept, self.debugger.clone(), window, cx));
+        let revealing = cx.subscribe(&panel, |_, _, RevealFile(path): &RevealFile, cx| {
+            let (kind, path) = (TargetKind::File, path.clone());
+            let target = Target { kind, path, project: None, name: None };
+            cx.emit(EditorEvent::ExplorerCommand(ExplorerCommand::OpenInFileManager, target));
+        });
         let subscription = cx.subscribe(&panel, |_, _, event: &BreakpointsEvent, cx| match event {
             BreakpointsEvent::Open(path, line) => {
                 let line = u32::try_from(*line).unwrap_or_default();
@@ -62,7 +68,7 @@ impl EditorView {
             let handle = panel_handle(panel.clone());
             dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
         });
-        self.debug_panels.push((panel.clone(), subscription));
+        self.debug_panels.push((panel.clone(), [subscription, revealing]));
         panel
     }
 
@@ -117,6 +123,22 @@ impl EditorView {
         self.show_debug_panel(DebugPanelKind::Breakpoints, window, cx);
         let mut panels = self.debug_panels.iter();
         panels.find_map(|(panel, _)| panel.read(cx).breakpoints().cloned())
+    }
+
+    /// "Pilhas Paralelas": the tab with the stacks of all threads.
+    pub fn show_parallel_stacks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.parallel_stacks.as_ref().and_then(|panel| panel.upgrade());
+        let panel = open.unwrap_or_else(|| {
+            let panel = cx.new(|cx| ParallelStacksPanel::new(self.debugger.clone(), cx));
+            self.parallel_stacks = Some(panel.downgrade());
+            self.dock.update(cx, |dock, cx| {
+                let handle = panel_handle(panel.clone());
+                dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+            });
+            panel
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel.focus_handle(cx).focus(window, cx);
     }
 
     /// "Anexar ao Processo": the tab with the running programs.

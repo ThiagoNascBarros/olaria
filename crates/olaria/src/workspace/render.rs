@@ -397,6 +397,11 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &crate::actions::QuickWatch, window, cx| {
             this.quick_watch(window, cx);
         }))
+        .on_action(cx.listener(|this, _: &crate::actions::ShowParallelStacks, window, cx| {
+            if let Some(editor) = this.editor().cloned() {
+                editor.update(cx, |editor, cx| editor.show_parallel_stacks(window, cx));
+            }
+        }))
         .on_action(cx.listener(|this, window_of: &crate::actions::ShowDebugWindow, window, cx| {
             if let Some(editor) = this.editor().cloned() {
                 let kind = window_of.0;

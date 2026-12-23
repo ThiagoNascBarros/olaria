@@ -5,6 +5,8 @@ pub mod eval;
 pub mod exchange;
 pub mod frames;
 pub mod hit_rules;
+pub mod modules;
+pub mod parallel_stacks;
 pub mod reattach;
 pub mod tracepoint;
 pub mod visualize;

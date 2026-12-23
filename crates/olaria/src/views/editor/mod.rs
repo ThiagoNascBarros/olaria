@@ -24,11 +24,13 @@ pub mod lens;
 mod markdown_preview;
 mod marks;
 mod mirror;
+mod modules;
 mod multi_edit;
 mod outline;
 mod output;
 mod packages;
 mod panels;
+mod parallel_stacks;
 mod peek;
 mod problems;
 mod quick_find;
@@ -51,6 +53,7 @@ mod tabs;
 mod task_list;
 mod terminal;
 mod tests;
+mod threads;
 mod variables;
 mod view_panel;
 mod visualizer;
@@ -95,8 +98,10 @@ pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};
 pub use markdown_preview::MarkdownPreview;
+pub use modules::{ModuleList, RevealFile};
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
+pub use parallel_stacks::ParallelStacksPanel;
 pub use peek::{PeekEvent, PeekSource, PeekView};
 pub use problems::{ProblemsEvent, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
@@ -108,6 +113,7 @@ pub use tab_menu::TabCommand;
 pub use task_list::{ScopeContext, TaskColumn, TaskListPanel, TaskRow, TaskScope, TasksEvent};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
+pub use threads::ThreadList;
 pub use variables::VariableTree;
 pub use view_panel::DocumentViewPanel;
 pub use visualizer::{ExportCsv, VisualizerPanel};
@@ -217,7 +223,7 @@ pub struct RunOptions {
 pub struct EditorView {
     solution: Solution,
     debugger: Entity<Debugger>,
-    debug_panels: Vec<(Entity<DebugPanel>, Subscription)>,
+    debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
     output: Entity<OutputPanel>,
@@ -273,6 +279,8 @@ pub struct EditorView {
     /// The open visualizers of the debugger.
     visualizers: Vec<(gpui_kit::WeakEntity<VisualizerPanel>, Subscription)>,
     /// "Anexar ao Processo", while its tab is open.
+    /// "Pilhas Paralelas", if it was opened.
+    parallel_stacks: Option<gpui_kit::WeakEntity<ParallelStacksPanel>>,
     attach: Option<(gpui_kit::WeakEntity<AttachPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
@@ -451,6 +459,7 @@ impl EditorView {
             apis: Default::default(),
             visualizers: Vec::new(),
             attach: None,
+            parallel_stacks: None,
             previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }
