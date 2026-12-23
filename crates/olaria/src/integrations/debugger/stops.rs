@@ -126,7 +126,12 @@ impl Debugger {
         let stops = match cause {
             Cause::Breakpoint => {
                 let points = this.read_with(cx, |this, _| this.points_at(id, frames));
-                Self::apply_rules(this, id, thread, points.unwrap_or_default(), frames, cx).await
+                let points = points.unwrap_or_default();
+                let has_arrived =
+                    this.read_with(cx, |this, _| this.has_arrived(id, frames)).unwrap_or(true);
+                let has_points = !points.is_empty();
+                (!has_points || Self::apply_rules(this, id, thread, points, frames, cx).await)
+                    || has_arrived
             }
             // The step ends here whatever the rules say, but the hit counts and the message is
             // written. On the way back the line has already run.
@@ -146,7 +151,7 @@ impl Debugger {
             Cause::Other(_) => true,
         };
         let is_step = *cause == Cause::Step;
-        this.update(cx, |this, cx| {
+        let goes_on = this.update(cx, |this, cx| {
             let Some(session) = this.sessions.iter_mut().find(|session| session.id == id) else {
                 return true;
             };
@@ -170,8 +175,11 @@ impl Debugger {
             let sending = request(&session.client, command, json!({"threadId": thread}));
             Self::report(sending, cx);
             true
-        })
-        .unwrap_or(true)
+        });
+        if let Ok(false) = goes_on {
+            this.update(cx, |this, cx| this.end_trip(id, cx)).ok();
+        }
+        goes_on.unwrap_or(true)
     }
 
     /// Counts the hits and writes the messages. Returns whether the program stays stopped.

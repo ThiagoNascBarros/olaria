@@ -47,10 +47,30 @@ pub struct Settings {
     pub editor: EditorOptions,
     /// Options › Editor de Texto › C#.
     pub language: crate::language::options::LanguageOptions,
+    /// Options › Depuração.
+    pub debugger: DebuggerOptions,
     /// "Abas e Janelas" options.
     pub tabs: TabSettings,
     /// Options › Ambiente › Lista de Tarefas: the comment tokens and their priority.
     pub task_tokens: Vec<crate::editing::tasks::TaskToken>,
+}
+
+/// Options of Visual Studio's "Ferramentas › Opções › Depuração".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DebuggerOptions {
+    /// Steps and exceptions leave out the code of .NET and of the packages.
+    pub just_my_code: bool,
+    /// Steps go over properties and operators.
+    pub skip_properties: bool,
+    /// The calls without source show one by one in the stack.
+    pub show_external_code: bool,
+}
+
+impl Default for DebuggerOptions {
+    fn default() -> Self {
+        Self { just_my_code: true, skip_properties: true, show_external_code: false }
+    }
 }
 
 /// Where the tabs of each editor group are.
@@ -302,6 +322,7 @@ impl Default for Settings {
             tabs: TabSettings::default(),
             editor: EditorOptions::default(),
             language: Default::default(),
+            debugger: DebuggerOptions::default(),
             track_active: false,
             task_tokens: crate::editing::tasks::default_tokens(),
         }

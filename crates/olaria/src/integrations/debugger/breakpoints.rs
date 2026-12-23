@@ -15,7 +15,7 @@ use olaria_core::{
 };
 use serde_json::{Value, json};
 
-use super::{Debugger, SessionId, client::request};
+use super::{Debugger, Destination, SessionId, client::request};
 
 /// The debugger takes the breakpoints of a whole file, or of every function, at once.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -256,7 +256,15 @@ impl Debugger {
 
     fn send(&self, target: &Target, cx: &mut Context<Self>) {
         for session in &self.sessions {
-            Self::report(self.place_points(session.id, &session.client, target, cx), cx);
+            self.send_to(session.id, target, cx);
+        }
+    }
+
+    /// Only to one program.
+    pub(super) fn send_to(&self, id: SessionId, target: &Target, cx: &mut Context<Self>) {
+        if let Some(session) = self.sessions.iter().find(|session| session.id == id) {
+            let going = session.destination.as_ref();
+            Self::report(self.place_points(id, &session.client, going, target, cx), cx);
         }
     }
 
@@ -266,15 +274,19 @@ impl Debugger {
         &self,
         session: SessionId,
         client: &DapClient,
+        going: Option<&Destination>,
         target: &Target,
         cx: &mut Context<Self>,
     ) -> impl Future<Output = Result<Value, RpcError>> + use<> {
-        let points: Vec<_> = self
+        let mut points: Vec<_> = self
             .breakpoints
             .iter()
             .filter(|point| point.enabled && Target::of(point) == *target)
             .cloned()
             .collect();
+        if let Some(going) = going {
+            going.adjust(target, &mut points);
+        }
         // netcoredbg rejects a null condition, but accepts an empty one.
         let (command, arguments) = match target {
             Target::File(path) => {

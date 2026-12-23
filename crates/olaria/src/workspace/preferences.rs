@@ -107,6 +107,10 @@ impl Workspace {
             is_debugging: self
                 .editor()
                 .is_some_and(|editor| editor.read(cx).debugger().read(cx).is_active()),
+            calls: self
+                .debugger(cx)
+                .map(|it| it.read(cx).calls().iter().map(|(name, _)| name.clone()).collect())
+                .unwrap_or_default(),
             attached: self.attached.as_ref().map(|attached| attached.name.clone()),
         }
     }

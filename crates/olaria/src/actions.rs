@@ -387,6 +387,25 @@ pub struct ShowDebugWindow(pub DebugPanelKind);
 // "Inspeção Rápida": watches the expression at the cursor (OLARIA-049).
 actions!([QuickWatch]);
 
+// Where the program goes (OLARIA-051).
+actions!([
+    RunToCursor,
+    ForceRunToCursor,
+    ToggleJustMyCode,
+    ToggleStepOverProperties,
+    ToggleExternalCode,
+]);
+
+/// "Executar até o Cursor" at a line, 0-based, of the active tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct RunToLine(pub usize);
+
+/// "Entrar em Específico": which one of the calls of the current line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct StepIntoCall(pub usize);
+
 // The breakpoint of the cursor's line, and the ones of functions (OLARIA-050).
 // "Pilhas Paralelas".
 actions!([ShowParallelStacks]);
@@ -497,6 +516,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-alt-p", ReattachToProcess, None),
         KeyBinding::new("f9", ToggleBreakpoint, None),
         KeyBinding::new("alt-f9 c", EditCondition, None),
+        KeyBinding::new("ctrl-f10", RunToCursor, None),
+        KeyBinding::new("ctrl-shift-alt-f10", ForceRunToCursor, None),
         KeyBinding::new("ctrl-f9", ToggleBreakpointEnabled, None),
         KeyBinding::new("ctrl-shift-f9", DeleteAllBreakpoints, None),
         KeyBinding::new("ctrl-k b", NewFunctionBreakpoint, None),

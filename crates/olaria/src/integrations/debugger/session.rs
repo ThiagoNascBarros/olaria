@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::{
     Debugger, DebuggerEvent, Session, SessionId, Stopped,
+    breakpoints::Target,
     client::{load_variables, parse_frames, request},
     stops::{Cause, Step},
 };
@@ -30,7 +31,10 @@ impl Debugger {
         launch: &Launch,
         cx: &mut Context<Self>,
     ) -> Result<SessionId, String> {
-        self.begin(name.into(), "launch", launch.to_json(), cx)
+        let mut arguments = launch.to_json();
+        arguments["justMyCode"] = self.options.just_my_code.into();
+        arguments["enableStepFiltering"] = self.options.skip_properties.into();
+        self.begin(name.into(), "launch", arguments, cx)
     }
 
     /// Debugs a process that already exists. With `keeps`, it goes on when the session ends.
@@ -41,7 +45,8 @@ impl Debugger {
         keeps: bool,
         cx: &mut Context<Self>,
     ) -> Result<SessionId, String> {
-        let arguments = json!({"processId": process, "justMyCode": true});
+        let arguments = json!({"processId": process, "justMyCode": self.options.just_my_code,
+            "enableStepFiltering": self.options.skip_properties});
         let id = self.begin(name.into(), "attach", arguments, cx)?;
         if let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) {
             session.process = Some(process);
@@ -83,9 +88,15 @@ impl Debugger {
             ),
             request(&client, command, arguments),
         ];
-        let targets = self.targets();
-        let placing: Vec<_> =
-            targets.iter().map(|target| self.place_points(id, &client, target, cx)).collect();
+        let going = self.next_destination.as_ref();
+        let mut targets = self.targets();
+        targets.extend(going.map(|going| Target::File(going.path.clone())));
+        targets.sort();
+        targets.dedup();
+        let placing: Vec<_> = targets
+            .iter()
+            .map(|target| self.place_points(id, &client, going, target, cx))
+            .collect();
         let filters = json!({"filters": ["user-unhandled"]});
         let finishing = [
             request(&client, "setExceptionBreakpoints", filters),
@@ -135,6 +146,7 @@ impl Debugger {
             numbers: HashMap::new(),
             lines: HashMap::new(),
             step: None,
+            destination: self.next_destination.clone(),
             modules: Vec::new(),
             flagged: HashSet::new(),
             _events: listening,
@@ -372,6 +384,7 @@ impl Debugger {
             cx.emit(DebuggerEvent::ShowCode(path.clone(), (*line, 0)));
         }
         self.tip = None;
+        self.load_calls(cx);
         self.load_values(cx);
         cx.notify();
     }

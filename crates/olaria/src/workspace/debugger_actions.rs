@@ -3,7 +3,7 @@
 use gpui_kit::{Context, InteractiveElement as _, Stateful};
 
 use super::Workspace;
-use crate::actions::*;
+use crate::{actions::*, integrations::debugger::Trip};
 
 impl Workspace {
     pub(super) fn debugger_actions(
@@ -14,7 +14,12 @@ impl Workspace {
             cx.listener(|this, _: &Run, window, cx| this.start_program(false, window, cx)),
         )
         .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
-        .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
+        .on_action(cx.listener(|this, _: &Debug, window, cx| {
+            if let Some(debugger) = this.debugger(cx) {
+                debugger.update(cx, |debugger, _| debugger.clear_destination());
+            }
+            this.debug(window, cx);
+        }))
         .on_action(cx.listener(|this, _: &Watch, window, cx| {
             this.start_program(true, window, cx);
         }))
@@ -63,6 +68,27 @@ impl Workspace {
                 let kind = window_of.0;
                 editor.update(cx, |editor, cx| editor.show_debug_panel(kind, window, cx));
             }
+        }))
+        .on_action(cx.listener(|this, _: &RunToCursor, window, cx| {
+            this.run_to_cursor(Trip::Run, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ForceRunToCursor, window, cx| {
+            this.run_to_cursor(Trip::Force, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &RunToLine, window, cx| {
+            this.run_to_line(action.0, Trip::Run, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &StepIntoCall, window, cx| {
+            this.step_into_call(action.0, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleJustMyCode, window, cx| {
+            this.toggle_debugger_option(|it| &mut it.just_my_code, true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleStepOverProperties, window, cx| {
+            this.toggle_debugger_option(|it| &mut it.skip_properties, true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleExternalCode, window, cx| {
+            this.toggle_debugger_option(|it| &mut it.show_external_code, false, window, cx);
         }))
     }
 }
