@@ -14,6 +14,10 @@ pub struct LanguageOptions {
     pub semantic_colors: bool,
     /// Show what a refactoring changes before applying it, when it goes beyond one file.
     pub preview_refactorings: bool,
+    /// Open what has no source by decompiling it, instead of showing only the signatures.
+    pub decompiled_sources: bool,
+    /// Open the source of a package when it tells where it is, which may download it.
+    pub package_sources: bool,
 }
 
 impl Default for LanguageOptions {
@@ -22,6 +26,8 @@ impl Default for LanguageOptions {
             inlay_hints: InlayHintOptions::default(),
             semantic_colors: true,
             preview_refactorings: true,
+            decompiled_sources: true,
+            package_sources: true,
         }
     }
 }
@@ -116,8 +122,17 @@ impl InlayHintOptions {
 /// no opinion, which leaves the server's default.
 pub fn answer(items: &[Value], options: &LanguageOptions) -> Vec<Value> {
     let section = |item: &Value| {
-        let name = item["section"].as_str()?.strip_prefix("csharp|")?;
-        inlay_hint(name.strip_prefix("inlay_hints.")?, &options.inlay_hints)
+        match item["section"].as_str()? {
+            // These two come without the language.
+            "navigation.dotnet_navigate_to_decompiled_sources" => Some(options.decompiled_sources),
+            "navigation.dotnet_navigate_to_source_link_and_embedded_sources" => {
+                Some(options.package_sources)
+            }
+            name => {
+                let name = name.strip_prefix("csharp|inlay_hints.")?;
+                inlay_hint(name, &options.inlay_hints)
+            }
+        }
     };
     items.iter().map(|item| section(item).map_or(Value::Null, Value::Bool)).collect()
 }
@@ -260,5 +275,16 @@ mod tests {
         assert_eq!(options.inlay_hints.display, HintDisplay::WhilePressed);
         assert!(options.inlay_hints.literal_parameters && options.semantic_colors);
         assert!(options.preview_refactorings);
+    }
+
+    #[test]
+    fn what_has_no_source_opens_by_default() {
+        let sections = [
+            "navigation.dotnet_navigate_to_decompiled_sources",
+            "navigation.dotnet_navigate_to_source_link_and_embedded_sources",
+        ];
+        assert_eq!(ask(&LanguageOptions::default(), &sections), [json!(true), json!(true)]);
+        let options = LanguageOptions { decompiled_sources: false, ..Default::default() };
+        assert_eq!(ask(&options, &sections), [json!(false), json!(true)]);
     }
 }

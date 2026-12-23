@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Loja</name>
+    </assembly>
+    <members>
+        <member name="T:Loja.Venda`1">
+            <summary>Uma venda da loja.</summary>
+        </member>
+        <member name="M:Loja.Venda`1.#ctor(System.String)">
+            <summary>Cria a venda com o <paramref name="cliente"/>.</summary>
+        </member>
+        <member name="M:Loja.Venda`1.Somar``1(System.Decimal@,``0@,System.Collections.Generic.List{`0[]},System.Int32[])">
+            <summary>Soma um valor a <see cref="P:Loja.Venda`1.Total"/>.</summary>
+        </member>
+    </members>
+</doc>

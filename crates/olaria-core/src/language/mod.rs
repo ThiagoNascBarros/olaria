@@ -1,3 +1,5 @@
+pub mod api;
+pub mod class_view;
 pub mod csharp;
 pub mod data;
 pub mod edit_plan;
