@@ -143,6 +143,10 @@ app_icons! {
     NumberSymbol => "number-symbol",
     History => "history",
     NumberRow => "number-row",
+    Snippet => "code-block",
+    ClipboardRing => "clipboard-multiple",
+    SnippetManager => "code-text",
+    Import => "arrow-import",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

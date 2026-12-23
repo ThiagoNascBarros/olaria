@@ -3,6 +3,7 @@
 mod minimap;
 mod overview;
 mod quick;
+mod snippets;
 
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
@@ -145,6 +146,10 @@ pub struct DocumentPanel {
     /// Marks on the scrollbar.
     overview: overview::Overview,
     minimap: minimap::Minimap,
+    /// The fields of the snippet being filled.
+    snippet: Option<snippets::SnippetState>,
+    /// "Inserir trecho", "Envolver com" or the clipboard history, next to the cursor.
+    snippet_popup: Option<snippets::SnippetPopup>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -227,6 +232,8 @@ impl DocumentPanel {
             ctrl_alt_press: None,
             line_count: saved.lines().count().max(1) as u32,
             outline: super::outline::Outline::new(),
+            snippet: None,
+            snippet_popup: None,
             document,
             editor,
             saved,
@@ -692,7 +699,11 @@ impl Render for DocumentPanel {
         let bar = self.quick_find().cloned();
         let sticky = self.render_sticky(cx);
         let root = self.on_advanced_actions(v_flex(), cx);
+        let root = self.on_snippet_actions(root, cx);
+        let popup = self.render_snippet_popup(cx);
         root.size_full()
+            .key_context(self.snippet_key_context())
+            .children(popup)
             .on_action(cx.listener(|this, _: &input::Search, window, cx| {
                 this.open_quick_find(false, window, cx);
             }))

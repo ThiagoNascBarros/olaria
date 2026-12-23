@@ -195,6 +195,15 @@ actions!([
     InsertCaretsAtAllMatching,
     RemoveLastSecondaryCaret,
     SkipMatchingCaret,
+    ExpandSnippet,
+    NextSnippetField,
+    PreviousSnippetField,
+    FinishSnippet,
+    LeaveSnippet,
+    InsertSnippet,
+    SurroundWith,
+    OpenSnippetManager,
+    PasteFromClipboardRing,
 ]);
 
 // Edit › Outlining (OLARIA-031), all chords of Ctrl+M, in the code editor.
@@ -234,6 +243,9 @@ pub enum Chord {
     HideSelection,
     StopHidingCurrent,
     StopOutlining,
+    InsertSnippet,
+    SurroundWith,
+    SnippetManager,
 }
 
 impl Chord {
@@ -252,12 +264,18 @@ impl Chord {
             Self::HideSelection => Box::new(HideSelection),
             Self::StopHidingCurrent => Box::new(StopHidingCurrent),
             Self::StopOutlining => Box::new(StopOutlining),
+            Self::InsertSnippet => Box::new(InsertSnippet),
+            Self::SurroundWith => Box::new(SurroundWith),
+            Self::SnippetManager => Box::new(OpenSnippetManager),
         }
     }
 }
 
 /// Where the Edit › Advanced shortcuts act: the code editor, not one-line fields.
 pub const CODE_EDITOR: &str = "Input && mode == editor";
+
+/// The code editor of a tab with a snippet being filled.
+pub const SNIPPET: &str = "Snippet > Input && mode == editor";
 
 /// Interface size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
@@ -430,11 +448,25 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-m ctrl-h", HideSelection, code),
         KeyBinding::new("ctrl-m ctrl-u", StopHidingCurrent, code),
         KeyBinding::new("ctrl-m ctrl-p", StopOutlining, code),
+        // A word that is a snippet's shortcut expands with Tab; anywhere else Tab indents.
+        KeyBinding::new("tab", ExpandSnippet, code),
+        KeyBinding::new("ctrl-k ctrl-x", InsertSnippet, code),
+        KeyBinding::new("ctrl-k ctrl-s", SurroundWith, code),
+        KeyBinding::new("ctrl-shift-v", PasteFromClipboardRing, code),
         // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
         // kit uses them to select words, which Ctrl+Shift+←/→ still do).
         KeyBinding::new("shift-alt-left", base::actions::SelectLeft, code),
         KeyBinding::new("shift-alt-right", base::actions::SelectRight, code),
     ]);
+    // While a snippet is being filled, these keys go through its fields.
+    let snippet = Some(SNIPPET);
+    cx.bind_keys([
+        KeyBinding::new("tab", NextSnippetField, snippet),
+        KeyBinding::new("shift-tab", PreviousSnippetField, snippet),
+        KeyBinding::new("enter", FinishSnippet, snippet),
+        KeyBinding::new("escape", LeaveSnippet, snippet),
+    ]);
+    cx.bind_keys([KeyBinding::new("ctrl-k ctrl-b", OpenSnippetManager, None)]);
     // In the terminal, these combinations belong to the running program.
     let keys =
         ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q", "ctrl-g", "alt-left", "alt-right"];
