@@ -200,7 +200,7 @@ impl EditorConfigPanel {
         let mut group = "";
         for preference in CATALOG.iter().filter(|it| it.page == page) {
             if preference.group != group {
-                group = preference.group;
+                group = preference.group.as_str();
                 rows.push(
                     div()
                         .pt_4()
@@ -240,7 +240,7 @@ impl EditorConfigPanel {
         let selected = self.selected.is_some_and(|it| it.key == preference.key);
         let value = preference.choice(&setting.value);
         let shown = match value {
-            Some(choice) => choice.label.to_owned(),
+            Some(choice) => choice.label.clone(),
             None if setting.value.is_empty() => "O do arquivo".to_owned(),
             None => setting.value.clone(),
         };
@@ -257,10 +257,10 @@ impl EditorConfigPanel {
             .accessibility_label(name.clone())
             .dropdown_caret(true)
             .dropdown_menu(move |mut menu, _, _| {
-                for choice in preference.choices {
-                    let change = preference.value_change(&text, choice.value);
+                for choice in &preference.choices {
+                    let change = preference.value_change(&text, &choice.value);
                     let current = choice.value.eq_ignore_ascii_case(&setting.value);
-                    menu = menu.item(item(choice.label, current, &this, preference, change));
+                    menu = menu.item(item(&choice.label, current, &this, preference, change));
                 }
                 menu
             });
@@ -303,7 +303,7 @@ impl EditorConfigPanel {
                     .flex_1()
                     .min_w_0()
                     .when(setting.written, |title| title.font_semibold())
-                    .child(preference.title),
+                    .child(preference.title.as_str()),
             )
             .child(values)
             .children(severities)

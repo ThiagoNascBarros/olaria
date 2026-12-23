@@ -1,52 +1,38 @@
 //! The preferences of the `.editorconfig` designer (OLARIA-044), as in Visual Studio: the name of
 //! each one, what it can be, how the code looks with it and what .NET does without it.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::LazyLock};
+
+use serde::Deserialize;
 
 use crate::editing::editorconfig_edit::{get, keys, set, split_severity};
 
 /// The tab of the designer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub enum Page {
     Whitespace,
     CodeStyle,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Choice {
-    pub value: &'static str,
-    pub label: &'static str,
+    pub value: String,
+    pub label: String,
     /// Code written this way. Empty when there is nothing to see.
-    pub example: &'static str,
+    pub example: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preference {
     pub page: Page,
-    pub group: &'static str,
-    pub key: &'static str,
-    pub title: &'static str,
+    pub group: String,
+    pub key: String,
+    pub title: String,
     /// The rule that reports what does not follow it. Empty for what only the formatter reads.
-    pub rule: &'static str,
+    pub rule: String,
     /// What applies when no file says anything. Empty when it depends on the file.
-    pub default: &'static str,
-    pub choices: &'static [Choice],
-}
-
-const fn choice(value: &'static str, label: &'static str, example: &'static str) -> Choice {
-    Choice { value, label, example }
-}
-
-const fn preference(
-    page: Page,
-    group: &'static str,
-    key: &'static str,
-    title: &'static str,
-    rule: &'static str,
-    default: &'static str,
-    choices: &'static [Choice],
-) -> Preference {
-    Preference { page, group, key, title, rule, default, choices }
+    pub default: String,
+    pub choices: Vec<Choice>,
 }
 
 /// How much a rule shows up.
@@ -109,10 +95,10 @@ impl Preference {
             severity: (!self.rule.is_empty()).then_some(Severity::Silent),
             written,
         };
-        let Some(written) = get(text, self.key) else { return default(self.default, false) };
+        let Some(written) = get(text, &self.key) else { return default(&self.default, false) };
         let (value, severity) = split_severity(written);
         let severity = severity.and_then(Severity::read);
-        let rule = || severity_of(text, self.rule);
+        let rule = || severity_of(text, &self.rule);
         let mut setting = default(value, true);
         if let Some(severity) = severity.or_else(rule) {
             setting.severity = Some(severity);
@@ -122,18 +108,18 @@ impl Preference {
 
     /// Another value. The severity stays as it was written.
     pub fn value_change(&self, text: &str, value: &str) -> Change {
-        let severity = get(text, self.key).and_then(|it| split_severity(it).1);
+        let severity = get(text, &self.key).and_then(|it| split_severity(it).1);
         let value = match severity {
             Some(severity) => format!("{value}:{severity}"),
             None => value.to_owned(),
         };
-        Change { key: self.key.to_owned(), value: Some(value) }
+        Change { key: self.key.clone(), value: Some(value) }
     }
 
     /// Another severity, next to the value, where Visual Studio writes it.
     pub fn severity_change(&self, text: &str, severity: Severity) -> Change {
         let value = format!("{}:{}", self.read(text).value, severity.key());
-        Change { key: self.key.to_owned(), value: Some(value) }
+        Change { key: self.key.clone(), value: Some(value) }
     }
 
     pub fn choice(&self, value: &str) -> Option<&Choice> {
@@ -255,862 +241,36 @@ pub fn naming_rules(text: &str) -> Vec<NamingRule> {
     rules
 }
 
-pub const CATALOG: [Preference; 70] = [
-    preference(
-        Page::CodeStyle,
-        "Preferências de 'this.'",
-        "dotnet_style_qualification_for_field",
-        "Qualificar acesso a campo com 'this'",
-        "IDE0009",
-        "false",
-        &[choice("true", "Sim", "this.total = 0;"), choice("false", "Não", "total = 0;")],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de 'this.'",
-        "dotnet_style_qualification_for_property",
-        "Qualificar acesso a propriedade com 'this'",
-        "IDE0009",
-        "false",
-        &[choice("true", "Sim", "this.Id = 0;"), choice("false", "Não", "Id = 0;")],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de 'this.'",
-        "dotnet_style_qualification_for_method",
-        "Qualificar acesso a método com 'this'",
-        "IDE0009",
-        "false",
-        &[choice("true", "Sim", "this.Somar();"), choice("false", "Não", "Somar();")],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de 'this.'",
-        "dotnet_style_qualification_for_event",
-        "Qualificar acesso a evento com 'this'",
-        "IDE0009",
-        "false",
-        &[choice("true", "Sim", "this.Vendido += Ao;"), choice("false", "Não", "Vendido += Ao;")],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de tipo predefinido",
-        "dotnet_style_predefined_type_for_locals_parameters_members",
-        "Em locais, membros e parâmetros",
-        "IDE0049",
-        "true",
-        &[
-            choice("true", "Preferir tipo predefinido", "private int total;"),
-            choice("false", "Preferir tipo da estrutura", "private Int32 total;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de tipo predefinido",
-        "dotnet_style_predefined_type_for_member_access",
-        "Em expressões de acesso a membro",
-        "IDE0049",
-        "true",
-        &[
-            choice("true", "Preferir tipo predefinido", "var maior = int.MaxValue;"),
-            choice("false", "Preferir tipo da estrutura", "var maior = Int32.MaxValue;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de 'var'",
-        "csharp_style_var_for_built_in_types",
-        "Para tipos internos",
-        "IDE0007",
-        "false",
-        &[
-            choice("true", "Preferir 'var'", "var total = 5;"),
-            choice("false", "Preferir tipo explícito", "int total = 5;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de 'var'",
-        "csharp_style_var_when_type_is_apparent",
-        "Quando o tipo é evidente",
-        "IDE0007",
-        "false",
-        &[
-            choice("true", "Preferir 'var'", "var venda = new Venda();"),
-            choice("false", "Preferir tipo explícito", "Venda venda = new Venda();"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de 'var'",
-        "csharp_style_var_elsewhere",
-        "Em outros lugares",
-        "IDE0007",
-        "false",
-        &[
-            choice("true", "Preferir 'var'", "var venda = Buscar(id);"),
-            choice("false", "Preferir tipo explícito", "Venda venda = Buscar(id);"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de bloco de código",
-        "csharp_prefer_braces",
-        "Preferir chaves",
-        "IDE0011",
-        "true",
-        &[
-            choice("true", "Sim", "if (vazio)\n{\n    return;\n}"),
-            choice("when_multiline", "Quando em várias linhas", "if (vazio) return;"),
-            choice("false", "Não", "if (vazio) return;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de bloco de código",
-        "csharp_prefer_simple_using_statement",
-        "Preferir instrução 'using' simples",
-        "IDE0063",
-        "true",
-        &[
-            choice("true", "Sim", "using var arquivo = Abrir();\nLer(arquivo);"),
-            choice("false", "Não", "using (var arquivo = Abrir())\n{\n    Ler(arquivo);\n}"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de bloco de código",
-        "csharp_style_namespace_declarations",
-        "Declarações de namespace",
-        "IDE0161",
-        "block_scoped",
-        &[
-            choice(
-                "file_scoped",
-                "Com escopo de arquivo",
-                "namespace Loja;\n\npublic class Venda;",
-            ),
-            choice(
-                "block_scoped",
-                "Com escopo de bloco",
-                "namespace Loja\n{\n    public class Venda;\n}",
-            ),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de bloco de código",
-        "csharp_style_prefer_top_level_statements",
-        "Preferir instruções de nível superior",
-        "IDE0210",
-        "true",
-        &[
-            choice("true", "Sim", "Console.WriteLine(\"Olá\");"),
-            choice(
-                "false",
-                "Não",
-                "class Program\n{\n    static void Main() => Console.WriteLine(\"Olá\");\n}",
-            ),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de bloco de código",
-        "csharp_style_prefer_primary_constructors",
-        "Preferir construtores primários",
-        "IDE0290",
-        "true",
-        &[
-            choice("true", "Sim", "class Caixa(ILog log);"),
-            choice(
-                "false",
-                "Não",
-                "class Caixa\n{\n    private readonly ILog log;\n    public Caixa(ILog log) { this.log = log; }\n}",
-            ),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de bloco de código",
-        "csharp_using_directive_placement",
-        "Local das diretivas 'using'",
-        "IDE0065",
-        "outside_namespace",
-        &[
-            choice(
-                "outside_namespace",
-                "Fora do namespace",
-                "using System.Text;\n\nnamespace Loja;",
-            ),
-            choice(
-                "inside_namespace",
-                "Dentro do namespace",
-                "namespace Loja;\n\nusing System.Text;",
-            ),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de modificador",
-        "dotnet_style_require_accessibility_modifiers",
-        "Exigir modificadores de acessibilidade",
-        "IDE0040",
-        "for_non_interface_members",
-        &[
-            choice("for_non_interface_members", "Exceto em interfaces", "private int total;"),
-            choice("always", "Sempre", "private int total;"),
-            choice("omit_if_default", "Omitir se for o padrão", "int total;"),
-            choice("never", "Nunca", "int total;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de modificador",
-        "dotnet_style_readonly_field",
-        "Preferir campos somente leitura",
-        "IDE0044",
-        "true",
-        &[
-            choice("true", "Sim", "private readonly int limite = 5;"),
-            choice("false", "Não", "private int limite = 5;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de modificador",
-        "csharp_prefer_static_local_function",
-        "Preferir função local estática",
-        "IDE0062",
-        "true",
-        &[
-            choice("true", "Sim", "static int Dobro(int n) => n * 2;"),
-            choice("false", "Não", "int Dobro(int n) => n * 2;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de modificador",
-        "csharp_style_prefer_readonly_struct",
-        "Preferir 'struct' somente leitura",
-        "IDE0250",
-        "true",
-        &[
-            choice("true", "Sim", "readonly struct Preco { }"),
-            choice("false", "Não", "struct Preco { }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_methods",
-        "Em métodos",
-        "IDE0022",
-        "false",
-        &[
-            choice("true", "Sempre", "int Somar() => a + b;"),
-            choice("when_on_single_line", "Quando couber em uma linha", "int Somar() => a + b;"),
-            choice("false", "Nunca", "int Somar() { return a + b; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_constructors",
-        "Em construtores",
-        "IDE0021",
-        "false",
-        &[
-            choice("true", "Sempre", "Venda(int id) => Id = id;"),
-            choice(
-                "when_on_single_line",
-                "Quando couber em uma linha",
-                "Venda(int id) => Id = id;",
-            ),
-            choice("false", "Nunca", "Venda(int id) { Id = id; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_operators",
-        "Em operadores",
-        "IDE0024",
-        "false",
-        &[
-            choice("true", "Sempre", "operator +(A a, B b) => Somar(a, b);"),
-            choice(
-                "when_on_single_line",
-                "Quando couber em uma linha",
-                "operator +(A a, B b) => Somar(a, b);",
-            ),
-            choice("false", "Nunca", "operator +(A a, B b) { return Somar(a, b); }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_properties",
-        "Em propriedades",
-        "IDE0025",
-        "true",
-        &[
-            choice("true", "Sempre", "int Total => total;"),
-            choice("when_on_single_line", "Quando couber em uma linha", "int Total => total;"),
-            choice("false", "Nunca", "int Total { get { return total; } }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_indexers",
-        "Em indexadores",
-        "IDE0026",
-        "true",
-        &[
-            choice("true", "Sempre", "Item this[int i] => itens[i];"),
-            choice(
-                "when_on_single_line",
-                "Quando couber em uma linha",
-                "Item this[int i] => itens[i];",
-            ),
-            choice("false", "Nunca", "Item this[int i] { get { return itens[i]; } }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_accessors",
-        "Em acessadores",
-        "IDE0027",
-        "true",
-        &[
-            choice("true", "Sempre", "get => total;"),
-            choice("when_on_single_line", "Quando couber em uma linha", "get => total;"),
-            choice("false", "Nunca", "get { return total; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_lambdas",
-        "Em lambdas",
-        "IDE0053",
-        "true",
-        &[
-            choice("true", "Sempre", "x => x.Total"),
-            choice("when_on_single_line", "Quando couber em uma linha", "x => x.Total"),
-            choice("false", "Nunca", "x => { return x.Total; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Membros com corpo de expressão",
-        "csharp_style_expression_bodied_local_functions",
-        "Em funções locais",
-        "IDE0061",
-        "false",
-        &[
-            choice("true", "Sempre", "int Dobro(int n) => n * 2;"),
-            choice(
-                "when_on_single_line",
-                "Quando couber em uma linha",
-                "int Dobro(int n) => n * 2;",
-            ),
-            choice("false", "Nunca", "int Dobro(int n) { return n * 2; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Correspondência de padrões",
-        "csharp_style_pattern_matching_over_is_with_cast_check",
-        "Preferir padrão a 'is' com conversão",
-        "IDE0020",
-        "true",
-        &[
-            choice("true", "Sim", "if (o is Venda v) { }"),
-            choice("false", "Não", "if (o is Venda) { var v = (Venda)o; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Correspondência de padrões",
-        "csharp_style_pattern_matching_over_as_with_null_check",
-        "Preferir padrão a 'as' com verificação de nulo",
-        "IDE0019",
-        "true",
-        &[
-            choice("true", "Sim", "if (o is Venda v) { }"),
-            choice("false", "Não", "var v = o as Venda;\nif (v != null) { }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Correspondência de padrões",
-        "csharp_style_prefer_switch_expression",
-        "Preferir expressão 'switch'",
-        "IDE0066",
-        "true",
-        &[
-            choice("true", "Sim", "return dia switch { 1 => \"seg\", _ => \"\" };"),
-            choice(
-                "false",
-                "Não",
-                "switch (dia)\n{\n    case 1: return \"seg\";\n    default: return \"\";\n}",
-            ),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Correspondência de padrões",
-        "csharp_style_prefer_pattern_matching",
-        "Preferir padrões combinados",
-        "IDE0078",
-        "true",
-        &[choice("true", "Sim", "n is > 0 and < 10"), choice("false", "Não", "n > 0 && n < 10")],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Correspondência de padrões",
-        "csharp_style_prefer_not_pattern",
-        "Preferir 'is not'",
-        "IDE0083",
-        "true",
-        &[
-            choice("true", "Sim", "if (o is not Venda) { }"),
-            choice("false", "Não", "if (!(o is Venda)) { }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Verificação de nulo",
-        "dotnet_style_coalesce_expression",
-        "Preferir '??'",
-        "IDE0029",
-        "true",
-        &[
-            choice("true", "Sim", "var nome = a ?? b;"),
-            choice("false", "Não", "var nome = a != null ? a : b;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Verificação de nulo",
-        "dotnet_style_null_propagation",
-        "Preferir '?.'",
-        "IDE0031",
-        "true",
-        &[
-            choice("true", "Sim", "var nome = cliente?.Nome;"),
-            choice("false", "Não", "var nome = cliente == null ? null : cliente.Nome;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Verificação de nulo",
-        "dotnet_style_prefer_is_null_check_over_reference_equality_method",
-        "Preferir 'is null'",
-        "IDE0041",
-        "true",
-        &[
-            choice("true", "Sim", "if (o is null) { }"),
-            choice("false", "Não", "if (ReferenceEquals(o, null)) { }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Verificação de nulo",
-        "csharp_style_throw_expression",
-        "Preferir expressão 'throw'",
-        "IDE0016",
-        "true",
-        &[
-            choice("true", "Sim", "nome = n ?? throw new Erro();"),
-            choice("false", "Não", "if (n == null) { throw new Erro(); }\nnome = n;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Verificação de nulo",
-        "csharp_style_conditional_delegate_call",
-        "Preferir chamada condicional de delegado",
-        "IDE1005",
-        "true",
-        &[
-            choice("true", "Sim", "Vendido?.Invoke(this, e);"),
-            choice("false", "Não", "if (Vendido != null) { Vendido(this, e); }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_object_initializer",
-        "Preferir inicializador de objeto",
-        "IDE0017",
-        "true",
-        &[
-            choice("true", "Sim", "var v = new Venda { Id = 1 };"),
-            choice("false", "Não", "var v = new Venda();\nv.Id = 1;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_prefer_collection_expression",
-        "Preferir expressão de coleção",
-        "IDE0300",
-        "when_types_loosely_match",
-        &[
-            choice(
-                "when_types_loosely_match",
-                "Quando os tipos são compatíveis",
-                "List<int> n = [1, 2];",
-            ),
-            choice(
-                "when_types_exactly_match",
-                "Quando os tipos são iguais",
-                "List<int> n = [1, 2];",
-            ),
-            choice("never", "Nunca", "List<int> n = new() { 1, 2 };"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "csharp_style_implicit_object_creation_when_type_is_apparent",
-        "Preferir 'new()' quando o tipo é evidente",
-        "IDE0090",
-        "true",
-        &[
-            choice("true", "Sim", "Venda v = new();"),
-            choice("false", "Não", "Venda v = new Venda();"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_prefer_auto_properties",
-        "Preferir propriedades automáticas",
-        "IDE0032",
-        "true",
-        &[
-            choice("true", "Sim", "int Id { get; }"),
-            choice("false", "Não", "private int id;\nint Id { get { return id; } }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_prefer_compound_assignment",
-        "Preferir atribuição composta",
-        "IDE0054",
-        "true",
-        &[choice("true", "Sim", "total += 5;"), choice("false", "Não", "total = total + 5;")],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_prefer_conditional_expression_over_assignment",
-        "Preferir condicional a 'if' em atribuições",
-        "IDE0045",
-        "true",
-        &[
-            choice("true", "Sim", "var s = pago ? \"sim\" : \"não\";"),
-            choice("false", "Não", "string s;\nif (pago) { s = \"sim\"; } else { s = \"não\"; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_prefer_conditional_expression_over_return",
-        "Preferir condicional a 'if' em 'return'",
-        "IDE0046",
-        "true",
-        &[
-            choice("true", "Sim", "return pago ? \"sim\" : \"não\";"),
-            choice("false", "Não", "if (pago) { return \"sim\"; } else { return \"não\"; }"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "csharp_style_inlined_variable_declaration",
-        "Preferir declaração 'out' no lugar",
-        "IDE0018",
-        "true",
-        &[
-            choice("true", "Sim", "int.TryParse(s, out var n);"),
-            choice("false", "Não", "int n;\nint.TryParse(s, out n);"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "csharp_style_prefer_index_operator",
-        "Preferir operador de índice",
-        "IDE0056",
-        "true",
-        &[
-            choice("true", "Sim", "var fim = itens[^1];"),
-            choice("false", "Não", "var fim = itens[itens.Length - 1];"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "csharp_style_prefer_range_operator",
-        "Preferir operador de intervalo",
-        "IDE0057",
-        "true",
-        &[
-            choice("true", "Sim", "var resto = nome[1..];"),
-            choice("false", "Não", "var resto = nome.Substring(1);"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "csharp_style_prefer_local_over_anonymous_function",
-        "Preferir função local a função anônima",
-        "IDE0039",
-        "true",
-        &[
-            choice("true", "Sim", "int Dobro(int n) => n * 2;"),
-            choice("false", "Não", "Func<int, int> dobro = n => n * 2;"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_parentheses_in_arithmetic_binary_operators",
-        "Parênteses em operadores aritméticos",
-        "IDE0048",
-        "always_for_clarity",
-        &[
-            choice("always_for_clarity", "Sempre, para clareza", "a + (b * c)"),
-            choice("never_if_unnecessary", "Nunca, se desnecessário", "a + b * c"),
-        ],
-    ),
-    preference(
-        Page::CodeStyle,
-        "Preferências de expressão",
-        "dotnet_style_parentheses_in_other_binary_operators",
-        "Parênteses em operadores lógicos",
-        "IDE0048",
-        "always_for_clarity",
-        &[
-            choice("always_for_clarity", "Sempre, para clareza", "a || (b && c)"),
-            choice("never_if_unnecessary", "Nunca, se desnecessário", "a || b && c"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Recuo e linhas",
-        "indent_style",
-        "Recuo",
-        "",
-        "space",
-        &[choice("space", "Espaços", ""), choice("tab", "Tabulações", "")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Recuo e linhas",
-        "indent_size",
-        "Tamanho do recuo",
-        "",
-        "4",
-        &[choice("2", "2", ""), choice("4", "4", ""), choice("8", "8", "")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Recuo e linhas",
-        "end_of_line",
-        "Fim de linha",
-        "",
-        "",
-        &[choice("lf", "LF", ""), choice("crlf", "CRLF", "")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Recuo e linhas",
-        "insert_final_newline",
-        "Terminar o arquivo com uma linha nova",
-        "",
-        "false",
-        &[choice("true", "Sim", ""), choice("false", "Não", "")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Recuo e linhas",
-        "trim_trailing_whitespace",
-        "Remover espaços no fim das linhas ao salvar",
-        "",
-        "false",
-        &[choice("true", "Sim", ""), choice("false", "Não", "")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Diretivas 'using'",
-        "dotnet_sort_system_directives_first",
-        "Colocar 'System' primeiro ao ordenar",
-        "",
-        "true",
-        &[
-            choice("true", "Sim", "using System;\nusing Acme;"),
-            choice("false", "Não", "using Acme;\nusing System;"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Diretivas 'using'",
-        "dotnet_separate_import_directive_groups",
-        "Separar grupos com uma linha em branco",
-        "",
-        "false",
-        &[
-            choice("true", "Sim", "using System;\n\nusing Acme;"),
-            choice("false", "Não", "using System;\nusing Acme;"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Novas linhas",
-        "csharp_new_line_before_open_brace",
-        "Chave de abertura em uma linha nova",
-        "",
-        "all",
-        &[choice("all", "Sempre", "if (pago)\n{\n}"), choice("none", "Nunca", "if (pago) {\n}")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Novas linhas",
-        "csharp_new_line_before_else",
-        "'else' em uma linha nova",
-        "",
-        "true",
-        &[choice("true", "Sim", "}\nelse\n{"), choice("false", "Não", "} else\n{")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Novas linhas",
-        "csharp_new_line_before_catch",
-        "'catch' em uma linha nova",
-        "",
-        "true",
-        &[
-            choice("true", "Sim", "}\ncatch (Exception)\n{"),
-            choice("false", "Não", "} catch (Exception)\n{"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Novas linhas",
-        "csharp_new_line_before_finally",
-        "'finally' em uma linha nova",
-        "",
-        "true",
-        &[choice("true", "Sim", "}\nfinally\n{"), choice("false", "Não", "} finally\n{")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Novas linhas",
-        "csharp_new_line_before_members_in_object_initializers",
-        "Membros do inicializador em linhas novas",
-        "",
-        "true",
-        &[
-            choice("true", "Sim", "new Venda()\n{\n    Id = 1,\n    Total = 2\n}"),
-            choice("false", "Não", "new Venda()\n{\n    Id = 1, Total = 2\n}"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Recuo de 'switch'",
-        "csharp_indent_switch_labels",
-        "Recuar rótulos 'case'",
-        "",
-        "true",
-        &[
-            choice("true", "Sim", "switch (dia)\n{\n    case 1:"),
-            choice("false", "Não", "switch (dia)\n{\ncase 1:"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Recuo de 'switch'",
-        "csharp_indent_case_contents",
-        "Recuar o conteúdo de 'case'",
-        "",
-        "true",
-        &[
-            choice("true", "Sim", "case 1:\n    Abrir();"),
-            choice("false", "Não", "case 1:\nAbrir();"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Espaçamento",
-        "csharp_space_after_cast",
-        "Espaço depois de uma conversão",
-        "",
-        "false",
-        &[choice("true", "Sim", "(int) total"), choice("false", "Não", "(int)total")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Espaçamento",
-        "csharp_space_after_keywords_in_control_flow_statements",
-        "Espaço depois de 'if', 'for' e 'while'",
-        "",
-        "true",
-        &[choice("true", "Sim", "if (pago)"), choice("false", "Não", "if(pago)")],
-    ),
-    preference(
-        Page::Whitespace,
-        "Espaçamento",
-        "csharp_space_between_method_declaration_parameter_list_parentheses",
-        "Espaço dentro dos parênteses do método",
-        "",
-        "false",
-        &[
-            choice("true", "Sim", "void Somar( int a )"),
-            choice("false", "Não", "void Somar(int a)"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Espaçamento",
-        "csharp_space_around_binary_operators",
-        "Espaço em volta de operadores",
-        "",
-        "before_and_after",
-        &[
-            choice("before_and_after", "Antes e depois", "a + b"),
-            choice("none", "Nenhum", "a+b"),
-            choice("ignore", "Não mexer", "a +b"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Quebra automática",
-        "csharp_preserve_single_line_blocks",
-        "Manter blocos em uma linha",
-        "",
-        "true",
-        &[
-            choice("true", "Sim", "int Id { get; set; }"),
-            choice("false", "Não", "int Id\n{\n    get; set;\n}"),
-        ],
-    ),
-    preference(
-        Page::Whitespace,
-        "Quebra automática",
-        "csharp_preserve_single_line_statements",
-        "Manter várias instruções na mesma linha",
-        "",
-        "true",
-        &[choice("true", "Sim", "a = 1; b = 2;"), choice("false", "Não", "a = 1;\nb = 2;")],
-    ),
-];
+/// The preferences of a group, as the catalog file has them.
+#[derive(Deserialize)]
+struct Group {
+    page: Page,
+    group: String,
+    preferences: Vec<Entry>,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    key: String,
+    title: String,
+    rule: String,
+    default: String,
+    choices: Vec<Choice>,
+}
+
+/// Every preference, in the order of the screen.
+pub static CATALOG: LazyLock<Vec<Preference>> = LazyLock::new(|| {
+    let text = include_str!("../../assets/style-catalog.json");
+    // The tests make sure that it can be read.
+    let groups: Vec<Group> = serde_json::from_str(text).unwrap_or_default();
+    let preferences = |Group { page, group, preferences }: Group| {
+        preferences.into_iter().map(move |entry| {
+            let Entry { key, title, rule, default, choices } = entry;
+            Preference { page, group: group.clone(), key, title, rule, default, choices }
+        })
+    };
+    groups.into_iter().flat_map(preferences).collect()
+});
 
 #[cfg(test)]
 mod tests {
@@ -1124,13 +284,13 @@ mod tests {
 
     #[test]
     fn every_preference_is_complete() {
-        let keys: HashSet<_> = CATALOG.iter().map(|it| it.key).collect();
-        assert_eq!(keys.len(), CATALOG.len());
-        for preference in &CATALOG {
-            let key = preference.key;
+        let keys: HashSet<_> = CATALOG.iter().map(|it| it.key.as_str()).collect();
+        assert_eq!((keys.len(), CATALOG.len()), (70, 70));
+        for preference in CATALOG.iter() {
+            let key = &preference.key;
             assert!(preference.choices.len() > 1, "{key}");
             assert!(
-                preference.default.is_empty() || preference.choice(preference.default).is_some(),
+                preference.default.is_empty() || preference.choice(&preference.default).is_some(),
                 "{key}"
             );
             assert_eq!(preference.page == Page::Whitespace, preference.rule.is_empty(), "{key}");
