@@ -27,17 +27,17 @@ use std::{
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
-    Styled as _, Subscription, Task, UniformListScrollHandle, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollStrategy,
+    SharedString, Size, Styled as _, Subscription, Task, UniformListScrollHandle, Window,
     component::{
         ActiveTheme as _, Icon,
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         input::{InputEvent, InputState},
         menu::{PopupMenu, PopupMenuItem},
-        resizable::{h_resizable, resizable_panel, v_resizable},
+        resizable::{ResizablePanel, h_resizable, resizable_panel, v_resizable},
         v_flex,
     },
-    div,
+    container_query, div,
     prelude::FluentBuilder as _,
 };
 use olaria_core::vcs::git::{
@@ -48,7 +48,11 @@ use olaria_core::vcs::git::{
 use crate::{
     assets::AppIcon,
     theme::{editor_background, ui_px},
-    views::editor::{GitEvent, GitPanel},
+    views::{
+        arrangement::{pane, remember},
+        editor::{GitEvent, GitPanel},
+        responsive::WidthClass,
+    },
 };
 
 /// Commits read at a time.
@@ -131,7 +135,12 @@ pub struct GitRepositoryPanel {
     details: Option<CommitDetails>,
     reading_details: Option<Task<()>>,
     file: Option<PathBuf>,
-    details_below: bool,
+    /// Where the user wants the details; `None` leaves it to the width.
+    details_below: Option<bool>,
+    /// The branches beside the history, when there is room for both.
+    show_branches: bool,
+    /// The branches in place of the history, when there is not.
+    only_branches: bool,
     branch_filter: Entity<InputState>,
     /// Groups of the branch tree that are closed.
     closed_groups: HashSet<SharedString>,
@@ -199,7 +208,9 @@ impl GitRepositoryPanel {
             details: None,
             reading_details: None,
             file: None,
-            details_below: false,
+            details_below: None,
+            show_branches: true,
+            only_branches: false,
             branch_filter,
             closed_groups: HashSet::new(),
             scroll: UniformListScrollHandle::new(),
@@ -379,6 +390,7 @@ impl GitRepositoryPanel {
 
     /// The history of this branch or tag; `None` for what is checked out.
     pub fn show_reference(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        self.only_branches = false;
         self.reference = name;
         self.set_all_branches(false, cx);
     }
@@ -467,6 +479,12 @@ impl GitRepositoryPanel {
             })
             .ok();
         }));
+    }
+
+    /// Shows the branches, whatever the width, to fill in something above them.
+    fn reveal_branches(&mut self) {
+        self.show_branches = true;
+        self.only_branches = true;
     }
 
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -593,37 +611,77 @@ impl Focusable for GitRepositoryPanel {
 
 impl Render for GitRepositoryPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let details = self.details.is_some() || self.reading_details.is_some();
-        let list = resizable_panel().child(self.render_history(cx));
-        let below = self.details_below;
-        let size = if below { 230. } else { 320. };
-        let content = match below {
-            true => v_resizable("repository-below"),
-            false => h_resizable("repository-beside"),
-        };
-        let content = content.child(list).when(details, |content| {
-            let details = self.render_details(cx);
-            content.child(resizable_panel().size(ui_px(size, cx)).fixed().child(details))
-        });
-        let branches = resizable_panel().size(ui_px(230., cx)).fixed();
-        v_flex()
+        let body = cx.processor(|this, size: Size<Pixels>, _, cx| this.render_body(size, cx));
+        div()
             .id("git-repository")
             .key_context("GitRepository")
             .on_key_down(cx.listener(Self::on_branch_key))
             .size_full()
             .bg(editor_background(cx))
-            .child(self.render_bar(cx))
+            .child(container_query(body))
+    }
+}
+
+impl GitRepositoryPanel {
+    fn render_body(
+        &mut self,
+        size: Size<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let class = WidthClass::of(size.width, cx);
+        let below = self.is_below(class);
+        // In a low window, the list still has the larger part.
+        let height = (size.height / ui_px(1., cx) * 0.45).clamp(80., 230.);
+        let has_details = self.details.is_some() || self.reading_details.is_some();
+        let list = resizable_panel()
+            .size_range(ui_px(100., cx)..Pixels::MAX)
+            .child(self.render_history(cx));
+        let details = |pane: ResizablePanel, this: &Self, cx: &mut Context<Self>| {
+            pane.child(this.render_details(cx))
+        };
+        let content = match below {
+            true => v_resizable("repository-below")
+                .child(list)
+                .when(has_details, |content| {
+                    let pane = pane("git.details-height", height, 80.0..900., cx);
+                    content.child(details(pane, self, cx))
+                })
+                .on_resize(remember([None, Some("git.details-height")])),
+            false => h_resizable("repository-beside")
+                .child(list)
+                .when(has_details, |content| {
+                    let pane = pane("git.details-width", 320., 200.0..900., cx);
+                    content.child(details(pane, self, cx))
+                })
+                .on_resize(remember([None, Some("git.details-width")])),
+        };
+        let content = match (class, self.only_branches) {
+            (WidthClass::Compact, true) => self.render_branches(cx).into_any_element(),
+            (WidthClass::Compact, false) => content.into_any_element(),
+            _ if !self.show_branches => content.into_any_element(),
+            _ => {
+                let branches = pane("git.branches", 230., 140.0..600., cx);
+                h_resizable("repository-branches")
+                    .child(branches.child(self.render_branches(cx)))
+                    .child(resizable_panel().child(content))
+                    .on_resize(remember([Some("git.branches"), None]))
+                    .into_any_element()
+            }
+        };
+        v_flex()
+            .size_full()
+            .overflow_hidden()
+            .child(self.render_bar(class, cx))
             .children(self.render_file_bar(cx))
             .children(self.render_resetting(cx))
             .children(self.problem.clone().map(|problem| {
                 div().flex_none().px_3().py_1().text_color(cx.theme().danger).child(problem)
             }))
-            .child(
-                div().flex_1().min_h_0().child(
-                    h_resizable("repository-branches")
-                        .child(branches.child(self.render_branches(cx)))
-                        .child(resizable_panel().child(content)),
-                ),
-            )
+            .child(div().flex_1().min_h_0().child(content))
+    }
+
+    /// Whether the details go below the history.
+    fn is_below(&self, class: WidthClass) -> bool {
+        class == WidthClass::Compact || self.details_below.unwrap_or(class == WidthClass::Medium)
     }
 }

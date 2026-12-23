@@ -22,7 +22,10 @@ use gpui_kit::{
 };
 use olaria::{assets::Assets, workspace::Workspace};
 use olaria_core::{
-    config::settings::{AppDirs, AutoSave, Settings},
+    config::{
+        settings::{AppDirs, AutoSave, Settings},
+        window_layout::WindowLayout,
+    },
     dotnet::Dotnet,
     terminal::SystemTerminal,
 };
@@ -198,6 +201,11 @@ impl Ui {
         let dir = self._dir.path().join("state/sessions");
         let files = fs::read_dir(dir).into_iter().flatten().flatten();
         files.map(|file| fs::read_to_string(file.path()).unwrap_or_default()).collect()
+    }
+
+    /// Where the panels are, as saved.
+    pub fn window_layout(&self) -> WindowLayout {
+        WindowLayout::load(&self._dir.path().join("state/window-layout.json")).unwrap()
     }
 
     /// Unsaved texts of files that disappeared.
@@ -402,6 +410,56 @@ impl Ui {
         self.with(|window, _| try_find(window, label).is_some())
     }
 
+    /// As when the user drags the corner of the window.
+    pub fn resize(&mut self, width: f32, height: f32) {
+        self.with(|window, cx| {
+            window.resize(size(px(width), px(height)));
+            window.bounds_changed(cx);
+        });
+        self.settle();
+    }
+
+    /// Where the element with this accessible name is.
+    pub fn bounds(&mut self, label: &str) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+        self.with(|window, _| find(window, label).bounds())
+    }
+
+    /// Drags from one point to another, in steps.
+    pub fn drag_between(
+        &mut self,
+        from: gpui_kit::Point<gpui_kit::Pixels>,
+        to: gpui_kit::Point<gpui_kit::Pixels>,
+    ) {
+        self.drag_to(from, to);
+        self.with(|window, cx| {
+            let button = MouseButton::Left;
+            let up = MouseUpEvent { button, position: to, click_count: 1, ..Default::default() };
+            window.dispatch_event(PlatformInput::MouseUp(up), cx);
+        });
+        self.settle();
+    }
+
+    /// Like [`Ui::drag_between`], still holding the button at the end.
+    pub fn drag_to(
+        &mut self,
+        from: gpui_kit::Point<gpui_kit::Pixels>,
+        to: gpui_kit::Point<gpui_kit::Pixels>,
+    ) {
+        let button = MouseButton::Left;
+        self.with(|window, cx| {
+            window.pointer_move(from, None, cx);
+            let down =
+                MouseDownEvent { button, position: from, click_count: 1, ..Default::default() };
+            window.dispatch_event(PlatformInput::MouseDown(down), cx);
+        });
+        // The first move is short: it is where the drag begins.
+        for part in [0.05, 0.4, 0.8, 1.] {
+            let position = from + (to - from) * part;
+            self.with(|window, cx| window.pointer_move(position, Some(button), cx));
+            self.settle_once();
+        }
+    }
+
     pub fn right_edge(&mut self, label: &str) -> f32 {
         self.with(|window, _| find(window, label).bounds().right().into())
     }
@@ -411,8 +469,19 @@ impl Ui {
         // An inactive window hides the editor's selections; a person sees the window in front.
         self.with(|window, _| window.activate_window());
         self.settle();
-        let image = self.cx.capture_screenshot(self.window).unwrap();
-        fs::create_dir_all(&dir).unwrap();
+        self.capture(self.window, name, &dir);
+    }
+
+    /// Like [`Ui::shot`], of a window that is not the main one.
+    pub fn shot_of(&mut self, window: AnyWindowHandle, name: &str) {
+        let Some(dir) = self.shots.clone() else { return };
+        self.cx.update_window(window, |_, window, cx| window.render_frame(cx)).unwrap();
+        self.capture(window, name, &dir);
+    }
+
+    fn capture(&mut self, window: AnyWindowHandle, name: &str, dir: &Path) {
+        let image = self.cx.capture_screenshot(window).unwrap();
+        fs::create_dir_all(dir).unwrap();
         image.save(dir.join(format!("{name}.png"))).unwrap();
     }
 }

@@ -151,6 +151,7 @@ impl GitRepositoryPanel {
         });
         self.new_branch = None;
         self.new_tag = Some((form, subscription));
+        self.reveal_branches();
         cx.notify();
     }
 }

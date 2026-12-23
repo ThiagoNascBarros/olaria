@@ -422,6 +422,11 @@ impl AppDirs {
         self.state.join("sessions")
     }
 
+    /// Where the tool windows are, and the sizes the user gave to panes and columns.
+    pub fn window_layout_file(&self) -> PathBuf {
+        self.state.join("window-layout.json")
+    }
+
     pub fn recent_file(&self) -> PathBuf {
         self.state.join("recent.json")
     }

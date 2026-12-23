@@ -226,6 +226,7 @@ impl Workspace {
         };
         theme::apply(&settings, window, cx);
         crate::integrations::snippets::install(dirs.snippets_dir(), cx);
+        crate::views::arrangement::install(dirs.window_layout_file(), cx);
         if let Some(error) = error {
             notify_error(format!("Não foi possível ler as preferências: {error}"), window, cx);
         }

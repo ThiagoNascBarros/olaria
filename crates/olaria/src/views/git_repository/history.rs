@@ -4,27 +4,67 @@ use std::ops::Range;
 
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement as _, PathBuilder, Pixels,
+    KeyDownEvent, MouseButton, ParentElement as _, PathBuilder, Pixels, Size,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, canvas,
     component::{
         ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, menu::ContextMenuExt as _,
-        scroll::ScrollableElement as _, v_flex,
+        scroll::ScrollableElement as _, tooltip::Tooltip, v_flex,
     },
-    div, point,
+    container_query, div, point,
     prelude::FluentBuilder as _,
     px, uniform_list,
 };
 use jiff::tz::TimeZone;
-use olaria_core::vcs::git::{Edge, GraphRow, LogEntry};
+use olaria_core::vcs::git::{Commit, Edge, GraphRow, LogEntry};
 
 use super::{AHEAD, GitRepositoryPanel, LabelKind, RefLabel, Row, Traffic};
-use crate::theme::{accents, lane_color, ui, ui_px};
+use crate::{
+    theme::{accents, lane_color, ui, ui_px},
+    views::columns::{Column, Fit, column_cell, column_title, fit_columns},
+};
 
 const ROW: f32 = 24.;
 const LANE: f32 = 14.;
 /// More columns than this would leave no room for the messages.
 const MAX_LANES: usize = 14;
 const MAX_LABELS: usize = 3;
+const GAP: f32 = 8.;
+/// What the message needs to be of any use. The other columns give way to it.
+const MESSAGE: f32 = 240.;
+/// Under this, one label is enough beside the message.
+const NARROW_MESSAGE: f32 = 320.;
+
+const GRAPH: usize = 0;
+const AUTHOR: usize = 1;
+const DATE: usize = 2;
+const HASH: usize = 3;
+
+/// The date and the hash say the least, and the details have them.
+fn columns(graph: f32) -> [Column; 4] {
+    [
+        Column {
+            name: "git.graph",
+            title: "Grafo",
+            width: graph,
+            min: 44.,
+            rank: None,
+            leads: true,
+        },
+        Column::new("git.author", "Autor", 130., 64., 3),
+        Column::new("git.date", "Data", 110., 40., 2),
+        Column::new("git.hash", "ID", 60., 60., 1),
+    ]
+}
+
+/// The date with as much of it as the column shows.
+fn date(commit: &Commit, width: f32) -> String {
+    let format = match width {
+        105.0.. => "%d/%m/%Y %H:%M",
+        66.0.. => "%d/%m/%Y",
+        _ => "%d/%m",
+    };
+    commit.time.to_zoned(TimeZone::system()).strftime(format).to_string()
+}
 
 impl GitRepositoryPanel {
     /// "Entrada" and "Saída", above the history.
@@ -65,23 +105,34 @@ impl GitRepositoryPanel {
     }
 
     pub(super) fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let list = cx.processor(|this, size: Size<Pixels>, _, cx| this.render_list(size, cx));
+        container_query(list)
+    }
+
+    fn render_list(&self, size: Size<Pixels>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let head = self.head_rows();
         let count = head.len() + self.entries.len();
         let muted = cx.theme().muted_foreground;
+        let columns = columns(self.graph_width.min(MAX_LANES) as f32 * LANE + 4.);
+        // The padding of the rows.
+        let room = size.width - ui_px(16., cx);
+        let fitted = fit_columns(&columns, room, GAP, MESSAGE, cx);
+        let title = |at: usize| {
+            let width = fitted.widths[at]?;
+            Some(column_title(&columns[at], width, columns[at].title, cx))
+        };
         let titles = h_flex()
             .flex_none()
             .h(ui(ROW))
             .px_2()
-            .gap_2()
+            .gap(ui(GAP))
             .text_xs()
             .text_color(muted)
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(div().flex_none().w(self.graph_size(cx)).child("Grafo"))
-            .child(div().flex_1().child("Mensagem"))
-            .child(div().flex_none().w(ui(130.)).child("Autor"))
-            .child(div().flex_none().w(ui(110.)).child("Data"))
-            .child(div().flex_none().w(ui(60.)).child("ID"));
+            .children(title(GRAPH))
+            .child(div().flex_1().min_w_0().truncate().child("Mensagem"))
+            .children([AUTHOR, DATE, HASH].map(title).into_iter().flatten());
         let empty = (count == 0).then(|| {
             div().p_3().text_color(muted).child(match self.loading {
                 Some(_) => "Lendo o histórico...",
@@ -113,7 +164,9 @@ impl GitRepositoryPanel {
                                     Some(row) => *row,
                                     None => Row::Commit(at - head.len()),
                                 };
-                                range.map(|at| this.render_row(at, row(at), cx)).collect::<Vec<_>>()
+                                range
+                                    .map(|at| this.render_row(at, row(at), &fitted, cx))
+                                    .collect::<Vec<_>>()
                             }),
                         )
                         .track_scroll(&self.scroll)
@@ -127,12 +180,13 @@ impl GitRepositoryPanel {
         self.paging.is_none() && self.loading.is_none() && !self.entries.is_empty()
     }
 
-    fn graph_size(&self, cx: &gpui_kit::App) -> Pixels {
-        // Wide enough for its title.
-        ui_px((self.graph_width.min(MAX_LANES) as f32 * LANE + 4.).max(44.), cx)
-    }
-
-    fn render_row(&self, at: usize, row: Row, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(
+        &self,
+        at: usize,
+        row: Row,
+        fitted: &Fit<4>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match row {
             Row::Section(which) => self.render_section(at, which, cx),
             Row::Exchanged(which, index) => match self.traffic(which).get(index) {
@@ -141,13 +195,14 @@ impl GitRepositoryPanel {
                         Traffic::Incoming => "Entrada",
                         Traffic::Outgoing => "Saída",
                     };
-                    self.render_commit(at, what, entry, None, cx)
+                    self.render_commit(at, what, (entry, None), fitted, cx)
                 }
                 None => div().into_any_element(),
             },
             Row::Commit(index) => match self.entries.get(index) {
                 Some(entry) => {
-                    self.render_commit(at, "Commit", entry, self.rows.get(index).cloned(), cx)
+                    let graph = self.rows.get(index).cloned();
+                    self.render_commit(at, "Commit", (entry, graph), fitted, cx)
                 }
                 None => div().h(ui(ROW)).into_any_element(),
             },
@@ -187,8 +242,8 @@ impl GitRepositoryPanel {
         &self,
         at: usize,
         what: &str,
-        entry: &LogEntry,
-        graph: Option<GraphRow>,
+        (entry, graph): (&LogEntry, Option<GraphRow>),
+        fitted: &Fit<4>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let commit = &entry.commit;
@@ -200,27 +255,38 @@ impl GitRepositoryPanel {
         let is_dimmed = self.matches.is_some() && !self.matching.contains(&hash);
         let opacity = if is_dimmed { 0.4 } else { 1. };
         let muted = cx.theme().muted_foreground;
-        let time = commit.time.to_zoned(TimeZone::system()).strftime("%d/%m/%Y %H:%M").to_string();
         let labels = self.labels.get(&hash).map(Vec::as_slice).unwrap_or_default();
-        let hidden = labels.len().saturating_sub(MAX_LABELS);
+        let is_narrow = fitted.main < NARROW_MESSAGE;
+        let shown = if is_narrow { 1 } else { MAX_LABELS };
+        let hidden = labels.len().saturating_sub(shown);
         let chips: Vec<_> = labels
             .iter()
-            .take(MAX_LABELS)
-            .map(|label| render_label(label, cx).into_any_element())
+            .take(shown)
+            .map(|label| render_label(label, is_narrow, cx).into_any_element())
             .collect();
+        // What has no column of its own shows when the pointer rests on the row.
+        let hint = fitted.widths.contains(&None).then(|| {
+            let (author, date) = (&commit.author, date(commit, f32::MAX));
+            format!("{}\n{author}, {date}, {}", commit.subject, commit.short_hash())
+        });
+        let cell =
+            |at: usize| Some(column_cell(fitted.widths[at]?).opacity(opacity).text_color(muted));
         h_flex()
             .id(("log-row", at))
             .aria_label(format!("{what}: {}", commit.subject))
             .w_full()
             .h(ui(ROW))
             .px_2()
-            .gap_2()
+            .gap(ui(GAP))
+            .when_some(hint, |row, hint| {
+                row.tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+            })
             .when(is_selected, |row| row.bg(cx.theme().list_active))
             .when(!is_selected, |row| row.hover(|it| it.bg(cx.theme().list_hover)))
             .child(
                 div()
                     .flex_none()
-                    .w(self.graph_size(cx))
+                    .w(ui(fitted.widths[GRAPH].unwrap_or_default()))
                     .h_full()
                     .overflow_hidden()
                     .children(graph.map(|graph| drawing(graph, cx))),
@@ -235,35 +301,19 @@ impl GitRepositoryPanel {
                     .when(hidden > 0, |line| {
                         line.child(div().text_xs().text_color(muted).child(format!("+{hidden}")))
                     })
-                    .child(div().min_w_0().truncate().child(commit.subject.clone())),
+                    .child(div().flex_1().min_w_0().truncate().child(commit.subject.clone())),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .w(ui(130.))
-                    .opacity(opacity)
-                    .truncate()
-                    .text_color(muted)
-                    .child(commit.author.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(ui(110.))
-                    .opacity(opacity)
-                    .text_color(muted)
-                    .text_xs()
-                    .child(time),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .w(ui(60.))
-                    .opacity(opacity)
-                    .text_xs()
+            .children(cell(AUTHOR).map(|cell| cell.child(commit.author.clone())))
+            .children(cell(DATE).map(|cell| {
+                let width = fitted.widths[DATE].unwrap_or_default();
+                cell.text_xs().child(date(commit, width))
+            }))
+            .children(cell(HASH).map(|cell| {
+                cell.text_xs()
+                    .text_color(cx.theme().foreground)
                     .font_family(cx.theme().mono_font_family.clone())
-                    .child(commit.short_hash().to_owned()),
-            )
+                    .child(commit.short_hash().to_owned())
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, _, cx| {
@@ -288,7 +338,7 @@ impl GitRepositoryPanel {
     }
 }
 
-fn render_label(label: &RefLabel, cx: &gpui_kit::App) -> impl IntoElement + use<> {
+fn render_label(label: &RefLabel, is_narrow: bool, cx: &gpui_kit::App) -> impl IntoElement + use<> {
     let colors = accents(cx);
     let color = match label.kind {
         LabelKind::Current | LabelKind::Local => colors.clay,
@@ -297,7 +347,7 @@ fn render_label(label: &RefLabel, cx: &gpui_kit::App) -> impl IntoElement + use<
     };
     div()
         .flex_none()
-        .max_w(ui(180.))
+        .max_w(ui(if is_narrow { 96. } else { 180. }))
         .truncate()
         .px_1p5()
         .text_xs()

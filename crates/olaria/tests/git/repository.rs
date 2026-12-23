@@ -175,3 +175,57 @@ fn long_histories_load_as_they_are_read() {
     ui.wait_until("mostrar o último", |ui| ui.shows("Commit: Commit 42"));
     assert!(ui.commits().len() > 9_900);
 }
+
+#[test]
+fn the_history_fits_any_width() {
+    let mut ui = open_shop();
+    ui.refresh_git();
+    ui.act(ShowGitRepository);
+    ui.wait_until("ler o histórico", |ui| ui.commits().len() == 7);
+    ui.click("Commit: Total com desconto");
+    ui.wait_until("detalhes", |ui| ui.shows("Assunto: Total com desconto"));
+    let columns = |ui: &mut Ui| {
+        ["Autor", "Data", "ID"].map(|name| ui.shows(&format!("Largura da coluna {name}")))
+    };
+    assert_eq!(columns(&mut ui), [true; 3]);
+
+    // Medium: the details go below and the buttons lose their names.
+    ui.resize(1240., 720.);
+    ui.shot("950-git-medio");
+    let details = ui.bounds("Assunto: Total com desconto");
+    let row = ui.bounds("Commit: Total com desconto");
+    assert!(details.top() > row.bottom() && details.left() < row.right());
+
+    // Compact: the branches come in place of the history, and leave when one is chosen.
+    ui.resize(900., 720.);
+    ui.shot("951-git-estreito");
+    ui.resize(760., 720.);
+    assert_eq!(columns(&mut ui), [true, true, false]);
+    assert!(ui.shows("Commit: Junta o frete") && !ui.shows("Branch: feature/frete"));
+    ui.click("Painel de branches");
+    ui.shot("952-git-branches");
+    assert!(!ui.shows("Commit: Junta o frete"));
+    ui.click("Branch: feature/frete");
+    ui.wait_until("uma branch", |ui| ui.commits().len() == 4);
+    assert!(ui.shows("Commit: Tabela por região"));
+}
+
+#[test]
+fn the_columns_of_the_history_can_be_dragged() {
+    use gpui_kit::{point, px};
+    let mut ui = open_shop();
+    ui.refresh_git();
+    ui.act(ShowGitRepository);
+    ui.wait_until("ler o histórico", |ui| ui.commits().len() == 7);
+    let divider = "Largura da coluna Autor";
+    let before = ui.bounds(divider).center();
+    ui.drag_between(before, before - point(px(60.), px(0.)));
+    let after = ui.bounds(divider).center();
+    assert!((56. ..=60.).contains(&f32::from(before.x - after.x)));
+    ui.shot("953-git-coluna");
+    // It is still so in the next run.
+    let saved = ui.window_layout();
+    assert!((186. ..=190.).contains(&saved.sizes["git.author"]));
+    ui.double_click(divider);
+    assert_eq!(ui.bounds(divider).center().x, before.x);
+}
