@@ -25,7 +25,7 @@ use olaria_core::{
     terminal::{ExternalProgram, ExternalState},
 };
 
-use super::{Workspace, notify_error};
+use super::{Workspace, hot_reload::HotReload, notify_error};
 use crate::integrations::debugger::SessionId;
 use crate::views::editor::{
     DocumentPanel, EditorView, RunOptions, TerminalCommand, TerminalEvent, TerminalPanel,
@@ -68,6 +68,8 @@ pub(super) struct Program {
     pub session: Option<SessionId>,
     /// The process, when the debugger let go of it: nothing else would end it.
     pub detached: Option<i64>,
+    /// What makes the changes reach it, when it started with "Recarga Dinâmica".
+    pub hot: Option<HotReload>,
 }
 
 /// A program in the system terminal. Dropping it terminates it.
@@ -378,6 +380,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let command = self.dotnet_run(starting, watch, cx);
+        let is_outside = self.editor().is_some_and(|editor| editor.read(cx).run_choice().outside);
+        if is_outside {
+            self.open_outside(&command, None, window, cx);
+        } else if let Some(terminal) = self.open_terminal(command, window, cx) {
+            self.run.programs.push(Program { terminal, session: None, detached: None, hot: None });
+        }
+        self.update_running(cx);
+    }
+
+    /// The command that runs a project already built. With `watch`, saving a file changes it.
+    pub(super) fn dotnet_run(&self, starting: &Starting, watch: bool, cx: &App) -> TerminalCommand {
         let project = &starting.project;
         let step = BuildStep::project(project, &self.project_config(project, cx));
         let configuration = step.configuration.as_str();
@@ -396,7 +410,7 @@ impl Workspace {
             Some(profile) => arguments.extend(["--launch-profile".into(), profile.clone()]),
             None => arguments.push("--no-launch-profile".into()),
         }
-        let command = TerminalCommand {
+        TerminalCommand {
             title: starting.name(),
             folder: project.parent().unwrap_or(project).to_path_buf(),
             program: Some((self.dotnet.program().to_string_lossy().into(), arguments)),
@@ -405,14 +419,7 @@ impl Workspace {
                 // A change that cannot be applied restarts without asking.
                 ("DOTNET_WATCH_RESTART_ON_RUDE_EDIT".into(), "1".into()),
             ]),
-        };
-        let is_outside = self.editor().is_some_and(|editor| editor.read(cx).run_choice().outside);
-        if is_outside {
-            self.open_outside(&command, None, window, cx);
-        } else if let Some(terminal) = self.open_terminal(command, window, cx) {
-            self.run.programs.push(Program { terminal, session: None, detached: None });
         }
-        self.update_running(cx);
     }
 
     /// Interrupts the build or the running program.

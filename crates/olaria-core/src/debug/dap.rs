@@ -5,7 +5,7 @@ use std::{
     ffi::OsString,
     io::{self, BufReader, Write as _},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering},
@@ -18,6 +18,7 @@ use std::{
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
+use super::hot_reload::{Adapter, App, Sources};
 use crate::protocol::rpc::{RpcError, read_message, write_message};
 
 const VERSION: &str = "3.2.0-1092";
@@ -95,12 +96,41 @@ impl Netcoredbg {
         self.leaving.load(Ordering::Relaxed) > 0
     }
 
+    /// Starts the debugger for a program that `dotnet watch` started, to change it while it runs.
+    pub fn start_changing(
+        &self,
+        app: App,
+        sources: Sources,
+        on_event: impl Fn(DapEvent) + Send + 'static,
+    ) -> io::Result<DapClient> {
+        let mut command = Command::new(self.program());
+        command.args(["--interpreter=mi", "--hot-reload"]);
+        let (child, stdin, stdout) = spawn(&mut command)?;
+        let (outgoing, requests) = mpsc::channel::<Value>();
+        let shared = Shared::new();
+        // Both threads bring news: the one that reads and the one that answers.
+        let news = Mutex::new(on_event);
+        let sink = shared.clone();
+        let emit: Arc<dyn Fn(Value) + Send + Sync> = Arc::new(move |message| {
+            receive(message, &sink, &|event| {
+                news.lock().unwrap_or_else(PoisonError::into_inner)(event);
+            });
+        });
+        let (adapter, events) = Adapter::new(stdin, app, sources, emit.clone());
+        thread::spawn(move || adapter.run(&requests));
+        let reading = shared.clone();
+        thread::spawn(move || {
+            events.read(BufReader::new(stdout));
+            close(&reading);
+            emit(json!({"event": CLOSED}));
+        });
+        Ok(DapClient::new(child, outgoing, shared, self.leaving.clone()))
+    }
+
     /// Starts the debugger. `on_event` runs on the reader thread, so it should only forward.
     pub fn start(&self, on_event: impl Fn(DapEvent) + Send + 'static) -> io::Result<DapClient> {
         let mut command = Command::new(self.program());
-        let mut client = DapClient::start(command.arg("--interpreter=vscode"), on_event)?;
-        client.leaving = self.leaving.clone();
-        Ok(client)
+        DapClient::start(command.arg("--interpreter=vscode"), self.leaving.clone(), on_event)
     }
 }
 
@@ -169,6 +199,32 @@ struct Shared {
     debuggee: Option<Pid>,
 }
 
+impl Shared {
+    fn new() -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self { replies: Some(HashMap::new()), debuggee: None }))
+    }
+}
+
+/// The debugger ended: nobody else gets an answer.
+fn close(shared: &Mutex<Shared>) {
+    let replies = lock(shared).replies.take();
+    for reply in replies.into_iter().flatten().map(|(_, reply)| reply) {
+        reply(Err(RpcError::Closed));
+    }
+}
+
+/// The name of the event for the end of the debugger, between the threads of a client.
+const CLOSED: &str = "olaria/closed";
+
+fn spawn(command: &mut Command) -> io::Result<(Child, ChildStdin, ChildStdout)> {
+    let mut child =
+        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    match (child.stdin.take(), child.stdout.take()) {
+        (Some(stdin), Some(stdout)) => Ok((child, stdin, stdout)),
+        _ => Err(io::Error::other("o processo não expôs entrada e saída")),
+    }
+}
+
 /// How long the debugger has to let go of a program it was attached to.
 const DETACH_TIME: Duration = Duration::from_secs(10);
 
@@ -187,13 +243,10 @@ pub struct DapClient {
 impl DapClient {
     fn start(
         command: &mut Command,
+        leaving: Arc<AtomicUsize>,
         on_event: impl Fn(DapEvent) + Send + 'static,
     ) -> io::Result<Self> {
-        let mut child =
-            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            return Err(io::Error::other("o processo não expôs entrada e saída"));
-        };
+        let (child, mut stdin, stdout) = spawn(command)?;
         let (outgoing, queue) = mpsc::channel::<Value>();
         thread::spawn(move || {
             while let Ok(message) = queue.recv() {
@@ -202,27 +255,33 @@ impl DapClient {
                 }
             }
         });
-        let shared = Arc::new(Mutex::new(Shared { replies: Some(HashMap::new()), debuggee: None }));
+        let shared = Shared::new();
         let reading = shared.clone();
         thread::spawn(move || {
             let mut stdout = BufReader::new(stdout);
             while let Ok(Some(message)) = read_message(&mut stdout) {
                 receive(message, &reading, &on_event);
             }
-            let replies = lock(&reading).replies.take();
-            for reply in replies.into_iter().flatten().map(|(_, reply)| reply) {
-                reply(Err(RpcError::Closed));
-            }
+            close(&reading);
             on_event(DapEvent::Closed);
         });
-        Ok(Self {
+        Ok(Self::new(child, outgoing, shared, leaving))
+    }
+
+    fn new(
+        child: Child,
+        outgoing: mpsc::Sender<Value>,
+        shared: Arc<Mutex<Shared>>,
+        leaving: Arc<AtomicUsize>,
+    ) -> Self {
+        Self {
             outgoing,
             shared,
             next_id: AtomicI64::new(1),
             keeps_debuggee: AtomicBool::new(false),
-            leaving: Arc::default(),
+            leaving,
             child: Some(child),
-        })
+        }
     }
 
     /// The program was running before this session and goes on after it.
@@ -296,6 +355,7 @@ fn receive(mut message: Value, shared: &Mutex<Shared>, on_event: &impl Fn(DapEve
     let Some(name) = message["event"].as_str().map(str::to_owned) else { return };
     let body = message["body"].take();
     match name.as_str() {
+        CLOSED => return on_event(DapEvent::Closed),
         "process" => {
             let id = body["systemProcessId"].as_i64().and_then(|id| i32::try_from(id).ok());
             lock(shared).debuggee = id.and_then(Pid::from_raw);
@@ -333,7 +393,7 @@ mod tests {
     #[test]
     fn requests_after_the_debugger_dies_are_refused() {
         let (events, received) = mpsc::channel();
-        let client = DapClient::start(&mut Command::new("true"), move |event| {
+        let client = DapClient::start(&mut Command::new("true"), Arc::default(), move |event| {
             events.send(event).ok();
         })
         .unwrap();

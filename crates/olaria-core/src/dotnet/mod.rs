@@ -17,6 +17,7 @@ pub mod templates;
 pub mod testing;
 pub mod toolchain;
 pub mod types;
+pub mod watch_output;
 
 // `Dotnet` and its types are the entry point of the domain: `olaria_core::dotnet::Dotnet`.
 pub use toolchain::*;

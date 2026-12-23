@@ -510,6 +510,15 @@ impl EditorView {
         self.show_panel(&self.output.clone(), DockPlacement::Bottom, window, cx);
     }
 
+    pub fn show_terminal(
+        &mut self,
+        terminal: &Entity<TerminalPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(terminal, DockPlacement::Bottom, window, cx);
+    }
+
     pub fn show_problems(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_panel(&self.problems.clone(), DockPlacement::Bottom, window, cx);
     }

@@ -21,7 +21,16 @@ impl Workspace {
             this.debug(window, cx);
         }))
         .on_action(cx.listener(|this, _: &Watch, window, cx| {
-            this.start_program(true, window, cx);
+            this.hot_reload(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &RestartHotReload, _, cx| {
+            this.restart_hot_reload(cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleApplyOnSave, window, cx| {
+            this.toggle_debugger_option(|it| &mut it.apply_on_save, false, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleHotReload, window, cx| {
+            this.toggle_debugger_option(|it| &mut it.hot_reload, true, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
         .on_action(cx.listener(|this, _: &ToggleBreakpointEnabled, window, cx| {

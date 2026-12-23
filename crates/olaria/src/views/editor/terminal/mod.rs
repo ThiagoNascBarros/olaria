@@ -199,6 +199,11 @@ impl TerminalPanel {
         terminal.bounds_to_string(start, end)
     }
 
+    /// Types in the terminal.
+    pub fn send(&self, text: &str) {
+        self.write(text.as_bytes().to_vec());
+    }
+
     fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             Event::PtyWrite(text) => self.write(text.into_bytes()),

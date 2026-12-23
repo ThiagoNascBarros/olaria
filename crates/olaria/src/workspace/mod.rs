@@ -20,6 +20,7 @@ mod explorer_filter;
 mod files;
 mod git;
 mod go_to_all;
+mod hot_reload;
 mod language;
 mod language_options;
 mod marks;
