@@ -79,6 +79,17 @@ actions!([
     PreviousUsedTab,
 ]);
 
+// "Espiar Definição" and the hierarchies (OLARIA-042).
+actions!([
+    PeekDefinition,
+    ClosePeek,
+    GoToImplementation,
+    GoToBase,
+    GoToTypeDefinition,
+    ShowCallHierarchy,
+    ShowTypeHierarchy,
+]);
+
 /// One of the "Abas e Janelas" options, from the "Janela" menu until the Options screen exists.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
@@ -289,6 +300,7 @@ pub enum Chord {
     ShowBookmarks,
     ShowTaskList,
     QuickInfo,
+    CallHierarchy,
 }
 
 impl Chord {
@@ -318,6 +330,7 @@ impl Chord {
             Self::ClearBookmarks => Box::new(ClearBookmarks),
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
+            Self::CallHierarchy => Box::new(ShowCallHierarchy),
             Self::QuickInfo => Box::new(input::ShowHover),
         }
     }
@@ -329,6 +342,8 @@ pub const CODE_EDITOR: &str = "Input && mode == editor";
 /// The code editor of a tab with a snippet being filled.
 /// The code editor while "Informações de Parâmetro" is open, and with overloads to choose from.
 pub const SIGNATURE: &str = "SignatureHelp > Input && mode == editor";
+/// The code inside "Espiar Definição".
+pub const PEEK: &str = "Peek > Input && mode == editor";
 pub const OVERLOADS: &str = "Overloads > Input && mode == editor";
 
 pub const SNIPPET: &str = "Snippet > Input && mode == editor";
@@ -515,6 +530,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-k ctrl-i", input::ShowHover, code),
         KeyBinding::new("ctrl-shift-space", ShowParameterInfo, code),
         KeyBinding::new("alt-f1", HoldInlayHints, code),
+        KeyBinding::new("alt-f12", PeekDefinition, code),
+        KeyBinding::new("ctrl-f12", GoToImplementation, code),
+        KeyBinding::new("alt-home", GoToBase, code),
+        KeyBinding::new("ctrl-k ctrl-t", ShowCallHierarchy, code),
         // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
         // kit uses them to select words, which Ctrl+Shift+←/→ still do).
         KeyBinding::new("shift-alt-left", base::actions::SelectLeft, code),
@@ -528,6 +547,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", FinishSnippet, snippet),
         KeyBinding::new("escape", LeaveSnippet, snippet),
     ]);
+    // Before the parameters, which close first.
+    cx.bind_keys([KeyBinding::new("escape", ClosePeek, Some(PEEK))]);
     // "Informações de Parâmetro" is open.
     cx.bind_keys([
         KeyBinding::new("escape", CloseParameterInfo, Some(SIGNATURE)),

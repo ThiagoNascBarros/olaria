@@ -102,7 +102,7 @@ mod tests {
             "targetSelectionRange": range(3),
         });
         let expected = Target { path: "/loja/Pedido.cs".into(), range: (3, 4)..(3, 9) };
-        assert_eq!(targets(&location), [expected.clone()]);
+        assert_eq!(targets(&location), std::slice::from_ref(&expected));
         assert_eq!(targets(&json!([link, location])), [expected]);
         assert!(targets(&Value::Null).is_empty());
     }

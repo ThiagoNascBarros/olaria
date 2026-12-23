@@ -49,6 +49,7 @@ pub use quick::FindElsewhere;
 use super::{
     QuickScope, guides,
     multi_edit::CursorMemory,
+    peek::{CodeTop, Peek},
     response::SendMarks,
     semantic::SemanticState,
     signature_help::SignatureState,
@@ -57,10 +58,12 @@ use super::{
 };
 use crate::{
     actions::{
-        CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext, FindPrevious,
-        GoToMatchingBrace, HideSelection, HoldInlayHints, NextReference, PreviousReference,
-        StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
-        ToggleOutliningExpansion, ToggleWordWrap,
+        Chord, CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext,
+        FindPrevious, FindReferences, GoToBase, GoToImplementation, GoToMatchingBrace,
+        GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord, NextReference,
+        PeekDefinition, PreviousReference, RenameSymbol, ShowTypeHierarchy, StopHidingCurrent,
+        StopOutlining, ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion,
+        ToggleWordWrap,
     },
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
@@ -81,6 +84,12 @@ pub enum DocumentEvent {
     ApplyEdits(FileEdits, OpenTexts),
     /// Click in the gutter, next to this line, starting at 0.
     GutterClicked(usize),
+    /// A peek inside this tab shows this code.
+    PeekShown(Entity<DocumentPanel>),
+    /// The peeked file, without a tab, was edited in the peek.
+    PeekEdited,
+    /// "Promover para documento": the peek becomes a tab at this place.
+    PeekPromoted(PathBuf, (u32, u32)),
     /// How to resolve what stopped autosave.
     Resolve(ConflictChoice),
     /// Zoom the code in or out with the mouse wheel.
@@ -161,10 +170,16 @@ pub struct DocumentPanel {
     data: Option<data::DataParts>,
     pub(super) semantic: SemanticState,
     pub(super) signature: SignatureState,
+    pub(super) peek: Option<Peek>,
+    /// Whether the C# server can take the commands that go through the code.
+    navigable: Option<Navigable>,
+    pub(super) code_top: CodeTop,
     /// `Alt+F1` is down in this tab.
     holding_hints: bool,
     _subscriptions: [Subscription; 3],
 }
+
+type Navigable = Rc<dyn Fn(&App) -> bool>;
 
 /// How the document's tab looks and behaves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -258,6 +273,9 @@ impl DocumentPanel {
             data: None,
             semantic: SemanticState::new(),
             signature: SignatureState::new(saved.len()),
+            peek: None,
+            navigable: None,
+            code_top: CodeTop::default(),
             holding_hints: false,
             document,
             editor,
@@ -362,6 +380,19 @@ impl DocumentPanel {
     /// Time of the last save since the tab was opened.
     pub fn saved_at(&self) -> Option<&Zoned> {
         self.saved_at.as_ref()
+    }
+
+    /// The text on disk, as last read or saved.
+    pub(super) fn saved_text(&self) -> SharedString {
+        self.saved.clone()
+    }
+
+    pub(super) fn style(&self) -> &EditorStyle {
+        &self.style
+    }
+
+    pub fn set_navigable(&mut self, navigable: Navigable) {
+        self.navigable = Some(navigable);
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -511,6 +542,9 @@ impl DocumentPanel {
                 DocumentEvent::LinesChanged { line: cursor, removed: before - lines, added: 0 }
             }
         };
+        if let DocumentEvent::LinesChanged { line, removed, added } = event {
+            self.move_peek(line, removed, added, cx);
+        }
         cx.emit(event);
     }
 
@@ -819,6 +853,8 @@ impl Render for DocumentPanel {
                     && let InputHitArea::Gutter { column, .. } = hit.area
                     // The code folding column has its own click.
                     && column != Some(GutterColumn::FoldIcons)
+                    // Nor the lines left for a peek.
+                    && !hit.spacer
                     && let Some(row) = hit.row
                 {
                     cx.stop_propagation();
@@ -855,7 +891,7 @@ impl Render for DocumentPanel {
                 .size_full(),
             )
             .map(|panel| match &self.split {
-                Some(split) => panel.child(split.render(&self.editor, cx)),
+                Some(split) => panel.child(split.render(&self.editor, self.render_peek(cx), cx)),
                 None => panel.child(
                     div()
                         .relative()
@@ -896,6 +932,7 @@ impl Render for DocumentPanel {
                             .absolute()
                             .size_full(),
                         )
+                        .child(self.render_peek(cx))
                         .children(sticky)
                         // Clear of the scrollbar, with its marks.
                         .children(
@@ -912,6 +949,36 @@ pub(super) fn code_editor(editor: &Entity<EditorState>, cx: &App) -> Editor {
     Editor::new(editor).h_full().text_size(code_size(cx)).border_color(cx.theme().border)
 }
 
+/// The menu of C# code, in the order of Visual Studio's.
+fn code_context_menu(
+    menu: NativeMenu,
+    capabilities: gpui_kit::base::input::InputContextMenuCapabilities,
+) -> NativeMenu {
+    let editable = !capabilities.is_disabled() && !capabilities.is_readonly();
+    menu.menu("Ações Rápidas", Box::new(input::ToggleCodeActions))
+        .menu("Renomear Símbolo...", Box::new(RenameSymbol))
+        .separator()
+        .menu("Ir para Definição", Box::new(input::GoToDefinition))
+        .menu("Espiar Definição", Box::new(PeekDefinition))
+        .menu("Ir para Implementação", Box::new(GoToImplementation))
+        .menu("Ir para Base", Box::new(GoToBase))
+        .menu("Ir para Definição de Tipo", Box::new(GoToTypeDefinition))
+        .menu("Localizar Todas as Referências", Box::new(FindReferences))
+        // The menu would show only the first key of the chord.
+        .menu("Exibir Hierarquia de Chamadas", Box::new(MenuChord(Chord::CallHierarchy)))
+        .menu("Exibir Hierarquia de Tipos", Box::new(ShowTypeHierarchy))
+        .separator()
+        .menu_with_disabled(
+            "Recortar",
+            !(editable && capabilities.is_copyable()),
+            Box::new(input::Cut),
+        )
+        .menu_with_disabled("Copiar", !capabilities.is_copyable(), Box::new(input::Copy))
+        .menu_with_disabled("Colar", !editable, Box::new(input::Paste))
+        .separator()
+        .menu("Selecionar tudo", Box::new(input::SelectAll))
+}
+
 pub(super) struct ViewParts {
     source: Entity<EditorState>,
     text: SharedString,
@@ -923,7 +990,10 @@ impl DocumentPanel {
     /// The editor's usual menu and, in the empty area after a line, the column guide items.
     fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
         let editor = self.editor.read(cx);
-        let mut menu = default_context_menu(menu, editor.context_menu_capabilities());
+        let mut menu = match self.navigable.as_ref().is_some_and(|ready| ready(cx)) {
+            true => code_context_menu(menu, editor.context_menu_capabilities()),
+            false => default_context_menu(menu, editor.context_menu_capabilities()),
+        };
         if self.is_dirty() {
             menu = menu
                 .separator()

@@ -77,6 +77,23 @@ pub struct FileEntry {
     pub label: SharedString,
 }
 
+/// The icon of a type or a member, also in the "Hierarquia" window.
+pub fn symbol_icon(kind: SymbolKind) -> AppIcon {
+    match kind {
+        SymbolKind::Class | SymbolKind::Other => AppIcon::Box,
+        SymbolKind::Interface => AppIcon::PlugConnected,
+        SymbolKind::Struct => AppIcon::Branches,
+        SymbolKind::Enum => AppIcon::TextBulletList,
+        SymbolKind::Delegate => AppIcon::Link,
+        SymbolKind::Method | SymbolKind::Constructor => AppIcon::Cube,
+        SymbolKind::Property => AppIcon::Wrench,
+        SymbolKind::Field => AppIcon::Tag,
+        SymbolKind::Event => AppIcon::Flash,
+        SymbolKind::EnumMember | SymbolKind::Constant => AppIcon::NumberSymbol,
+        SymbolKind::Namespace => AppIcon::Braces,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowKind {
     File,
@@ -102,19 +119,7 @@ impl RowKind {
             Self::File => AppIcon::DocumentText,
             Self::Recent => AppIcon::History,
             Self::Line => AppIcon::NumberRow,
-            Self::Symbol(kind) => match kind {
-                SymbolKind::Class | SymbolKind::Other => AppIcon::Box,
-                SymbolKind::Interface => AppIcon::PlugConnected,
-                SymbolKind::Struct => AppIcon::Branches,
-                SymbolKind::Enum => AppIcon::TextBulletList,
-                SymbolKind::Delegate => AppIcon::Link,
-                SymbolKind::Method | SymbolKind::Constructor => AppIcon::Cube,
-                SymbolKind::Property => AppIcon::Wrench,
-                SymbolKind::Field => AppIcon::Tag,
-                SymbolKind::Event => AppIcon::Flash,
-                SymbolKind::EnumMember | SymbolKind::Constant => AppIcon::NumberSymbol,
-                SymbolKind::Namespace => AppIcon::Braces,
-            },
+            Self::Symbol(kind) => symbol_icon(kind),
         }
     }
 

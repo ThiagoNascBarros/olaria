@@ -2,6 +2,7 @@
 
 mod convert;
 mod insight;
+mod navigate;
 mod provider;
 
 use std::{
@@ -38,6 +39,7 @@ use serde_json::{Value, json};
 use crate::views::editor::{DocumentEvent, DocumentPanel};
 use convert::{file_edits, position_params, request, to_position_edit, to_problem};
 use insight::{Insight, with_code_link};
+pub use navigate::Destination;
 use provider::Provider;
 
 const MAX_COMPLETIONS: usize = 100;
@@ -242,18 +244,22 @@ impl CSharp {
         }
     }
 
-    /// Starts tracking a C# file open in the editor.
-    pub fn attach(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
+    /// Lets a C# editor ask the server. Its file does not have to be open, and nothing is tracked.
+    pub fn provide(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) -> bool {
         let path = panel.read(cx).document().path().to_path_buf();
         if path.extension().is_none_or(|extension| extension != "cs") {
-            return;
+            return false;
         }
-        let provider = Rc::new(Provider { service: cx.weak_entity(), path: path.clone() });
+        let provider = Rc::new(Provider { service: cx.weak_entity(), path });
         let show_document = panel.downgrade();
         panel.update(cx, |panel, cx| {
             panel.set_reference_source(Some(provider.clone()));
             panel.set_signature_source(Some(provider.clone()));
             panel.set_semantic_source(Some(provider.clone()), cx);
+            let service = provider.service.clone();
+            panel.set_navigable(Rc::new(move |cx| {
+                service.read_with(cx, |service, _| service.is_ready()).unwrap_or_default()
+            }));
         });
         panel.read(cx).editor().clone().update(cx, |editor, _| {
             let lsp = editor.lsp_mut();
@@ -272,6 +278,15 @@ impl CSharp {
                     .is_ok()
             }));
         });
+        true
+    }
+
+    /// Starts tracking a C# file open in the editor.
+    pub fn attach(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
+        if !self.provide(panel, cx) {
+            return;
+        }
+        let path = panel.read(cx).document().path().to_path_buf();
         let subscriptions = [
             cx.subscribe(panel, {
                 let path = path.clone();
