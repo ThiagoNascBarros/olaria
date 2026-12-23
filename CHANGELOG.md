@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0
+
+### Editor
+
+- **Bookmarks** (`Ctrl+K, Ctrl+K`): mark lines, with the icon in the margin and a mark on the scrollbar. `Ctrl+K, Ctrl+N` and `Ctrl+K, Ctrl+P` go through them across files, `Ctrl+K, Ctrl+L` clears them. They follow your edits, are saved with the session and survive renames
+- **Bookmarks window** (`Ctrl+K, Ctrl+W`): enable or disable each bookmark, rename it in place, group bookmarks in folders and move through a folder with `Ctrl+Shift+K, Ctrl+Shift+N/P`
+- **Task List** (`Ctrl+\, Ctrl+T`): `TODO`, `HACK`, `UNDONE` comments and merge conflicts in the current document, open documents, current project or whole solution, with sorting, search and your own tokens and priorities
+- **JSON with schemas:** `appsettings.json`, `launchSettings.json`, `global.json`, `package.json`, `tsconfig.json`, `dotnet-tools.json` and `libman.json` get completions, descriptions on hover and schema warnings. A `Schema:` bar on top shows the schema in use and lets you pick another one or none. `"$schema"` in the file is honored
+- **YAML:** GitHub Actions workflows, Dependabot, Docker Compose and GitLab CI files are checked against their schema
+- **XML and project files:** malformed XML is underlined, `>` closes the tag, and `.csproj`, `.props` and `.targets` complete MSBuild elements, properties and values. `Shift+Alt+F` formats JSON and XML
+- **Markdown:** a bar with bold (`Ctrl+B`), italic (`Ctrl+I`), link, code and lists, and a side-by-side preview (`Ctrl+K, V`) that follows the text
+
+### Compare
+
+- **Compare with...** in the file menu of the Solutions tree: pick a second file (or browse for one outside the solution) and see both side by side or inline, with "ignore whitespace" and `F8`/`Shift+F8` between differences. Unsaved text is compared as it is, and saving refreshes the comparison
+- **Compare with saved version** in the tab and editor menus
+
+### Install
+
+Download the `.deb` below and install it with `sudo apt install ./olaria_0.5.0_amd64.deb`. Requires Wayland with Vulkan, on Ubuntu 24.04, Debian 13 or newer, and the .NET SDK 10. Everything else Olaria does is in the [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0) notes.
+
 ## 0.4.0
 
 ### Navigation
