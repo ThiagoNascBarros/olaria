@@ -1,7 +1,10 @@
 //! "Recarga Dinâmica" with the debugger (OLARIA-054): `dotnet watch` compiles each saved change and
 //! the debugger applies it to the program.
 
-use std::time::Duration;
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{AppContext as _, AsyncWindowContext, Context, Task, WeakEntity, Window};
 use olaria_core::{
@@ -20,6 +23,11 @@ use crate::{integrations::debugger::Changed, views::editor::HotReloadNotice};
 const POLL: Duration = Duration::from_millis(300);
 /// How long `dotnet watch` has to end a program that starts again.
 const ENDING: Duration = Duration::from_secs(1);
+/// How long `dotnet watch` takes, at most, to notice a saved file. It does not see the ones saved
+/// while it still reads the project, right after the start.
+const NOTICING: Duration = Duration::from_secs(4);
+/// `Ctrl+R`, which restarts the program in `dotnet watch`.
+const RESTART: &str = "\u{12}";
 /// The first SDK whose `dotnet watch` says what the debugger needs.
 const FIRST_SDK: u32 = 10;
 
@@ -30,6 +38,12 @@ pub(super) struct HotReload {
     starting: Starting,
     /// The changes whose result was already shown.
     seen: usize,
+    /// How many changes `dotnet watch` noticed so far.
+    noticed: usize,
+    /// The last save that it did not notice yet, with how many it had noticed before.
+    saved: Option<(Instant, usize)>,
+    /// It missed a change: the program has old code.
+    is_behind: bool,
     /// `dotnet watch` waits for an answer to start the program again.
     needs_restart: bool,
     is_restarting: bool,
@@ -129,6 +143,9 @@ impl Workspace {
             id,
             starting,
             seen: 0,
+            noticed: 0,
+            saved: None,
+            is_behind: false,
             needs_restart: false,
             is_restarting: false,
             _port: port,
@@ -177,7 +194,20 @@ impl Workspace {
     fn look_at_watch(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(program) = self.hot_program(id) else { return false };
         let (changes, outcome) = last_change(&program.terminal.read(cx).contents());
-        let (Some(hot), Some(outcome)) = (&mut program.hot, outcome) else { return true };
+        let Some(hot) = &mut program.hot else { return false };
+        hot.noticed = changes;
+        if let Some((at, before)) = hot.saved
+            && (changes != before || at.elapsed() > NOTICING)
+        {
+            hot.saved = None;
+            if changes == before {
+                hot.is_behind = true;
+                self.log("Recarga Dinâmica: a alteração chegou antes da hora.", cx);
+                self.show_hot_notice(Some(HotReloadNotice::Missed), cx);
+                return true;
+            }
+        }
+        let Some(outcome) = outcome else { return true };
         if hot.seen == changes {
             return true;
         }
@@ -201,6 +231,18 @@ impl Workspace {
         }
         self.show_hot_notice(notice, cx);
         true
+    }
+
+    /// A file was saved: `dotnet watch` should notice it.
+    pub(super) fn expect_change(&mut self, path: &Path) {
+        if path.extension().is_none_or(|extension| extension != "cs") {
+            return;
+        }
+        for hot in self.run.programs.iter_mut().filter_map(|program| program.hot.as_mut()) {
+            if hot.starting.project.parent().is_some_and(|folder| path.starts_with(folder)) {
+                hot.saved = Some((Instant::now(), hot.noticed));
+            }
+        }
     }
 
     fn show_change_problems(
@@ -253,7 +295,7 @@ impl Workspace {
     pub(super) fn hot_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(debugger) = self.debugger(cx) else { return };
         let mut hot = self.run.programs.iter().filter_map(|program| program.hot.as_ref());
-        if hot.any(|hot| hot.needs_restart) {
+        if hot.any(|hot| hot.needs_restart || hot.is_behind) {
             return self.restart_hot_reload(cx);
         }
         if debugger.read(cx).is_hot() {
@@ -278,11 +320,16 @@ impl Workspace {
     pub(super) fn restart_hot_reload(&mut self, cx: &mut Context<Self>) {
         let mut ending = Vec::new();
         for program in &mut self.run.programs {
-            let Some(hot) = program.hot.as_mut().filter(|hot| hot.needs_restart) else { continue };
-            hot.needs_restart = false;
+            let Some(hot) = program.hot.as_mut() else { continue };
+            // The answer to the question of `dotnet watch`, or the request, when it asked nothing.
+            let keys = match (hot.needs_restart, hot.is_behind) {
+                (true, _) => "y",
+                (false, true) => RESTART,
+                (false, false) => continue,
+            };
+            (hot.needs_restart, hot.is_behind, hot.saved) = (false, false, None);
             hot.is_restarting = true;
-            // The answer to the question of `dotnet watch`.
-            program.terminal.read(cx).send("y");
+            program.terminal.read(cx).send(keys);
             ending.extend(program.session);
         }
         self.show_hot_notice(None, cx);

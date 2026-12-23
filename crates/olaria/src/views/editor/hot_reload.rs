@@ -24,6 +24,8 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotReloadNotice {
     NeedsRestart,
+    /// Saved while the program was still starting, so it did not arrive.
+    Missed,
     /// Changed while stopped in the middle of the code.
     NextCall,
 }
@@ -32,6 +34,10 @@ impl HotReloadNotice {
     fn text(self) -> &'static str {
         match self {
             Self::NeedsRestart => "Esta alteração exige reiniciar o programa.",
+            Self::Missed => {
+                "A alteração foi salva antes de a Recarga Dinâmica ficar pronta. Reinicie o \
+                 programa para usá-la."
+            }
             Self::NextCall => {
                 "Alteração aplicada. O método em execução termina com o código antigo; o novo vale \
                  na próxima chamada."
@@ -102,7 +108,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let notice = self.hot_notice?;
-        let needs_restart = notice == HotReloadNotice::NeedsRestart;
+        let needs_restart = notice != HotReloadNotice::NextCall;
         let (icon, color) = match needs_restart {
             true => (AppIcon::Warning, cx.theme().warning),
             false => (AppIcon::Info, cx.theme().info),

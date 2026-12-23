@@ -4,7 +4,11 @@
 
 mod common;
 
-use std::{fs, path::Path, time::Duration};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use common::Ui;
 use gpui_kit::Focusable as _;
@@ -67,6 +71,33 @@ impl Ui {
         self.settle();
     }
 
+    /// Changes the text of the program until it applies: right after a start, `dotnet watch` does
+    /// not see what is saved, and Olaria offers to restart. Returns the text in use.
+    fn change_until_applied(&mut self, path: &Path, from: &str) -> String {
+        let (mut now, before) = (from.to_owned(), self.applied());
+        for text in ["cozido", "queimado", "seco", "torrado", "assado"] {
+            self.change(path, &format!("\"{now} \""), &format!("\"{text} \""));
+            now = text.to_owned();
+            let (since, mut is_told) = (Instant::now(), false);
+            self.wait_until("a alteração ou o aviso", |ui| {
+                // Only shows when the test fails.
+                if since.elapsed() > Duration::from_secs(6) && !is_told {
+                    is_told = true;
+                    eprintln!("{}\n---\n{}", ui.terminal(), ui.output());
+                }
+                ui.applied() > before || ui.shows("Reiniciar")
+            });
+            if self.applied() > before {
+                return now;
+            }
+            self.click("Reiniciar");
+            self.wait_seconds(60, "o programa novo", |ui| {
+                ui.terminal().contains(&format!("{text} 3"))
+            });
+        }
+        panic!("nenhuma alteração valeu");
+    }
+
     fn applied(&mut self) -> usize {
         self.output().matches("Recarga Dinâmica aplicada em").count()
     }
@@ -81,15 +112,12 @@ fn saving_changes_the_program_that_is_being_debugged() {
 
     ui.press("alt-f10");
     ui.wait_seconds(120, "o programa rodar", |ui| ui.terminal().contains("cru 3"));
-    let process = ui.read_debugger(|debugger| debugger.sessions()[0].process).unwrap();
 
     // Running: the text changes, the count goes on and the breakpoint stops at the new code.
-    // `dotnet watch` only sees the changes after it finishes reading the project.
-    std::thread::sleep(Duration::from_secs(8));
-    ui.change(&path, "\"cru \"", "\"cozido \"");
-    ui.wait_seconds(60, "a alteração valer", |ui| ui.terminal().contains("cozido "));
-    ui.wait_until("o aviso", |ui| ui.applied() == 1);
-    assert!(!ui.terminal().contains("cozido 1\n"), "o programa reiniciou");
+    let text = ui.change_until_applied(&path, "cru");
+    let process = ui.read_debugger(|debugger| debugger.sessions()[0].process).unwrap();
+    ui.wait_until("a alteração valer", |ui| ui.terminal().contains(&format!("{text} ")));
+    assert!(!ui.terminal().contains(&format!("{text} 1\n")), "o programa reiniciou");
     std::thread::sleep(Duration::from_secs(1));
     ui.shot("550-recarga-aplicada");
 
@@ -99,12 +127,12 @@ fn saving_changes_the_program_that_is_being_debugged() {
     ui.wait_until("parar na linha certa", |ui| {
         ui.stop().is_some_and(|(name, line)| name.contains("Queimar") && line == 18)
     });
-    ui.wait_until("os valores", |ui| ui.value("texto").is_some_and(|it| it.contains("cozido")));
+    ui.wait_until("os valores", |ui| ui.value("texto").is_some_and(|it| it.contains(&text)));
     ui.press("f10");
     ui.wait_until("o passo", |ui| ui.stop().is_some_and(|(_, line)| line == 19));
 
     // Stopped: it applies too, and the next call uses it.
-    ui.change(&path, "\"cozido \"", "\"esmaltado \"");
+    ui.change(&path, &format!("\"{text} \""), "\"esmaltado \"");
     ui.wait_until("a alteração com o programa parado", |ui| ui.applied() == 3);
     ui.wait_until("a faixa", |ui| ui.shows("Entendi"));
     ui.shot("552-alterado-parado");
@@ -153,7 +181,6 @@ fn saving_changes_the_program_that_is_being_debugged() {
     // The same with the program stopped, in the middle of a method.
     ui.with(|_, cx| debugger.update(cx, |it, cx| it.toggle_breakpoint(&path, 17, cx)));
     ui.wait_until("parar", |ui| ui.stop().is_some());
-    std::thread::sleep(Duration::from_secs(8));
     ui.change(&path, "class Forno : Exception\n", "class Forno\n");
     ui.wait_until("a outra pergunta", |ui| ui.shows("Reiniciar"));
     ui.press("alt-f10");
