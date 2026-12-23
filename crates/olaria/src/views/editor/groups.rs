@@ -240,6 +240,9 @@ impl EditorView {
         if self.git_repository().is_some_and(|open| is(open.entity_id())) {
             return self.close_git_repository(window, cx);
         }
+        if let Some(open) = self.merges().find(|open| is(open.entity_id())).cloned() {
+            return open.update(cx, |open, cx| open.request_close(cx));
+        }
         if self.git_settings().is_some_and(|open| is(open.entity_id())) {
             return self.close_git_settings(window, cx);
         }

@@ -5,11 +5,13 @@ mod blocks;
 mod commit_box;
 mod create;
 mod diff;
+mod merge;
 mod stashes;
 
 pub use banners::Blocked;
 pub use commit_box::{AfterCommit, CommitRequest};
 pub use diff::DiffPanel;
+pub use merge::MergePanel;
 
 use std::{ops::Range, path::PathBuf};
 
@@ -32,9 +34,10 @@ use gpui_kit::{
 };
 use olaria_core::{
     config::settings::GitOptions,
+    editing::document::Document,
     vcs::git::{
-        Change, ChangeKind, Checkout, Commit, InTheWay, LineAction, Lines, NewBranch, Operation,
-        Remote, Repository, Stash, StashScope, Status,
+        Change, ChangeKind, Checkout, Commit, InTheWay, LineAction, Lines, MergeSide, NewBranch,
+        Operation, Remote, Repository, Stash, StashScope, Status,
     },
 };
 
@@ -125,12 +128,21 @@ pub enum GitEvent {
     /// A commit in "Repositório Git".
     ShowCommitDetails(String),
     Open(PathBuf),
-    /// Writes the file with the conflicts resolved and stages it.
-    Resolve {
+    /// Opens the merge editor for a file with conflicts.
+    OpenMerge(PathBuf),
+    CloseMerge(PathBuf),
+    /// Writes the result of the merge editor, and stages it when nothing is left to solve.
+    AcceptMerge {
         path: PathBuf,
-        original: String,
-        resolved: String,
+        document: Box<Document>,
+        text: String,
+        solved: bool,
     },
+    /// Solves a conflict with the whole file of one side.
+    TakeSide(PathBuf, MergeSide),
+    /// Solves a conflict where one side deleted the file.
+    KeepFile(PathBuf),
+    DeleteFile(PathBuf),
     CloseDiff,
     /// Opens a file at a line, from the "Abrir" buttons of a comparison.
     OpenAt(PathBuf, u32),
@@ -471,6 +483,7 @@ impl GitPanel {
                     .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
                         this.selected = Some(key.clone());
                         cx.emit(match event.click_count() {
+                            _ if section == Section::Conflicts => GitEvent::OpenMerge(path.clone()),
                             2 => GitEvent::Open(path.clone()),
                             _ => GitEvent::ShowDiff(source.clone()),
                         });

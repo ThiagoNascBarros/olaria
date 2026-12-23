@@ -268,6 +268,7 @@ actions!([
 actions!([CompareWithSaved]);
 
 // Git, in the document in use.
+actions!([NextConflict, PreviousConflict]);
 actions!([ToggleBlame, ShowFileHistory, ShowSelectionHistory, CompareWithUnmodified]);
 
 // Editar › IntelliSense: "Informações de Parâmetro" and its popup, and the inlay hints that show
@@ -637,6 +638,8 @@ pub fn bind_keys(cx: &mut App) {
     let code = Some(CODE_EDITOR);
     cx.bind_keys([
         KeyBinding::new("ctrl-d", DuplicateSelection, code),
+        KeyBinding::new("alt-up", PreviousConflict, Some("MergeEditor")),
+        KeyBinding::new("alt-down", NextConflict, Some("MergeEditor")),
         KeyBinding::new("alt-up", MoveLinesUp, code),
         KeyBinding::new("alt-down", MoveLinesDown, code),
         KeyBinding::new("ctrl-shift-l", DeleteLines, code),

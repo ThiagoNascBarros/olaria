@@ -27,6 +27,7 @@ mod hot_reload;
 mod language;
 mod language_options;
 mod marks;
+mod merging;
 mod moving;
 mod navigation;
 mod network;

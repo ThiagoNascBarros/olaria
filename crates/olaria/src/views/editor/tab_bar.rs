@@ -27,7 +27,8 @@ use gpui_kit::{
 use olaria_core::config::settings::{CloseButton, TabPlacement, TabSettings};
 
 use super::{
-    ApiBrowser, DiffPanel, DocumentPanel, EditorView, PackagesPanel, SolutionPackagesPanel,
+    ApiBrowser, DiffPanel, DocumentPanel, EditorView, MergePanel, PackagesPanel,
+    SolutionPackagesPanel,
     tab_menu::{TabCommand, TabMenuState, fill_tab_menu},
     view_panel::DocumentViewPanel,
 };
@@ -177,7 +178,10 @@ impl TabInfo {
             path: None,
             pinned: false,
             preview: false,
-            dirty: false,
+            dirty: panel
+                .view()
+                .downcast::<MergePanel>()
+                .is_ok_and(|merge| merge.read(cx).is_changed()),
             split: false,
             project: None,
             other: true,
@@ -190,6 +194,7 @@ impl TabInfo {
 /// The tabs that [`EditorView::close_other_panel`] closes.
 fn is_tool_tab(view: &gpui_kit::AnyView) -> bool {
     view.clone().downcast::<DiffPanel>().is_ok()
+        || view.clone().downcast::<MergePanel>().is_ok()
         || view.clone().downcast::<PackagesPanel>().is_ok()
         || view.clone().downcast::<SolutionPackagesPanel>().is_ok()
         || view.clone().downcast::<ProjectPropertiesPanel>().is_ok()

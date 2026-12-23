@@ -107,6 +107,8 @@ pub enum DocumentEvent {
     ShowCommit(olaria_core::vcs::git::Commit),
     /// The details of a commit, in "Repositório Git".
     CommitDetails(String),
+    /// The file has conflicts and should go to the merge editor.
+    OpenMerge,
     /// "Anotar a revisão anterior".
     OpenRevision(olaria_core::vcs::git::Revision),
     RunTests(Vec<olaria_core::dotnet::testing::TestId>),
@@ -200,6 +202,8 @@ pub struct DocumentPanel {
     calls: (usize, Vec<String>),
     pub(super) lens: LensState,
     pub(super) blame: BlameState,
+    /// Git waits for its conflicts to be solved.
+    conflicted: bool,
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
     pub(super) code_top: CodeTop,
@@ -327,6 +331,7 @@ impl DocumentPanel {
             calls: Default::default(),
             lens: LensState::new(),
             blame: BlameState::new(),
+            conflicted: false,
             navigable: None,
             code_top: CodeTop::default(),
             over_code: Vec::new(),
@@ -738,6 +743,33 @@ impl DocumentPanel {
             })
     }
 
+    pub fn set_conflicted(&mut self, conflicted: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.conflicted, conflicted) != conflicted {
+            cx.notify();
+        }
+    }
+
+    fn render_conflicted(cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let warning = cx.theme().warning;
+        h_flex()
+            .flex_none()
+            .px_3()
+            .py_1p5()
+            .gap_2()
+            .bg(warning.opacity(0.14))
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(Icon::new(AppIcon::Merge).text_color(warning))
+            .child(div().flex_1().min_w_0().child("Este arquivo tem conflitos."))
+            .child(
+                Button::new("open-merge")
+                    .primary()
+                    .small()
+                    .label("Abrir editor de mesclagem")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(DocumentEvent::OpenMerge))),
+            )
+    }
+
     /// `Alt+F1` shows the inlay hints while held.
     fn hold_hints(&mut self, holding: bool, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.holding_hints, holding) != holding {
@@ -756,7 +788,7 @@ impl DocumentPanel {
     }
 }
 
-fn language_of(document: &Document) -> &'static str {
+pub(super) fn language_of(document: &Document) -> &'static str {
     match document.path().extension().and_then(OsStr::to_str) {
         Some("cs" | "csx") => "csharp",
         Some("json") => "json",
@@ -885,6 +917,7 @@ impl Render for DocumentPanel {
             }))
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
             .children(self.render_metadata_strip(cx))
+            .children(self.conflicted.then(|| Self::render_conflicted(cx)))
             .children(self.data_header())
             .on_action(cx.listener(|this, _: &GoToMatchingBrace, window, cx| {
                 this.go_to_pair(window, cx);

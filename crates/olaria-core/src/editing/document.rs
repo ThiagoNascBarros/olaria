@@ -62,7 +62,7 @@ pub enum IfChanged {
 }
 
 /// Identity and format of an open file. The text being edited stays with the UI.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Document {
     path: PathBuf,
     encoding: Encoding,

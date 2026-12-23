@@ -40,6 +40,8 @@ pub(super) struct GitState {
     then: Option<AfterCommit>,
     /// Where the checkout in progress goes.
     pub(super) switching: Option<Checkout>,
+    /// The file whose merge editor closes if the command in progress works.
+    pub(super) merging: Option<PathBuf>,
     /// The command in progress may take away files that are open.
     pub(super) leaves_files: bool,
     /// Files with changes, for the error list.
@@ -96,21 +98,17 @@ fn reload_diff(repository: &Repository, source: &DiffSource, status: &Status) ->
     let DiffSource::Change(change, staged) = source else { return None };
     let is_there = match staged {
         true => status.staged.contains(change),
-        false => status.changes.contains(change) || status.conflicts.contains(change),
+        false => status.changes.contains(change),
     };
     match is_there {
         true => load_diff(repository, source).ok(),
         // Nothing left of it: committed, staged whole or discarded.
-        false if change.kind != ChangeKind::Conflicted => Some(String::new()),
-        false => None,
+        false => Some(String::new()),
     }
 }
 
 fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, GitError> {
     match source {
-        DiffSource::Change(change, _) if change.kind == ChangeKind::Conflicted => {
-            repository.read_conflict(&change.path)
-        }
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
         DiffSource::Stash(stash) => repository.stash_diff(stash),
@@ -271,9 +269,29 @@ impl Workspace {
                     self.open_file(editor, path, None, window, cx);
                 }
             }
-            GitEvent::Resolve { path, original, resolved } => {
-                self.run_git("Salvando...", false, window, cx, move |git| {
-                    git.resolve(&path, &original, &resolved)
+            GitEvent::OpenMerge(path) => self.open_merge(editor, path, window, cx),
+            GitEvent::CloseMerge(path) => {
+                editor.update(cx, |editor, cx| editor.close_merge(&path, window, cx));
+            }
+            GitEvent::AcceptMerge { path, document, text, solved } => {
+                self.finish_merge("Salvando...", path, window, cx, move |git, path| {
+                    git.save_merge(path, *document, &text, solved)
+                });
+            }
+            GitEvent::TakeSide(path, side) => {
+                self.finish_merge("Resolvendo...", path, window, cx, move |git, path| {
+                    git.take_side(path, side)
+                });
+            }
+            GitEvent::KeepFile(path) => {
+                self.finish_merge("Resolvendo...", path, window, cx, |git, path| {
+                    git.stage(&[path.to_path_buf()])
+                });
+            }
+            GitEvent::DeleteFile(path) => {
+                self.git.leaves_files = true;
+                self.finish_merge("Resolvendo...", path, window, cx, |git, path| {
+                    git.delete_conflicted(path)
                 });
             }
             GitEvent::ShowCommitDetails(hash) => editor.update(cx, |editor, cx| {
@@ -365,6 +383,14 @@ impl Workspace {
                     }
                 });
                 let switching = this.git.switching.take();
+                let merged = this.git.merging.take().filter(|_| saved && result.is_ok());
+                if let Some(path) = merged {
+                    editor.update(cx, |editor, cx| {
+                        editor.close_merge(&path, window, cx);
+                        // What comes next is there: another conflict, or finishing.
+                        editor.show_git(window, cx);
+                    });
+                }
                 if std::mem::take(&mut this.git.leaves_files) {
                     this.close_missing(&editor, window, cx);
                 }
