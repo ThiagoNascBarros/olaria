@@ -4,6 +4,7 @@ mod convert;
 mod insight;
 mod navigate;
 mod provider;
+mod razor;
 mod refactor;
 
 use std::{
@@ -29,8 +30,10 @@ use olaria_core::{
     editing::edits::PositionEdit,
     language::{
         csharp::{self, RoslynServer, path_to_uri, uri_to_path},
+        edit_plan::{Operation, operations},
         options::LanguageOptions,
         problem::Problem,
+        razor::{LANGUAGE_ID, is_razor},
     },
     navigation::{Symbol, symbols},
     protocol::rpc::{Incoming, LspClient, RpcError},
@@ -38,10 +41,11 @@ use olaria_core::{
 use serde_json::{Value, json};
 
 use crate::views::editor::{DocumentEvent, DocumentPanel};
-use convert::{file_edits, position_params, request, to_position_edit, to_problem};
+use convert::{position_params, request, to_position_edit, to_problem};
 use insight::{Insight, with_code_link};
 pub use navigate::Destination;
 use provider::Provider;
+use razor::{Holes, Razor};
 pub use refactor::plan;
 
 const MAX_COMPLETIONS: usize = 100;
@@ -70,6 +74,7 @@ struct OpenDocument {
     sent: SharedString,
     problems: Vec<Problem>,
     refresh: Task<()>,
+    holes: Holes,
     _subscriptions: [Subscription; 2],
 }
 
@@ -80,6 +85,7 @@ pub struct CSharp {
     /// The file whose text at the server is, for a moment, that of a refactoring under way.
     drafting: Option<PathBuf>,
     insight: Insight,
+    razor: Razor,
     _task: Task<()>,
 }
 
@@ -161,6 +167,7 @@ impl CSharp {
             documents: HashMap::new(),
             drafting: None,
             insight: Insight::new(options),
+            razor: Razor::default(),
             _task: task,
         }
     }
@@ -206,7 +213,9 @@ impl CSharp {
             Incoming::Closed => self.fail("o servidor de C# parou de funcionar".to_owned(), cx),
             Incoming::Notification { method, params } => self.on_notification(&method, &params, cx),
             Incoming::Request { id, method, params } => {
+                let about_razor = self.razor.answer(&method, &params);
                 let result = match method.as_str() {
+                    _ if about_razor.is_some() => about_razor.unwrap_or_default(),
                     "workspace/configuration" => self.insight.configuration(&params),
                     "workspace/inlayHint/refresh" => {
                         self.refresh_hints(cx);
@@ -249,13 +258,22 @@ impl CSharp {
         }
     }
 
-    /// Lets a C# editor ask the server. Its file does not have to be open, and nothing is tracked.
+    /// Lets an editor of C# or Razor ask the server. Its file does not have to be open, and nothing is tracked.
     pub fn provide(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) -> bool {
+        self.connect(panel, Holes::default(), cx)
+    }
+
+    fn connect(
+        &mut self,
+        panel: &Entity<DocumentPanel>,
+        holes: Holes,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let path = panel.read(cx).document().path().to_path_buf();
-        if path.extension().is_none_or(|extension| extension != "cs") {
+        if path.extension().is_none_or(|extension| extension != "cs") && !is_razor(&path) {
             return false;
         }
-        let provider = Rc::new(Provider { service: cx.weak_entity(), path });
+        let provider = Rc::new(Provider { service: cx.weak_entity(), path, holes });
         let show_document = panel.downgrade();
         panel.update(cx, |panel, cx| {
             panel.set_reference_source(Some(provider.clone()));
@@ -289,7 +307,8 @@ impl CSharp {
 
     /// Starts tracking a C# file open in the editor.
     pub fn attach(&mut self, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
-        if !self.provide(panel, cx) {
+        let holes = Holes::default();
+        if !self.connect(panel, holes.clone(), cx) {
             return;
         }
         let path = panel.read(cx).document().path().to_path_buf();
@@ -313,6 +332,7 @@ impl CSharp {
             sent: SharedString::default(),
             problems: Vec::new(),
             refresh: Task::ready(()),
+            holes,
             _subscriptions: subscriptions,
         };
         self.documents.insert(path.clone(), document);
@@ -321,6 +341,7 @@ impl CSharp {
 
     fn detach(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.documents.remove(path).is_some() {
+            self.razor.close(path);
             if let Some(client) = &self.client {
                 let uri = path_to_uri(path);
                 client.notify("textDocument/didClose", json!({"textDocument": {"uri": uri}}));
@@ -339,7 +360,7 @@ impl CSharp {
             "textDocument/didOpen",
             json!({"textDocument": {
                 "uri": path_to_uri(path),
-                "languageId": "csharp",
+                "languageId": if is_razor(path) { LANGUAGE_ID } else { "csharp" },
                 "version": document.version,
                 "text": document.sent.as_ref(),
             }}),
@@ -376,7 +397,15 @@ impl CSharp {
     }
 
     fn on_edited(&mut self, path: &Path, panel: &Entity<DocumentPanel>, cx: &mut Context<Self>) {
-        self.sync(path, &panel.read(cx).text(cx));
+        let text = panel.read(cx).text(cx);
+        if let Some(document) = self.documents.get(path) {
+            let editor = panel.read(cx).editor().clone();
+            let cursor = editor.read(cx).cursor();
+            if let Some(back) = document.holes.after_edit(&document.sent, &text, cursor) {
+                razor::move_back(editor, back, cx);
+            }
+        }
+        self.sync(path, &text);
         self.schedule_refresh(path, Duration::from_millis(500), cx);
     }
 
@@ -498,18 +527,14 @@ impl CSharp {
         });
         let params = csharp::rename_files_params(&[(from.to_path_buf(), to.to_path_buf())]);
         let asking = async move {
-            let edits = match request(&client, "workspace/willRenameFiles", params).await? {
-                Value::Null => Vec::new(),
-                edit => file_edits(serde_json::from_value(edit)?)?,
-            };
+            // The files that go along with a page are renamed by the tree.
+            let edits = request(&client, "workspace/willRenameFiles", params).await?;
+            let edits = file_edits(&edits)?;
             if !edits.is_empty() {
                 return Ok(edits);
             }
             let Some(rename_type) = rename_type else { return Ok(edits) };
-            match request(&client, "textDocument/rename", rename_type).await? {
-                Value::Null => Ok(Vec::new()),
-                edit => file_edits(serde_json::from_value(edit)?),
-            }
+            file_edits(&request(&client, "textDocument/rename", rename_type).await?)
         };
         let timer = cx.background_executor().timer(WILL_RENAME_TIMEOUT);
         let (sender, receiver) = async_channel::bounded(1);
@@ -555,13 +580,14 @@ impl CSharp {
         }
     }
 
-    /// Renames the symbol under the cursor across the whole solution. Returns the edits per file.
+    /// Renames the symbol under the cursor across the whole solution. A component takes its files
+    /// along.
     pub fn rename(
         &self,
         panel: &Entity<DocumentPanel>,
         new_name: String,
         cx: &App,
-    ) -> Option<impl Future<Output = Result<FileEdits>> + use<>> {
+    ) -> Option<impl Future<Output = Result<Vec<Operation>>> + use<>> {
         let extra = json!({"newName": new_name});
         let request = self.at_cursor("textDocument/rename", panel, extra, cx)?;
         Some(async move {
@@ -569,7 +595,7 @@ impl CSharp {
             if result.is_null() {
                 return Err(anyhow!("Não há nada para renomear no cursor."));
             }
-            file_edits(serde_json::from_value(result)?)
+            Ok(operations(&result)?)
         })
     }
 
@@ -674,6 +700,15 @@ fn cancellable(
 }
 
 pub type FileEdits = Vec<(PathBuf, Vec<PositionEdit>)>;
+
+/// Only the edits of a `WorkspaceEdit`, per file.
+fn file_edits(edit: &Value) -> Result<FileEdits> {
+    let edits = operations(edit)?.into_iter().filter_map(|operation| match operation {
+        Operation::Edit(path, edits) => Some((path, edits)),
+        Operation::Create(_) | Operation::Rename(..) => None,
+    });
+    Ok(edits.collect())
+}
 
 /// Text of each open file when a request was made. The response positions are only valid
 /// for it.

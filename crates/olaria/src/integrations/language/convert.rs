@@ -4,11 +4,11 @@ use std::path::Path;
 
 use anyhow::Result;
 use gpui_kit::component::input::{Rope, RopeExt as _};
-use lsp_types::{CompletionItem, TextEdit, Uri, WorkspaceEdit};
+use lsp_types::{CompletionItem, TextEdit};
 use olaria_core::{
     editing::edits::PositionEdit,
     language::{
-        csharp::{path_to_uri, uri_to_path},
+        csharp::path_to_uri,
         problem::{Problem, Severity},
     },
     protocol::rpc::{LspClient, RpcError},
@@ -16,7 +16,7 @@ use olaria_core::{
 };
 use serde_json::{Value, json};
 
-use super::{FileEdits, MAX_COMPLETIONS};
+use super::MAX_COMPLETIONS;
 
 pub(super) fn request(
     client: &LspClient,
@@ -89,49 +89,6 @@ pub(super) fn to_position_edit(edit: TextEdit) -> PositionEdit {
     }
 }
 
-/// Edits per file. A file that does not exist yet must be created with them.
-///
-/// Rejects what it cannot do in full: applying only part of it could delete code.
-pub(super) fn file_edits(edit: WorkspaceEdit) -> Result<FileEdits> {
-    use lsp_types::{DocumentChangeOperation, DocumentChanges, OneOf, ResourceOp};
-    let mut files: FileEdits = Vec::new();
-    let mut add = |uri: &Uri, edits: Vec<TextEdit>| {
-        if let Some(path) = uri_to_path(uri.as_str()) {
-            files.push((path, edits.into_iter().map(to_position_edit).collect()));
-        }
-    };
-    for (uri, edits) in edit.changes.unwrap_or_default() {
-        add(&uri, edits);
-    }
-    let documents = match edit.document_changes {
-        Some(DocumentChanges::Edits(edits)) => edits,
-        Some(DocumentChanges::Operations(operations)) => {
-            let mut edits = Vec::new();
-            for operation in operations {
-                match operation {
-                    DocumentChangeOperation::Edit(edit) => edits.push(edit),
-                    DocumentChangeOperation::Op(ResourceOp::Create(_)) => {}
-                    DocumentChangeOperation::Op(_) => {
-                        anyhow::bail!(
-                            "ela renomeia ou exclui arquivos, o que ainda não é possível"
-                        );
-                    }
-                }
-            }
-            edits
-        }
-        None => Vec::new(),
-    };
-    for document in documents {
-        let edits = document.edits.into_iter().map(|edit| match edit {
-            OneOf::Left(edit) => edit,
-            OneOf::Right(annotated) => annotated.text_edit,
-        });
-        add(&document.text_document.uri, edits.collect());
-    }
-    Ok(files)
-}
-
 /// Start of the word that ends at `offset`.
 pub(super) fn word_start(text: &str, offset: usize) -> usize {
     let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '@';
@@ -159,12 +116,17 @@ pub(super) fn prepare_completions(
         items
     } else {
         let text = |item: &CompletionItem| item.label.len();
+        // `Tit` is `Titulo` before `title`.
+        let other_case = |item: &CompletionItem| !item.label.starts_with(typed);
         let mut scored: Vec<_> = items
             .into_iter()
             .filter_map(|item| Some((fuzzy::score(typed, &item.label)?, item)))
             .collect();
         scored.sort_by(|(a, left), (b, right)| {
-            b.cmp(a).then(text(left).cmp(&text(right))).then(left.label.cmp(&right.label))
+            b.cmp(a)
+                .then(other_case(left).cmp(&other_case(right)))
+                .then(text(left).cmp(&text(right)))
+                .then(left.label.cmp(&right.label))
         });
         scored.into_iter().map(|(_, item)| item).collect()
     };
@@ -196,6 +158,7 @@ mod tests {
     fn completions_are_filtered_by_what_was_typed() {
         let items = ["AddRange", "Clear", "Add", "IndexOf"];
         assert_eq!(labels(&items, "add"), ["Add", "AddRange"]);
+        assert_eq!(labels(&["title", "Titulo"], "Tit"), ["Titulo", "title"]);
         assert_eq!(labels(&items, ""), ["Add", "AddRange", "Clear", "IndexOf"]);
     }
 

@@ -12,6 +12,7 @@ use lsp_types::{Diagnostic, InlayHint, NumberOrString};
 use olaria_core::language::{
     csharp::path_to_uri,
     options::{HintDisplay, LanguageOptions, answer},
+    razor::is_razor,
     semantic::{Legend, SemanticToken},
     signature::SignatureHelp,
 };
@@ -21,6 +22,7 @@ use super::{
     CSharp, cancellable,
     convert::{utf16_offset, utf16_position},
     provider::Provider,
+    razor,
 };
 use crate::views::editor::{semantic::SemanticSource, signature_help::SignatureSource};
 
@@ -120,13 +122,21 @@ impl InlayHintProvider for Provider {
         let params = range_params(&self.path, start, end);
         let request = cancellable(client, "textDocument/inlayHint", params);
         let text = text.clone();
+        let options = self.service.read_with(cx, |service, _| service.insight.options.clone()).ok();
+        let options = options.filter(|_| is_razor(&self.path)).map(|it| it.inlay_hints);
         cx.spawn(async move |_| {
             let hints: Option<Vec<InlayHint>> = serde_json::from_value(request.await?)?;
             let mut hints = hints.unwrap_or_default();
-            for hint in &mut hints {
+            hints.retain_mut(|hint| {
+                let at = utf16_offset(&text, hint.position);
                 // The editor counts characters, not UTF-16 units.
-                hint.position = text.offset_to_position(utf16_offset(&text, hint.position));
-            }
+                hint.position = text.offset_to_position(at);
+                options.as_ref().is_none_or(|options| {
+                    let line = text.slice_line(hint.position.line as usize).to_string();
+                    let column = at - text.line_start_offset(hint.position.line as usize);
+                    razor::shows_hint(hint.kind, &line, column, options)
+                })
+            });
             Ok(hints)
         })
     }
@@ -142,7 +152,11 @@ impl SemanticSource for Provider {
         let (colors, legend) = self
             .service
             .read_with(cx, |service, _| {
-                (service.insight.options.semantic_colors, service.insight.legend.clone())
+                let legend = match is_razor(&self.path) {
+                    true => &service.razor.legend,
+                    false => &service.insight.legend,
+                };
+                (service.insight.options.semantic_colors, legend.clone())
             })
             .ok()?;
         if !colors {

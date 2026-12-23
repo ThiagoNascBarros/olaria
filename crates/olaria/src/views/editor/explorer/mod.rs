@@ -658,6 +658,7 @@ fn icon_for(node: &Node, cx: &App) -> (AppIcon, Hsla) {
         NodeKind::Error => (AppIcon::Error, cx.theme().danger),
         NodeKind::File => match node.path.extension().and_then(OsStr::to_str) {
             Some("cs") => (AppIcon::DocumentText, colors.teal),
+            Some("razor" | "cshtml") => (AppIcon::DocumentMention, colors.teal),
             Some("csproj" | "props" | "targets") => (AppIcon::Project, colors.teal),
             Some("json") => (AppIcon::Braces, colors.olive),
             Some("sln" | "slnx" | "slnf") => (AppIcon::Branches, colors.clay),

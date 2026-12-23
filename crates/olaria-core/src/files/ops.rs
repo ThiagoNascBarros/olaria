@@ -109,9 +109,48 @@ pub fn remap(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     Some(if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) })
 }
 
+/// The files that go along with a page when it is renamed, as `Menu.razor.css` with `Menu.razor`:
+/// from and to. `siblings` are the names in the folder.
+pub fn companions(
+    from: &Path,
+    to: &Path,
+    siblings: impl IntoIterator<Item = String>,
+) -> Vec<(PathBuf, PathBuf)> {
+    let (Some(old), Some(new)) = (from.file_name(), to.file_name()) else { return Vec::new() };
+    let (old, new) = (old.to_string_lossy(), new.to_string_lossy());
+    let mut found: Vec<_> = siblings
+        .into_iter()
+        .filter_map(|name| {
+            let rest = name.strip_prefix(old.as_ref())?;
+            rest.starts_with('.')
+                .then(|| (from.with_file_name(&name), to.with_file_name(format!("{new}{rest}"))))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_takes_its_code_and_style_along() {
+        let names = ["Menu.razor", "Menu.razor.css", "Menu.razor.cs", "Menu.razors", "Menu.cs"];
+        let found = companions(
+            Path::new("/a/Menu.razor"),
+            Path::new("/a/Topo.razor"),
+            names.map(str::to_owned),
+        );
+        let paths = |old: &str, new: &str| (PathBuf::from(old), PathBuf::from(new));
+        assert_eq!(
+            found,
+            [
+                paths("/a/Menu.razor.cs", "/a/Topo.razor.cs"),
+                paths("/a/Menu.razor.css", "/a/Topo.razor.css"),
+            ]
+        );
+    }
 
     #[test]
     fn rename_gives_the_new_path_and_refuses_an_existing_name() {

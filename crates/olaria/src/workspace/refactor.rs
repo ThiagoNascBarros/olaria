@@ -10,7 +10,7 @@ use gpui_kit::{
 use olaria_core::{
     editing::document::{Document, LineEnding},
     language::{
-        edit_plan::{self, EditPlan, FileKind, FilePlan, Operation, PlanError},
+        edit_plan::{self, EditPlan, FileKind, FilePlan, PlanError},
         refactoring::Refactoring,
     },
 };
@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     actions::Refactor,
-    integrations::language::{FileEdits, plan},
+    integrations::language::plan,
     views::editor::{DocumentPanel, EditorView, RefactorPreviewEvent, RefactorRequest},
 };
 
@@ -115,7 +115,7 @@ impl Workspace {
         let Some(request) = language.read(cx).rename(&panel, name, cx) else { return };
         cx.spawn_in(window, async move |this, cx| {
             let planned: Refactored = async {
-                let operations = edits(request.await?);
+                let operations = request.await?;
                 Ok(Some(cx.update(|_, cx| plan(operations, before, cx))?.await?))
             }
             .await;
@@ -284,10 +284,6 @@ impl Workspace {
         }
         self.schedule_session_save(cx);
     }
-}
-
-fn edits(files: FileEdits) -> Vec<Operation> {
-    files.into_iter().map(|(path, edits)| Operation::Edit(path, edits)).collect()
 }
 
 /// Whether a project lists its files by hand, and so does not know of the new ones.
