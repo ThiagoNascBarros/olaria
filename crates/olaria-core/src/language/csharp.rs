@@ -68,6 +68,7 @@ pub fn initialize_params(root: &Path) -> Value {
             "workspace": {
                 "configuration": true,
                 "didChangeConfiguration": {"dynamicRegistration": true},
+                "codeLens": {"refreshSupport": true},
                 "inlayHint": {"refreshSupport": true},
                 "semanticTokens": {"refreshSupport": true},
                 "diagnostics": {"refreshSupport": true},

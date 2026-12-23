@@ -456,6 +456,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             "C#: dicas embutidas".into(),
             language::inlay_hint_entries(&state.settings.language.inlay_hints, gray),
         ),
+        submenu(
+            AppIcon::Info,
+            teal,
+            "C#: CodeLens".into(),
+            language::code_lens_entries(&state.settings.language.code_lens, gray),
+        ),
         option(
             AppIcon::Braces,
             teal,

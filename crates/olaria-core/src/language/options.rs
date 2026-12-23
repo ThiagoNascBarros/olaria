@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::cleanup::CleanupOptions;
+use super::{cleanup::CleanupOptions, lens::LensOptions};
 
 /// Options › Editor de Texto › C#.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +22,8 @@ pub struct LanguageOptions {
     pub package_sources: bool,
     /// What the broom does, and whether saving uses it.
     pub cleanup: CleanupOptions,
+    /// The indicators above each member.
+    pub code_lens: LensOptions,
 }
 
 impl Default for LanguageOptions {
@@ -33,6 +35,7 @@ impl Default for LanguageOptions {
             decompiled_sources: true,
             package_sources: true,
             cleanup: CleanupOptions::default(),
+            code_lens: LensOptions::default(),
         }
     }
 }

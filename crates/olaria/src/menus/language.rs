@@ -1,8 +1,11 @@
-//! Ferramentas › Opções do editor › "C#: dicas embutidas", with the texts of Visual Studio's
+//! Ferramentas › Opções do editor › "C#: dicas embutidas" and "C#: CodeLens", with the texts of Visual Studio's
 //! Options › Editor de Texto › C# › Avançado (OLARIA-041).
 
 use gpui_kit::Hsla;
-use olaria_core::language::options::{HintDisplay, HintKind, InlayHintOptions};
+use olaria_core::language::{
+    lens::{LensKind, LensOptions},
+    options::{HintDisplay, HintKind, InlayHintOptions},
+};
 
 use crate::{
     actions::{LanguageOption, SetLanguageOption},
@@ -27,20 +30,41 @@ const TYPES: [(&str, HintKind); 4] = [
     ("Tipos de expressões de coleção", HintKind::CollectionExpressions),
 ];
 
-pub fn inlay_hint_entries(hints: &InlayHintOptions, gray: Hsla) -> Vec<Entry> {
-    let item = |label: &str, option: LanguageOption, checked: bool| Entry::Item {
+fn item(gray: Hsla, label: &str, option: LanguageOption, checked: bool) -> Entry {
+    Entry::Item {
         icon: AppIcon::Info,
         color: gray,
         label: label.to_owned().into(),
         action: Box::new(SetLanguageOption(option)),
         checked,
         disabled: false,
+    }
+}
+
+/// "C#: CodeLens", with the texts of Options › Todas as Linguagens › CodeLens.
+pub fn code_lens_entries(options: &LensOptions, gray: Hsla) -> Vec<Entry> {
+    let kind = |(label, kind): (&str, LensKind)| {
+        item(gray, label, LanguageOption::Lens(kind), *options.clone().kind_mut(kind))
     };
+    let mut entries = vec![kind(("Habilitar CodeLens", LensKind::Enabled)), Entry::Separator];
+    entries.extend(
+        [
+            ("Mostrar referências", LensKind::References),
+            ("Mostrar estado dos testes", LensKind::Tests),
+            ("Mostrar autor", LensKind::Author),
+            ("Mostrar alterações", LensKind::Changes),
+        ]
+        .map(kind),
+    );
+    entries
+}
+
+pub fn inlay_hint_entries(hints: &InlayHintOptions, gray: Hsla) -> Vec<Entry> {
     let show = |label: &str, display: HintDisplay| {
-        item(label, LanguageOption::Hints(display), hints.display == display)
+        item(gray, label, LanguageOption::Hints(display), hints.display == display)
     };
     let kind = |(label, kind): (&str, HintKind)| {
-        item(label, LanguageOption::Hint(kind), *hints.clone().kind_mut(kind))
+        item(gray, label, LanguageOption::Hint(kind), *hints.clone().kind_mut(kind))
     };
     let mut entries = vec![
         show("Mostrar sempre", HintDisplay::Always),

@@ -15,6 +15,7 @@ pub mod guides;
 pub mod hierarchy;
 mod layout;
 mod layout_state;
+pub mod lens;
 mod markdown_preview;
 mod marks;
 mod mirror;

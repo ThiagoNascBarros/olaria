@@ -1,6 +1,6 @@
 //! Dock panels: output, problems, debugging, git, tests, packages, terminals and find.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
@@ -61,6 +61,12 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.git.update(cx, |git, cx| git.set(status, branches, cx));
+        let last = |commits: &[Commit]| commits.first().map(|commit| commit.hash.clone());
+        if last(self.history.read(cx).commits()) != last(&commits) {
+            for (panel, _) in &self.documents {
+                panel.update(cx, |panel, cx| panel.refresh_blame(Duration::ZERO, cx));
+            }
+        }
         self.history.update(cx, |history, cx| history.set(commits, cx));
         // The branch also shows in the status bar.
         cx.notify();

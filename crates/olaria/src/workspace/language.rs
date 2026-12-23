@@ -56,6 +56,8 @@ impl Workspace {
         }
         crate::integrations::data::DataSupport::attach(panel, cx);
         if let Some(editor) = self.editor() {
+            let tests = editor.read(cx).tests().clone();
+            panel.update(cx, |panel, cx| panel.set_lens_tests(&tests, cx));
             let debugger = editor.read(cx).debugger().clone();
             debugger.update(cx, |debugger, cx| debugger.attach(panel, cx));
             let bookmarks = editor.read(cx).bookmarks().clone();
