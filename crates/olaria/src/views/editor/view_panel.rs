@@ -46,8 +46,8 @@ impl DocumentViewPanel {
         let (editor, [a, b]) = DocumentPanel::new_view_editor(&source, window, cx);
         // Starts where the document is.
         let (selection, scroll) = {
-            let shown = source.read(cx).editor().read(cx);
-            (shown.selected_range(), shown.scroll_offset())
+            let shown = source.read(cx);
+            (shown.editor().read(cx).selected_range(), shown.scroll_of_code(cx))
         };
         editor.update(cx, |editor, cx| {
             editor.set_selected_range(selection, cx);

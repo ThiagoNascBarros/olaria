@@ -434,6 +434,22 @@ impl DocumentPanel {
             .collect()
     }
 
+    /// The scroll that shows the same code in an editor without the rows left above the members,
+    /// like the other half of a divided tab.
+    pub fn scroll_of_code(&self, cx: &App) -> Point<Pixels> {
+        let editor = self.editor.read(cx);
+        let mut scroll = editor.scroll_offset();
+        let Some(height) = editor.line_height() else { return scroll };
+        let top = -scroll.y / height;
+        let map = editor.display_map();
+        let rows = self.lens.lenses.iter().filter_map(|lens| {
+            Some(map.buffer_line_to_display_row_range(lens.member.line as usize)?.start)
+        });
+        // The row of a member is right before it.
+        scroll.y += height * rows.filter(|row| *row as f32 <= top).count() as f32;
+        scroll
+    }
+
     fn measure_lenses(&self, origin: Option<Point<Pixels>>, cx: &App) -> Option<Geometry> {
         let (editor, origin) = (self.editor.read(cx), origin?);
         Some(Geometry {

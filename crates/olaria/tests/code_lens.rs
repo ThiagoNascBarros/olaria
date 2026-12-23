@@ -215,6 +215,36 @@ fn the_lines_follow_the_members_while_typing() {
 }
 
 #[test]
+fn the_other_half_of_a_divided_tab_starts_at_the_same_code() {
+    let mut ui = Ui::new();
+    let root = ui.home.join("Loja");
+    write_solution(&root);
+    let methods = |count: usize| -> String {
+        (0..count).map(|it| format!("    void M{it}()\n    {{\n    }}\n")).collect()
+    };
+    fs::write(root.join("Loja/Venda.cs"), format!("class Venda\n{{\n{}}}\n", methods(60))).unwrap();
+    ui.open_venda(&root);
+    assert_eq!(ui.members(), 61);
+    let panel = ui.panel();
+    // The line of `M20` at the top, after 21 rows of the members before it and its own.
+    ui.with(|_, cx| {
+        let editor = panel.read(cx).editor().clone();
+        let height = f64::from(f32::from(editor.read(cx).line_height().unwrap()));
+        editor.update(cx, |editor, cx| editor.set_scroll_y_f64(-height * 84.0, cx));
+    });
+    ui.settle();
+    let scroll = ui.with(|_, cx| {
+        let editor = panel.read(cx).editor().read(cx);
+        let map = editor.display_map();
+        assert_eq!(map.display_row_to_buffer_line(84), 62);
+        panel.read(cx).scroll_of_code(cx).y / editor.line_height().unwrap()
+    });
+    assert_eq!(scroll.round(), -62.0);
+    // The class stays at the top, and only it: `M20` is still to come.
+    assert!(ui.shows("Rolagem fixa: linha 1") && !ui.shows("Rolagem fixa: linha 60"));
+}
+
+#[test]
 #[ignore = "instala e usa o servidor de C#"]
 fn counts_references_and_tests_with_the_server() {
     let mut ui = Ui::with_dotnet(|_| Dotnet::locate(&std::env::home_dir().unwrap()));
