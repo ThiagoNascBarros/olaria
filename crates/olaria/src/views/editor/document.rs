@@ -140,12 +140,12 @@ pub struct DocumentPanel {
     pub(super) cursor_memory: CursorMemory,
     /// Selections before a `Ctrl+Alt` press, restored with a new cursor if the press was a click.
     ctrl_alt_press: Option<Vec<Sel>>,
-    /// Lines of the text before the last edit, to tell the navigation history what moved.
-    line_count: u32,
-    pub(super) outline: super::outline::Outline,
     /// Marks on the scrollbar.
     overview: overview::Overview,
     minimap: minimap::Minimap,
+    pub(super) outline: super::outline::Outline,
+    /// Lines of the text before the last edit, to tell the navigation history what moved.
+    line_count: u32,
     /// The fields of the snippet being filled.
     snippet: Option<snippets::SnippetState>,
     /// "Inserir trecho", "Envolver com" or the clipboard history, next to the cursor.
@@ -197,8 +197,8 @@ impl DocumentPanel {
                         cx.emit(DocumentEvent::Promoted);
                     }
                     this.schedule_scan(SCAN_DELAY, cx);
-                    this.report_lines_changed(cx);
                     this.schedule_outline(cx);
+                    this.report_lines_changed(cx);
                     this.update_dirty(cx);
                     this.update_send_marks(cx);
                     this.schedule_overview(cx);
@@ -211,9 +211,9 @@ impl DocumentPanel {
             // There is no cursor event; the editor only reports that something changed.
             cx.observe(&editor, |this, _, cx| {
                 this.on_editor_notified(cx);
+                this.update_cursor_mark(cx);
                 this.sync_fold_candidates(cx);
                 this.report_folds(cx);
-                this.update_cursor_mark(cx);
                 cx.notify();
             }),
         ];
@@ -230,8 +230,8 @@ impl DocumentPanel {
             quick: None,
             cursor_memory: CursorMemory::default(),
             ctrl_alt_press: None,
-            line_count: saved.lines().count().max(1) as u32,
             outline: super::outline::Outline::new(),
+            line_count: saved.lines().count().max(1) as u32,
             snippet: None,
             snippet_popup: None,
             document,
@@ -244,8 +244,8 @@ impl DocumentPanel {
         };
         this.update_send_marks(cx);
         this.set_visual_options(options, window, cx);
-        this.init_outline(cx);
         this.load_head(cx);
+        this.init_outline(cx);
         this
     }
 
