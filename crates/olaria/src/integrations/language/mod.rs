@@ -7,7 +7,10 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -25,6 +28,7 @@ use olaria_core::{
         csharp::{self, RoslynServer, path_to_uri, uri_to_path},
         problem::Problem,
     },
+    navigation::{Symbol, symbols},
     protocol::rpc::{Incoming, LspClient, RpcError},
 };
 use serde_json::{Value, json};
@@ -542,6 +546,71 @@ impl CSharp {
             let edits: Option<Vec<TextEdit>> = serde_json::from_value(request.await?)?;
             Ok(edits.unwrap_or_default().into_iter().map(to_position_edit).collect())
         })
+    }
+}
+
+impl CSharp {
+    /// Types and members of the solution whose name looks like `text` (`workspace/symbol`).
+    /// Dropping the future before the answer cancels the request.
+    pub fn workspace_symbols(
+        &self,
+        text: &str,
+    ) -> Option<impl Future<Output = Result<Vec<Symbol>>> + use<>> {
+        let client = self.client.clone().filter(|_| self.status == LanguageStatus::Ready)?;
+        let request = cancellable(client, "workspace/symbol", json!({"query": text}));
+        Some(async move { Ok(symbols::from_workspace_symbols(&request.await?)) })
+    }
+
+    /// Types and members of one open file (`textDocument/documentSymbol`).
+    pub fn document_symbols(
+        &self,
+        path: &Path,
+    ) -> Option<impl Future<Output = Result<Vec<Symbol>>> + use<>> {
+        let client = self.client.clone().filter(|_| self.status == LanguageStatus::Ready)?;
+        if !self.documents.contains_key(path) {
+            return None;
+        }
+        let params = json!({"textDocument": {"uri": path_to_uri(path)}});
+        let request = cancellable(client, "textDocument/documentSymbol", params);
+        let path = path.to_path_buf();
+        Some(async move { Ok(symbols::from_document_symbols(&request.await?, &path)) })
+    }
+}
+
+/// Sends `$/cancelRequest` if the request is dropped before its answer.
+struct CancelOnDrop {
+    client: Arc<LspClient>,
+    id: i64,
+    answered: Arc<AtomicBool>,
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if !self.answered.load(Ordering::Relaxed) {
+            self.client.notify("$/cancelRequest", json!({"id": self.id}));
+        }
+    }
+}
+
+/// A request that a newer one can replace: typing fast in "Ir para Tudo" cancels the old ones.
+fn cancellable(
+    client: Arc<LspClient>,
+    method: &str,
+    params: Value,
+) -> impl Future<Output = Result<Value, RpcError>> + use<> {
+    let (sender, receiver) = async_channel::bounded(1);
+    let answered = Arc::new(AtomicBool::new(false));
+    let id = client.request(method, params, {
+        let answered = answered.clone();
+        move |result| {
+            answered.store(true, Ordering::Relaxed);
+            sender.try_send(result).ok();
+        }
+    });
+    let guard = CancelOnDrop { client, id, answered };
+    async move {
+        let _guard = guard;
+        receiver.recv().await.unwrap_or(Err(RpcError::Closed))
     }
 }
 

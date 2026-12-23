@@ -1,8 +1,8 @@
 //! Window drawing: title bar, docks and the current screen.
 
 use gpui_kit::{
-    Context, Div, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    SharedString, Stateful, Styled as _, Window,
+    Context, Div, InteractiveElement as _, IntoElement, MouseButton, NavigationDirection,
+    ParentElement as _, Render, SharedString, Stateful, Styled as _, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar,
         button::{Button, ButtonVariants as _},
@@ -190,10 +190,20 @@ impl Render for Workspace {
             }))
             .when(self.screen == Screen::Editor, |root| {
                 Self::editor_actions(Self::window_actions(root, cx), cx)
+                    // The mouse's side buttons, as in Visual Studio and the browsers.
+                    .on_mouse_down(
+                        MouseButton::Navigate(NavigationDirection::Back),
+                        cx.listener(|this, _, window, cx| this.navigate(-1, window, cx)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Navigate(NavigationDirection::Forward),
+                        cx.listener(|this, _, window, cx| this.navigate(1, window, cx)),
+                    )
             })
             .child(self.render_title_bar(cx))
             .child(div().flex_1().min_h_0().child(content))
-            .children(self.go_to_file.as_ref().map(|open| open.view.clone()))
+            .children(self.go_to_all.as_ref().map(|open| open.view.clone()))
+            .children(self.go_to_line.as_ref().map(|open| open.view.clone()))
     }
 }
 
@@ -330,7 +340,25 @@ impl Workspace {
             this.format_document(window, cx);
         }))
         .on_action(cx.listener(|this, _: &GoToFile, window, cx| {
-            this.show_go_to_file(window, cx);
+            this.show_go_to_all(Some(olaria_core::navigation::Filter::Files), window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::GoToAll, window, cx| {
+            this.show_go_to_all(None, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &crate::actions::GoToFiltered, window, cx| {
+            this.show_go_to_all(Some(action.0), window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::GoToLine, window, cx| {
+            this.show_go_to_line(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::NavigateBackward, window, cx| {
+            this.navigate(-1, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::NavigateForward, window, cx| {
+            this.navigate(1, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &crate::actions::NavigateSteps, window, cx| {
+            this.navigate(action.0, window, cx);
         }))
         .on_action(cx.listener(|this, _: &ExplorerSearch, window, cx| {
             if let Some(editor) = this.editor().cloned() {

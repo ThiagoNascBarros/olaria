@@ -55,6 +55,10 @@ actions!([
     ZoomEditorOut,
     FindNext,
     FindPrevious,
+    GoToAll,
+    GoToLine,
+    NavigateBackward,
+    NavigateForward,
     ReplaceInFiles,
     UndoReplaceInFiles,
 ]);
@@ -211,6 +215,16 @@ pub const CODE_EDITOR: &str = "Input && mode == editor";
 #[action(namespace = olaria, no_json)]
 pub struct SetAppScale(pub u16);
 
+/// "Ir para Tudo" with a filter chosen, as `Ctrl+1, T` (types).
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct GoToFiltered(pub olaria_core::navigation::Filter);
+
+/// Goes back (negative) or forward this many places at once, from the list of the toolbar.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct NavigateSteps(pub i32);
+
 /// Code size, as a percentage.
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
@@ -250,7 +264,10 @@ pub fn bind_keys(cx: &mut App) {
         // Deeper than the field's own Escape, so it closes the bar instead.
         KeyBinding::new("escape", CloseQuickFind, Some("QuickFind > Input")),
         KeyBinding::new("ctrl-p", GoToFile, None),
-        KeyBinding::new("ctrl-t", GoToFile, None),
+        KeyBinding::new("ctrl-t", GoToAll, None),
+        KeyBinding::new("ctrl-g", GoToLine, None),
+        KeyBinding::new("alt-left", NavigateBackward, None),
+        KeyBinding::new("alt-right", NavigateForward, None),
         KeyBinding::new("ctrl-shift-b", Build, None),
         KeyBinding::new("f5", Debug, None),
         KeyBinding::new("ctrl-f5", Run, None),
@@ -293,6 +310,23 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-down", NextReference, Some("Input")),
         KeyBinding::new("ctrl-shift-up", PreviousReference, Some("Input")),
     ]);
+    // Ctrl+1 and a letter choose the filter of "Ir para Tudo", with or without Ctrl on the letter.
+    {
+        use olaria_core::navigation::Filter;
+        let filters = [
+            ("ctrl-1 ctrl-f", "ctrl-1 f", Filter::Files),
+            ("ctrl-1 ctrl-r", "ctrl-1 r", Filter::Recent),
+            ("ctrl-1 ctrl-t", "ctrl-1 t", Filter::Types),
+            ("ctrl-1 ctrl-m", "ctrl-1 m", Filter::Members),
+            ("ctrl-1 ctrl-s", "ctrl-1 s", Filter::Symbols),
+        ];
+        cx.bind_keys(filters.into_iter().flat_map(|(with_ctrl, plain, filter)| {
+            [
+                KeyBinding::new(with_ctrl, GoToFiltered(filter), None),
+                KeyBinding::new(plain, GoToFiltered(filter), None),
+            ]
+        }));
+    }
     cx.bind_keys([
         KeyBinding::new("enter", ExplorerOpen, Some("Explorer")),
         KeyBinding::new("ctrl-shift-a", ExplorerNewItem, Some("Explorer")),
@@ -345,6 +379,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-alt-right", base::actions::SelectRight, code),
     ]);
     // In the terminal, these combinations belong to the running program.
-    let keys = ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q"];
+    let keys =
+        ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q", "ctrl-g", "alt-left", "alt-right"];
     cx.bind_keys(keys.map(|key| KeyBinding::new(key, NoAction, Some("Terminal"))));
 }

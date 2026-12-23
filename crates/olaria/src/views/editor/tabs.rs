@@ -141,6 +141,11 @@ impl EditorView {
                     this.toggle_breakpoint(&path, *line, cx);
                 }
                 DocumentEvent::Edited => cx.emit(EditorEvent::Edited(panel)),
+                DocumentEvent::CursorMoved => cx.emit(EditorEvent::CursorMoved(panel)),
+                DocumentEvent::LinesChanged { line, removed, added } => {
+                    let path = panel.read(cx).document().path().to_path_buf();
+                    cx.emit(EditorEvent::LinesChanged(path, *line, *removed, *added));
+                }
                 DocumentEvent::Resolve(choice) => {
                     cx.emit(EditorEvent::ResolveSave(panel, *choice));
                 }
