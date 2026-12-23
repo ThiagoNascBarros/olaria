@@ -5,7 +5,7 @@
 mod common;
 
 use common::Ui;
-use gpui_kit::test::TestEventExt as _;
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 use olaria::{integrations::debugger::Debugger, views::editor::DebugPanelKind};
 
 const PROGRAM: &str = r#"var total = 0;
@@ -131,13 +131,21 @@ fn runs_to_the_cursor_to_the_click_and_into_a_call() {
     ui.press("f5");
     ui.wait_stop("Comparar", 31);
     ui.act(olaria::actions::ShowDebugWindow(DebugPanelKind::CallStack));
-    ui.wait_until("a pilha", |ui| ui.shows("[Código externo]"));
+    // How many stretches of the stack are external depends on the runtime.
+    let external = |ui: &mut Ui| {
+        ui.with(|window, _| {
+            let found = window.find_all_by_label("[Código externo]");
+            found.first().map(|it| it.bounds().center())
+        })
+    };
+    ui.wait_until("a pilha", |ui| external(ui).is_some());
     ui.shot("523-codigo-externo");
-    ui.right_click("[Código externo]");
+    let line = external(&mut ui).unwrap();
+    ui.right_click_at(line);
     ui.click("Mostrar código externo");
-    assert!(!ui.shows("[Código externo]"));
+    assert!(external(&mut ui).is_none());
     ui.act(olaria::actions::ToggleExternalCode);
-    assert!(ui.shows("[Código externo]"));
+    assert!(external(&mut ui).is_some());
 
     // Run to Click.
     ui.with(|_, cx| debugger.update(cx, |it, cx| it.toggle_breakpoint(&path, 30, cx)));
