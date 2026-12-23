@@ -3,7 +3,7 @@
 //! Without a debugger, a piece of `dotnet watch` inside the program receives and applies them. The
 //! runtime refuses that while a debugger is attached, so Olaria takes the place of that piece and
 //! hands the changes to the debugger. The format is the one of the SDK 10, whose greeting changed in
-//! 10.0.300.
+//! 10.0.300 and in 11.
 
 use std::{
     io::{self, Read, Write},
@@ -56,32 +56,45 @@ pub enum Greeting {
     Bare,
     /// The type of the message comes before, as in all the others. Since the SDK 10.0.300.
     Typed,
+    /// It also says which process it is. Since the SDK 11.
+    WithProcess,
 }
 
 impl Greeting {
     /// `piece` is the library that `dotnet watch` puts in the program.
     pub(super) fn of(piece: &[u8]) -> Self {
-        // The class that writes the type before each message.
-        const WRITER: &[u8] = b"NamedPipeTransport";
-        match piece.windows(WRITER.len()).any(|name| name == WRITER) {
-            true => Self::Typed,
-            false => Self::Bare,
+        let has = |name: &[u8]| piece.windows(name.len()).any(|it| it == name);
+        if has(b"<ProcessId>k__BackingField") {
+            Self::WithProcess
+        } else if has(b"NamedPipeTransport") {
+            // The class that writes the type before each message.
+            Self::Typed
+        } else {
+            Self::Bare
         }
+    }
+
+    pub(super) fn message(self, process: i64) -> Vec<u8> {
+        let mut message = match self {
+            Self::Bare => vec![0],
+            Self::Typed => vec![1, 0],
+            Self::WithProcess => vec![1, 1],
+        };
+        if self == Self::WithProcess {
+            message.extend(i32::try_from(process).unwrap_or_default().to_le_bytes());
+        }
+        write_text(&mut message, CAPABILITIES);
+        message
     }
 }
 
 /// Applies each change with `apply` until `dotnet watch` closes the pipe.
 pub(super) fn serve(
     stream: &mut (impl Read + Write),
-    greeting: Greeting,
+    greeting: &[u8],
     mut apply: impl FnMut(Vec<Update>) -> Result<(), String>,
 ) -> io::Result<()> {
-    let mut hello = match greeting {
-        Greeting::Bare => vec![0],
-        Greeting::Typed => vec![1, 0],
-    };
-    write_text(&mut hello, CAPABILITIES);
-    stream.write_all(&hello)?;
+    stream.write_all(greeting)?;
     loop {
         let mut kind = [0];
         if stream.read(&mut kind)? == 0 {
@@ -234,7 +247,7 @@ mod tests {
         let (mut mine, mut watch) = UnixStream::pair().unwrap();
         let serving = thread::spawn(move || {
             let mut seen = Vec::new();
-            serve(&mut mine, Greeting::Bare, |updates| {
+            serve(&mut mine, &Greeting::Bare.message(7), |updates| {
                 seen.extend(updates);
                 if seen.len() > 1 { Err("não deu".into()) } else { Ok(()) }
             })
@@ -279,22 +292,29 @@ mod tests {
 
     #[test]
     fn greets_as_each_sdk_expects() {
-        assert_eq!(Greeting::of(b"..PipeListener\0Log.."), Greeting::Bare);
-        assert_eq!(Greeting::of(b"..NamedPipeTransport\0Log.."), Greeting::Typed);
-
-        let (mut mine, mut watch) = UnixStream::pair().unwrap();
-        let serving = thread::spawn(move || serve(&mut mine, Greeting::Typed, |_| Ok(())));
-        assert_eq!([read_byte(&mut watch).unwrap(), read_byte(&mut watch).unwrap()], [1, 0]);
-        assert_eq!(read_text(&mut watch).unwrap(), CAPABILITIES);
-        drop(watch);
-        serving.join().unwrap().unwrap();
+        let greetings = [
+            (&b"..PipeListener\0Log.."[..], Greeting::Bare, &[0][..]),
+            (b"..NamedPipeTransport\0Log..", Greeting::Typed, &[1, 0]),
+            (
+                b"..NamedPipeTransport\0<ProcessId>k__BackingField..",
+                Greeting::WithProcess,
+                &[1, 1, 4, 1, 0, 0],
+            ),
+        ];
+        for (piece, greeting, start) in greetings {
+            assert_eq!(Greeting::of(piece), greeting);
+            let message = greeting.message(260);
+            let mut capabilities = message.strip_prefix(start).unwrap();
+            assert_eq!(read_text(&mut capabilities).unwrap(), CAPABILITIES);
+            assert!(capabilities.is_empty());
+        }
     }
 
     #[test]
     fn another_format_is_refused() {
         let (mut mine, mut watch) = UnixStream::pair().unwrap();
         watch.write_all(&[2, 9]).unwrap();
-        let error = serve(&mut mine, Greeting::Bare, |_| Ok(())).unwrap_err();
+        let error = serve(&mut mine, &[], |_| Ok(())).unwrap_err();
         assert!(error.to_string().contains("versão 9"));
     }
 }

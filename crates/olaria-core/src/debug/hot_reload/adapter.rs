@@ -376,11 +376,11 @@ impl Adapter {
     /// Takes the changes from `dotnet watch` on a thread of its own.
     fn receive_changes(&self) {
         let (pipe, sender) = (self.pipe.clone(), self.updates.0.clone());
-        let greeting = self.greeting;
+        let greeting = self.greeting.message(self.process);
         let emit = self.emit.clone();
         thread::spawn(move || {
             let served = agent::connect(&pipe).and_then(|mut stream| {
-                agent::serve(&mut stream, greeting, |updates| {
+                agent::serve(&mut stream, &greeting, |updates| {
                     let (done, result) = mpsc::channel();
                     sender.send(Change(updates, done)).ok();
                     result.recv().unwrap_or_else(|_| Err("O programa terminou.".into()))
