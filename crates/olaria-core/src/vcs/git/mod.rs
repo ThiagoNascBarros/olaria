@@ -12,9 +12,11 @@ mod askpass;
 mod blame;
 mod branches;
 mod compare;
+mod conflicts;
 mod graph;
 mod hunks;
 mod log;
+mod merge3;
 mod model;
 mod network;
 mod operation;
@@ -31,9 +33,11 @@ pub use askpass::{Askpass, Question, Reply, Request, SOCKET, ask};
 pub use blame::{Blame, BlameBlock, History, Revision};
 pub use branches::{Checkout, InTheWay, NewBranch, check_branch_name};
 pub use compare::{Comparison, MAX_COMPARE_SIZE, Side, compare_files, count_changes};
+pub use conflicts::{ConflictFile, ConflictKind, SideNames, Versions};
 pub use graph::{Edge, Graph, GraphRow};
 pub use hunks::{Block, LineAction, Lines, blocks};
 pub use log::{LogEntry, LogMatch, LogQuery, LogScope, committed_lines};
+pub use merge3::{Merge, MergeSide, Region, RegionKind};
 pub use model::*;
 pub use network::{Cancel, Network, default_clone_folder, forget_credential, keeps_credentials};
 pub use operation::{Operation, OperationKind};
@@ -150,33 +154,6 @@ impl Repository {
         with_input(git, message.as_bytes()).map(drop)
     }
 
-    /// Text of a file with conflicts, with Git's markers.
-    pub fn read_conflict(&self, path: &Path) -> Result<String, GitError> {
-        let file = self.root.join(path);
-        // Following a link could lead to writing outside the repository.
-        if !file.symlink_metadata()?.is_file() {
-            let name = path.display();
-            return Err(GitError::Failed(format!("{name} não é um arquivo comum.")));
-        }
-        String::from_utf8(std::fs::read(file)?).map_err(|_| {
-            let name = path.display();
-            let advice = "Resolva os conflitos no editor e marque como resolvido.";
-            GitError::Failed(format!("{name} não está em UTF-8. {advice}"))
-        })
-    }
-
-    /// Writes and stages the resolved file, if it is still what `read_conflict` returned.
-    pub fn resolve(&self, path: &Path, original: &str, resolved: &str) -> Result<(), GitError> {
-        if self.read_conflict(path)? != original {
-            let name = path.display();
-            return Err(GitError::Failed(format!(
-                "{name} mudou depois de aberto. Confira os conflitos outra vez."
-            )));
-        }
-        std::fs::write(self.root.join(path), resolved)?;
-        self.stage(&[path.to_path_buf()])
-    }
-
     pub fn log(&self, limit: usize) -> Result<Vec<Commit>, GitError> {
         let limit = format!("--max-count={limit}");
         let output = self.run(["log", &limit, "-z", "--format=%H%x1f%an%x1f%at%x1f%s"])?;
@@ -269,7 +246,7 @@ impl Repository {
 pub fn compare(path: &Path, disk: &str, edited: &str) -> Result<String, GitError> {
     let dir = tempfile::tempdir()?;
     let name = path.file_name().unwrap_or(OsStr::new("arquivo"));
-    let mut files = [PathBuf::from("disco"), PathBuf::from("edicao")];
+    let mut files = [PathBuf::from("antes"), PathBuf::from("edicao")];
     for (file, text) in files.iter_mut().zip([disk, edited]) {
         std::fs::create_dir(dir.path().join(&*file))?;
         file.push(name);
@@ -459,10 +436,8 @@ mod tests {
         repository.run(["merge", "feature/x"]).unwrap_err();
         let status = repository.status().unwrap();
         assert_eq!(names(&status.conflicts), [("a.cs", ChangeKind::Conflicted)]);
-        let conflict = repository.read_conflict(Path::new("a.cs")).unwrap();
-        assert!(conflict.contains("<<<<<<<"));
-        assert!(repository.resolve(Path::new("a.cs"), "outro", "junto\n").is_err());
-        repository.resolve(Path::new("a.cs"), &conflict, "junto\n").unwrap();
+        fs::write(repository.root().join("a.cs"), "junto\n").unwrap();
+        repository.stage(&["a.cs".into()]).unwrap();
         repository.commit("junto").unwrap();
         assert!(repository.status().unwrap().conflicts.is_empty());
 

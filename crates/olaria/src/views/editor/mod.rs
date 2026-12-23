@@ -104,7 +104,8 @@ pub use explorer::{
 };
 pub use find::{FindEvent, FindPanel};
 pub use git::{
-    AfterCommit, Blocked, CommitRequest, DiffPanel, DiffSource, GitEvent, GitPanel, change_color,
+    AfterCommit, Blocked, CommitRequest, DiffPanel, DiffSource, GitEvent, GitPanel, MergePanel,
+    change_color,
 };
 pub use git_tabs::GitSource;
 pub use groups::DocumentTab;
@@ -275,6 +276,7 @@ pub struct EditorView {
     git_configuration: olaria_core::vcs::git::Configuration,
     git_source: Option<GitSource>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
+    merges: Vec<(Entity<MergePanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
     /// Created on the first request.
     response: Option<Entity<ResponsePanel>>,
@@ -477,6 +479,7 @@ impl EditorView {
             git_configuration: Default::default(),
             git_source: None,
             diff: None,
+            merges: Vec::new(),
             test_result,
             response: None,
             language: SharedString::default(),

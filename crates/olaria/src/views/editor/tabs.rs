@@ -180,6 +180,10 @@ impl EditorView {
                     let event = GitEvent::ShowCommitDetails(hash.clone());
                     cx.emit(EditorEvent::Git(event));
                 }
+                DocumentEvent::OpenMerge => {
+                    let path = panel.read(cx).document().path().to_path_buf();
+                    cx.emit(EditorEvent::Git(GitEvent::OpenMerge(path)));
+                }
                 DocumentEvent::OpenRevision(revision) => {
                     cx.emit(EditorEvent::OpenRevision(revision.clone()));
                 }
@@ -234,6 +238,7 @@ impl EditorView {
         ];
         let inline_blame = self.settings.git.inline_blame;
         panel.update(cx, |panel, cx| panel.set_inline_blame(inline_blame, cx));
+        self.mark_conflicted(&panel, cx);
         self.documents.push((panel.clone(), subscriptions));
         self.sync_explorer_open(cx);
         panel

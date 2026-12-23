@@ -17,6 +17,9 @@ impl Workspace {
         cx: &mut AsyncWindowContext,
     ) -> bool {
         Self::wait_for_saves(this, cx).await;
+        if !Self::confirm_merges(this, cx).await {
+            return false;
+        }
         match this.read_with(cx, |this, cx| this.dirty(cx)) {
             Ok(dirty) => Self::confirm_discard(this, dirty, cx).await,
             Err(_) => true,
@@ -156,7 +159,9 @@ impl Workspace {
     /// Decides whether the window can close now. If anything needs saving, asks and closes later.
     pub(super) fn allow_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let is_saving = self.save_lock.try_lock().is_none();
-        if !is_saving && self.dirty(cx).is_empty() {
+        let is_merging =
+            self.editor().is_some_and(|editor| !editor.read(cx).changed_merges(cx).is_empty());
+        if !is_saving && !is_merging && self.dirty(cx).is_empty() {
             self.finish_session(cx);
             return true;
         }
