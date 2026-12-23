@@ -8,10 +8,11 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
         mpsc,
     },
     thread,
+    time::{Duration, Instant},
 };
 
 use rustix::process::{Pid, Signal, kill_process};
@@ -158,12 +159,18 @@ struct Shared {
     debuggee: Option<Pid>,
 }
 
-/// A debug session. Dropping it terminates the debugged program and the debugger.
+/// How long the debugger has to let go of a program it was attached to.
+const DETACH_TIME: Duration = Duration::from_secs(10);
+
+/// A debug session. Dropping it terminates the debugged program and the debugger, unless the
+/// program was already running on its own: then the debugger just lets go of it.
 pub struct DapClient {
     outgoing: mpsc::Sender<Value>,
     shared: Arc<Mutex<Shared>>,
     next_id: AtomicI64,
-    child: Child,
+    /// Whether the program outlives the session.
+    keeps_debuggee: AtomicBool,
+    child: Option<Child>,
 }
 
 impl DapClient {
@@ -197,7 +204,18 @@ impl DapClient {
             }
             on_event(DapEvent::Closed);
         });
-        Ok(Self { outgoing, shared, next_id: AtomicI64::new(1), child })
+        Ok(Self {
+            outgoing,
+            shared,
+            next_id: AtomicI64::new(1),
+            keeps_debuggee: AtomicBool::new(false),
+            child: Some(child),
+        })
+    }
+
+    /// The program was running before this session and goes on after it.
+    pub fn keep_debuggee(&self) {
+        self.keeps_debuggee.store(true, Ordering::Relaxed);
     }
 
     /// Sends a request. `reply` runs on the reader thread, or right here if the debugger crashed.
@@ -224,12 +242,29 @@ impl DapClient {
 
 impl Drop for DapClient {
     fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else { return };
+        if self.keeps_debuggee.load(Ordering::Relaxed) {
+            // Killing the debugger would leave the program frozen: it has to let go first.
+            self.request("disconnect", json!({"terminateDebuggee": false}), |_| {});
+            thread::spawn(move || {
+                let started = Instant::now();
+                while started.elapsed() < DETACH_TIME {
+                    if !matches!(child.try_wait(), Ok(None)) {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+                child.kill().ok();
+                child.wait().ok();
+            });
+            return;
+        }
         // Terminating only the debugger would leave the program running on its own.
         if let Some(debuggee) = lock(&self.shared).debuggee.take() {
             kill_process(debuggee, Signal::KILL).ok();
         }
-        self.child.kill().ok();
-        self.child.wait().ok();
+        child.kill().ok();
+        child.wait().ok();
     }
 }
 
