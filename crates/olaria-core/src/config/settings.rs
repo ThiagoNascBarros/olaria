@@ -45,6 +45,8 @@ pub struct Settings {
     pub track_active: bool,
     /// Options › Editor de Texto.
     pub editor: EditorOptions,
+    /// Options › Editor de Texto › C#.
+    pub language: crate::language::options::LanguageOptions,
     /// "Abas e Janelas" options.
     pub tabs: TabSettings,
     /// Options › Ambiente › Lista de Tarefas: the comment tokens and their priority.
@@ -299,6 +301,7 @@ impl Default for Settings {
             auto_save: AutoSave::default(),
             tabs: TabSettings::default(),
             editor: EditorOptions::default(),
+            language: Default::default(),
             track_active: false,
             task_tokens: crate::editing::tasks::default_tokens(),
         }
