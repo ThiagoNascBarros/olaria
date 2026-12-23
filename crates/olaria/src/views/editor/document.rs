@@ -40,6 +40,7 @@ use olaria_core::{
         line_ops::Sel,
     },
     http,
+    language::refactoring::Refactoring,
 };
 
 pub use minimap::{Geometry, geometry, scroll_for};
@@ -50,6 +51,7 @@ use super::{
     QuickScope, guides,
     multi_edit::CursorMemory,
     peek::{CodeTop, Peek},
+    refactoring::{RefactorRequest, RefactoringState},
     response::SendMarks,
     semantic::SemanticState,
     signature_help::SignatureState,
@@ -66,7 +68,6 @@ use crate::{
         ToggleWordWrap,
     },
     assets::AppIcon,
-    integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
 };
 
@@ -80,8 +81,8 @@ pub enum DocumentEvent {
     Edited,
     /// Show another place in the code, like a symbol's definition.
     Open(PathBuf, (u32, u32)),
-    /// Edits, possibly across several files, requested by a refactoring.
-    ApplyEdits(FileEdits, OpenTexts),
+    /// A refactoring, which may go beyond this file.
+    Refactor(RefactorRequest),
     /// Click in the gutter, next to this line, starting at 0.
     GutterClicked(usize),
     /// A peek inside this tab shows this code.
@@ -170,6 +171,7 @@ pub struct DocumentPanel {
     data: Option<data::DataParts>,
     pub(super) semantic: SemanticState,
     pub(super) signature: SignatureState,
+    pub(super) refactoring: RefactoringState,
     pub(super) peek: Option<Peek>,
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
@@ -227,6 +229,7 @@ impl DocumentPanel {
                     this.schedule_scan(SCAN_DELAY, cx);
                     this.semantic_after_edit(cx);
                     this.signature_after_edit(cx);
+                    this.refactorings_after_change(true, cx);
                     this.schedule_outline(cx);
                     this.report_lines_changed(cx);
                     this.update_dirty(cx);
@@ -245,6 +248,7 @@ impl DocumentPanel {
             // There is no cursor event; the editor only reports that something changed.
             cx.observe(&editor, |this, _, cx| {
                 this.on_editor_notified(cx);
+                this.refactorings_after_change(false, cx);
                 this.semantic_after_scroll(cx);
                 this.update_cursor_mark(cx);
                 this.sync_fold_candidates(cx);
@@ -273,6 +277,7 @@ impl DocumentPanel {
             data: None,
             semantic: SemanticState::new(),
             signature: SignatureState::new(saved.len()),
+            refactoring: RefactoringState::new(),
             peek: None,
             navigable: None,
             code_top: CodeTop::default(),
@@ -770,11 +775,13 @@ impl Render for DocumentPanel {
         let root = self.on_signature_actions(root, cx);
         let popup = self.render_snippet_popup(cx);
         let signature = self.render_signature(cx);
+        let rename = self.render_rename(cx);
         let context = format!("{} {}", self.snippet_key_context(), self.signature_key_context(cx));
         root.size_full()
             .key_context(context.trim_end())
             .children(popup)
             .children(signature)
+            .children(rename)
             .on_action(cx.listener(|this, _: &HoldInlayHints, _, cx| this.hold_hints(true, cx)))
             .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
                 if event.keystroke.key == "f1" {
@@ -953,11 +960,19 @@ pub(super) fn code_editor(editor: &Entity<EditorState>, cx: &App) -> Editor {
 fn code_context_menu(
     menu: NativeMenu,
     capabilities: gpui_kit::base::input::InputContextMenuCapabilities,
+    refactorings: &[Refactoring],
 ) -> NativeMenu {
     let editable = !capabilities.is_disabled() && !capabilities.is_readonly();
-    menu.menu("Ações Rápidas", Box::new(input::ToggleCodeActions))
-        .menu("Renomear Símbolo...", Box::new(RenameSymbol))
-        .separator()
+    let mut menu = menu
+        .menu("Ações Rápidas", Box::new(input::ToggleCodeActions))
+        .menu("Renomear Símbolo", Box::new(RenameSymbol));
+    // This menu has no submenus, so it shows only what the server offers here; Editar › Refatorar
+    // has them all.
+    for refactoring in refactorings {
+        let action = MenuChord(Chord::Refactor(*refactoring));
+        menu = menu.menu(refactoring.label(), Box::new(action));
+    }
+    menu.separator()
         .menu("Ir para Definição", Box::new(input::GoToDefinition))
         .menu("Espiar Definição", Box::new(PeekDefinition))
         .menu("Ir para Implementação", Box::new(GoToImplementation))
@@ -991,7 +1006,11 @@ impl DocumentPanel {
     fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
         let editor = self.editor.read(cx);
         let mut menu = match self.navigable.as_ref().is_some_and(|ready| ready(cx)) {
-            true => code_context_menu(menu, editor.context_menu_capabilities()),
+            true => code_context_menu(
+                menu,
+                editor.context_menu_capabilities(),
+                self.offered_refactorings(),
+            ),
             false => default_context_menu(menu, editor.context_menu_capabilities()),
         };
         if self.is_dirty() {

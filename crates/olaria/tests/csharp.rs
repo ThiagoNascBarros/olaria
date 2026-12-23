@@ -226,7 +226,13 @@ fn every_offered_quick_action_changes_the_code() {
                 ui.press("down");
             }
             ui.press("enter");
-            ui.wait_until(title, |ui| ui.text_of(&file) != code);
+            ui.wait_until(title, |ui| {
+                // What goes beyond the file stops in the preview.
+                if ui.shows("Aplicar") {
+                    ui.click("Aplicar");
+                }
+                ui.text_of(&file) != code
+            });
             ui.restore(&file, code);
         }
     }

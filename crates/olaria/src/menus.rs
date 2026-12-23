@@ -5,8 +5,11 @@ mod language;
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
-use olaria_core::config::settings::{
-    AutoSave, CloseButton, MapWidth, ScrollbarMode, Settings, TabPlacement, ThemeChoice,
+use olaria_core::{
+    config::settings::{
+        AutoSave, CloseButton, MapWidth, ScrollbarMode, Settings, TabPlacement, ThemeChoice,
+    },
+    language::refactoring::Refactoring,
 };
 
 use crate::{
@@ -34,6 +37,8 @@ pub struct MenuState {
     /// Whether the editor is on screen. Without it, anything acting on a solution is disabled.
     pub has_editor: bool,
     pub settings: Settings,
+    /// What Editar › Refatorar can do at the selection.
+    pub refactorings: Vec<Refactoring>,
     pub runs_outside: bool,
     /// Whether the tab with the focus wraps lines.
     pub word_wrap: bool,
@@ -221,6 +226,49 @@ fn code_navigation(enabled: bool, teal: Hsla) -> Vec<Entry> {
     ]
 }
 
+/// Editar › Refatorar. What the server does not offer for the selection is disabled.
+fn refactor(enabled: &[Refactoring], teal: Hsla) -> Vec<Entry> {
+    use Refactoring::*;
+    let item = |refactoring: Refactoring| {
+        let disabled = !enabled.contains(&refactoring);
+        let keys = match refactoring {
+            ExtractMethod => "Ctrl+R, Ctrl+M",
+            ExtractInterface => "Ctrl+R, Ctrl+I",
+            EncapsulateField => "Ctrl+R, Ctrl+E",
+            _ => {
+                let action = Box::new(Refactor(refactoring));
+                return entry(
+                    AppIcon::Lightbulb,
+                    teal,
+                    refactoring.label(),
+                    action,
+                    disabled,
+                    false,
+                );
+            }
+        };
+        Entry::Chord {
+            icon: AppIcon::Lightbulb,
+            color: teal,
+            label: refactoring.label().into(),
+            keys: keys.into(),
+            action: Box::new(MenuChord(Chord::Refactor(refactoring))),
+            disabled,
+        }
+    };
+    vec![
+        item(ExtractMethod),
+        item(ExtractInterface),
+        item(EncapsulateField),
+        Entry::Separator,
+        item(IntroduceLocal),
+        item(IntroduceConstant),
+        Entry::Separator,
+        item(MoveType),
+        item(SyncNamespace),
+    ]
+}
+
 /// Editar › IntelliSense: what the server knows, and the snippet commands with chord shortcuts.
 fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
     let chord = |label: &str, keys: &str, chord| Entry::Chord {
@@ -376,6 +424,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             "C#: cores semânticas",
             Box::new(SetLanguageOption(LanguageOption::SemanticColors)),
             state.settings.language.semantic_colors,
+        ),
+        option(
+            AppIcon::Lightbulb,
+            teal,
+            "C#: sempre visualizar refatorações em vários arquivos",
+            Box::new(SetLanguageOption(LanguageOption::PreviewRefactorings)),
+            state.settings.language.preview_refactorings,
         ),
         line(),
         option(
@@ -555,7 +610,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 code_navigation(state.has_editor, teal),
             ),
             item(AppIcon::Link, teal, "Localizar referências", Box::new(FindReferences)),
-            item(AppIcon::Rename, teal, "Renomear símbolo...", Box::new(RenameSymbol)),
+            item(AppIcon::Rename, teal, "Renomear símbolo", Box::new(RenameSymbol)),
+            submenu(
+                AppIcon::Lightbulb,
+                teal,
+                "Refatorar".into(),
+                refactor(&state.refactorings, teal),
+            ),
             item(AppIcon::Lightbulb, amber, "Ações rápidas", Box::new(input::ToggleCodeActions)),
             item(AppIcon::Format, teal, "Formatar documento", Box::new(FormatDocument)),
             line(),
@@ -787,4 +848,26 @@ fn scrollbar_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
         ),
         check("Mostrar posição do cursor", Box::new(ToggleScrollbarCursor), scrollbar.show_cursor),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refactor_disables_what_is_not_offered() {
+        let entries =
+            refactor(&[Refactoring::ExtractMethod, Refactoring::MoveType], Hsla::default());
+        let shown: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Item { label, disabled, .. } => Some((label.to_string(), !disabled)),
+                Entry::Chord { label, disabled, .. } => Some((label.to_string(), !disabled)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown.len(), Refactoring::ALL.len());
+        let enabled: Vec<_> = shown.iter().filter(|it| it.1).map(|it| it.0.as_str()).collect();
+        assert_eq!(enabled, ["Extrair Método", "Mover Tipo para Arquivo Próprio"]);
+    }
 }

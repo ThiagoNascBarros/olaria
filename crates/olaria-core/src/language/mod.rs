@@ -5,5 +5,6 @@ pub mod hierarchy;
 pub mod navigation;
 pub mod options;
 pub mod problem;
+pub mod refactoring;
 pub mod semantic;
 pub mod signature;

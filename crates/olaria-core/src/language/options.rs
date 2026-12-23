@@ -12,11 +12,17 @@ pub struct LanguageOptions {
     pub inlay_hints: InlayHintOptions,
     /// Colors by what each name is, over the colors by syntax.
     pub semantic_colors: bool,
+    /// Show what a refactoring changes before applying it, when it goes beyond one file.
+    pub preview_refactorings: bool,
 }
 
 impl Default for LanguageOptions {
     fn default() -> Self {
-        Self { inlay_hints: InlayHintOptions::default(), semantic_colors: true }
+        Self {
+            inlay_hints: InlayHintOptions::default(),
+            semantic_colors: true,
+            preview_refactorings: true,
+        }
     }
 }
 
@@ -253,5 +259,6 @@ mod tests {
             serde_json::from_str(r#"{"inlay_hints":{"display":"while-pressed"}}"#).unwrap();
         assert_eq!(options.inlay_hints.display, HintDisplay::WhilePressed);
         assert!(options.inlay_hints.literal_parameters && options.semantic_colors);
+        assert!(options.preview_refactorings);
     }
 }

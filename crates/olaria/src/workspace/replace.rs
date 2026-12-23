@@ -340,7 +340,7 @@ impl Workspace {
 
 /// The part of `before` that differs from `after`, as a range of `before`: editing only it keeps
 /// the cursor and the folds of the rest.
-fn changed_span(before: &str, after: &str) -> std::ops::Range<usize> {
+pub(super) fn changed_span(before: &str, after: &str) -> std::ops::Range<usize> {
     let prefix = before
         .char_indices()
         .zip(after.chars())

@@ -307,6 +307,50 @@ impl FilePlan {
     }
 }
 
+/// A line of the picture of a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiffLine {
+    Same(String),
+    Removed(String),
+    Added(String),
+    /// Lines left out between two changes.
+    Gap,
+}
+
+const CONTEXT: usize = 3;
+
+impl FilePlan {
+    /// What goes out and in, with the lines around it. `only` one change, or all of them.
+    pub fn diff(&self, only: Option<usize>) -> Vec<DiffLine> {
+        let own = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
+        let before: Vec<&str> = self.before.lines().collect();
+        let mut lines = Vec::new();
+        // The first line not shown yet.
+        let mut shown = 0;
+        for (index, change) in self.changes.iter().enumerate() {
+            if only.is_some_and(|only| only != index) {
+                continue;
+            }
+            let (removed, start) = (own(&change.removed), change.line as usize);
+            let from = start.saturating_sub(CONTEXT).max(shown);
+            if from > shown && !lines.is_empty() {
+                lines.push(DiffLine::Gap);
+            }
+            lines.extend(before[from..start].iter().map(|line| DiffLine::Same((*line).into())));
+            let end = start + removed.len();
+            lines.extend(removed.into_iter().map(DiffLine::Removed));
+            lines.extend(own(&change.added).into_iter().map(DiffLine::Added));
+            let next = match only {
+                Some(_) => before.len(),
+                None => self.changes.get(index + 1).map_or(before.len(), |next| next.line as usize),
+            };
+            shown = (end + CONTEXT).min(next);
+            lines.extend(before[end..shown].iter().map(|line| DiffLine::Same((*line).into())));
+        }
+        lines
+    }
+}
+
 /// What puts one written file back.
 enum Undo {
     Restore(PathBuf, Vec<u8>),
@@ -483,6 +527,38 @@ mod tests {
         let class = &plan.files[1];
         assert_eq!(class.changes.len(), 1, "{:?}", class.changes);
         assert_eq!(class.changes[0].added, "public class Venda : IVenda\n");
+    }
+
+    #[test]
+    fn the_picture_of_a_change_has_the_lines_around_it() {
+        let text = |lines: Vec<DiffLine>| -> Vec<String> {
+            let lines = lines.into_iter().map(|line| match line {
+                DiffLine::Same(line) => format!(" {line}"),
+                DiffLine::Removed(line) => format!("-{line}"),
+                DiffLine::Added(line) => format!("+{line}"),
+                DiffLine::Gap => "...".into(),
+            });
+            lines.collect()
+        };
+        let edit =
+            |line, new: &str| PositionEdit { range: (line, 0)..(line, 1), new_text: new.into() };
+        let mut draft = Draft::default();
+        let edits = vec![edit(1, "B"), edit(3, "D"), edit(9, "J")];
+        let source = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
+        draft.run(vec![Operation::Edit("/x".into(), edits)], |_| Some(source.into())).unwrap();
+        let file = draft.plan().files.remove(0);
+        assert_eq!(text(file.diff(Some(1))), [" a", " b", " c", "-d", "+D", " e", " f", " g"]);
+        assert_eq!(
+            text(file.diff(None)),
+            [" a", "-b", "+B", " c", "-d", "+D", " e", " f", " g", " h", " i", "-j", "+J"]
+        );
+        let far = Operation::Edit("/x".into(), vec![edit(0, "A"), edit(9, "J")]);
+        let mut draft = Draft::default();
+        draft.run(vec![far], |_| Some(source.into())).unwrap();
+        let lines = text(draft.plan().files.remove(0).diff(None));
+        assert_eq!(lines[5], "...");
+        let created = &extract_and_move().files[0];
+        assert!(created.diff(None).iter().all(|line| matches!(line, DiffLine::Added(_))));
     }
 
     #[test]

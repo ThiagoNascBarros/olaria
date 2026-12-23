@@ -71,7 +71,7 @@ pub fn initialize_params(root: &Path) -> Value {
                 "inlayHint": {"refreshSupport": true},
                 "semanticTokens": {"refreshSupport": true},
                 "diagnostics": {"refreshSupport": true},
-                "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]},
+                "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create", "rename"]},
                 // Without dynamic registration, the server itself watches the project files.
                 "didChangeWatchedFiles": {"dynamicRegistration": false},
                 "symbol": {"dynamicRegistration": false},

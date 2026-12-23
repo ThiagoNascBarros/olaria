@@ -25,6 +25,8 @@ mod panels;
 mod peek;
 mod problems;
 mod quick_find;
+pub mod refactor_preview;
+pub mod refactoring;
 mod replace_preview;
 mod response;
 mod run_options;
@@ -84,6 +86,8 @@ pub use packages::{PackagesEvent, PackagesPanel};
 pub use peek::{PeekEvent, PeekSource, PeekView};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
+pub use refactor_preview::{RefactorPreview, RefactorPreviewEvent, RefactorRow};
+pub use refactoring::RefactorRequest;
 pub use response::ResponsePanel;
 pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 pub use tab_menu::TabCommand;
@@ -92,11 +96,7 @@ pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 pub use view_panel::DocumentViewPanel;
 
-use crate::{
-    integrations::debugger::Debugger,
-    integrations::language::{FileEdits, OpenTexts},
-    theme::ui_px,
-};
+use crate::{integrations::debugger::Debugger, theme::ui_px};
 
 #[derive(Debug, Clone)]
 pub enum EditorEvent {
@@ -135,7 +135,10 @@ pub enum EditorEvent {
     CloseRequested(Entity<DocumentPanel>),
     /// "Fechar todos…": asks once about the unsaved ones.
     CloseMany(Vec<Entity<DocumentPanel>>),
-    ApplyEdits(FileEdits, OpenTexts),
+    /// Asked from the code in use.
+    Refactor(RefactorRequest),
+    /// "Aplicar" or "Cancelar" in the preview of a refactoring.
+    RefactorPreview(RefactorPreviewEvent),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
     Log(String),
     Tests(TestsEvent),

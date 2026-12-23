@@ -3,15 +3,16 @@
 //! the first time they are shown, as in Visual Studio's View menu.
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Window,
+    AppContext as _, Context, Entity, Focusable as _, SharedString, Window,
     component::dock::{DockPlacement, panel_handle},
 };
-use olaria_core::language::hierarchy::Item;
+use olaria_core::language::{edit_plan::EditPlan, hierarchy::Item};
 
 use super::{
     EditorEvent, EditorView,
     bookmarks_panel::{BookmarksEvent, BookmarksPanel},
     hierarchy::{HierarchyEvent, HierarchyPanel, SiteLines},
+    refactor_preview::{RefactorPreview, RefactorPreviewEvent},
     task_list::{TaskListPanel, TasksEvent},
 };
 use crate::integrations::bookmarks::BookmarkStore;
@@ -25,7 +26,16 @@ pub(super) struct Marks {
     bookmarks_docked: bool,
     tasks_docked: bool,
     hierarchy_docked: bool,
+    refactor: Option<RefactorDock>,
     _subscriptions: [gpui_kit::Subscription; 4],
+}
+
+/// "Visualizar alterações", in the dock only while there is something to decide.
+struct RefactorDock {
+    panel: Entity<RefactorPreview>,
+    /// The bottom dock was already open, and stays so.
+    was_open: bool,
+    _subscription: gpui_kit::Subscription,
 }
 
 impl Marks {
@@ -60,6 +70,7 @@ impl Marks {
             bookmarks_docked: false,
             tasks_docked: false,
             hierarchy_docked: false,
+            refactor: None,
             _subscriptions: subscriptions,
         }
     }
@@ -124,6 +135,55 @@ impl EditorView {
         self.show_panel(&panel, DockPlacement::Bottom, window, cx);
         panel.update(cx, |panel, cx| panel.show(item, types, lines, cx));
         panel.read(cx).focus_handle(cx).focus(window, cx);
+    }
+
+    pub fn refactor_preview(&self) -> Option<&Entity<RefactorPreview>> {
+        self.marks.refactor.as_ref().map(|dock| &dock.panel)
+    }
+
+    /// Shows what a refactoring would change. A new one takes the place of the last.
+    pub fn show_refactor_preview(
+        &mut self,
+        title: impl Into<SharedString>,
+        plan: EditPlan,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_refactor_preview(window, cx);
+        let solution = self.solution();
+        let root = solution.root.clone();
+        let projects: Vec<_> = solution
+            .projects()
+            .into_iter()
+            .map(|project| (project.name.clone(), project.dir().to_path_buf()))
+            .collect();
+        let title = title.into();
+        let panel = cx.new(|cx| RefactorPreview::new(root, title, plan, &projects, cx));
+        let subscription = cx.subscribe(&panel, |_, _, event: &RefactorPreviewEvent, cx| {
+            cx.emit(EditorEvent::RefactorPreview(event.clone()));
+        });
+        let was_open = self.dock.read(cx).is_dock_open(DockPlacement::Bottom);
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Bottom, window, cx);
+        panel.read(cx).focus_handle(cx).focus(window, cx);
+        self.marks.refactor = Some(RefactorDock { panel, was_open, _subscription: subscription });
+    }
+
+    /// The code gets the focus back.
+    pub fn close_refactor_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dock) = self.marks.refactor.take() else { return };
+        self.dock.update(cx, |view, cx| {
+            view.remove_panel(dock.panel, window, cx);
+            if !dock.was_open && view.is_dock_open(DockPlacement::Bottom) {
+                view.toggle_dock(DockPlacement::Bottom, window, cx);
+            }
+        });
+        if let Some(active) = self.active() {
+            active.read(cx).focus_handle(cx).focus(window, cx);
+        }
     }
 
     /// `Ctrl+\, Ctrl+T`: Exibir › Lista de Tarefas.

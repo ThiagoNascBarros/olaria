@@ -194,7 +194,7 @@ impl PeekView {
             }
             DocumentEvent::Activated
             | DocumentEvent::Open(..)
-            | DocumentEvent::ApplyEdits(..)
+            | DocumentEvent::Refactor(_)
             | DocumentEvent::Zoom(_)
             | DocumentEvent::FindElsewhere(_)
             | DocumentEvent::ReplaceInFiles { .. }
