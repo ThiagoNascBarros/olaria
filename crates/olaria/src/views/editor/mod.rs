@@ -88,7 +88,7 @@ pub use markdown_preview::MarkdownPreview;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use peek::{PeekEvent, PeekSource, PeekView};
-pub use problems::{OpenProblem, ProblemsPanel};
+pub use problems::{ProblemsEvent, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use refactor_preview::{RefactorPreview, RefactorPreviewEvent, RefactorRow};
 pub use refactoring::RefactorRequest;
@@ -139,6 +139,8 @@ pub enum EditorEvent {
     CloseRequested(Entity<DocumentPanel>),
     /// "Fechar todos…": asks once about the unsaved ones.
     CloseMany(Vec<Entity<DocumentPanel>>),
+    /// Something to do from the error list.
+    Problems(ProblemsEvent),
     /// Asked from the code in use.
     Refactor(RefactorRequest),
     /// "Aplicar" or "Cancelar" in the preview of a refactoring.
@@ -280,7 +282,7 @@ impl EditorView {
         let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), window, cx));
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
-        let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
+        let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), window, cx));
         let tests = cx.new(TestsPanel::new);
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let git = cx.new(|cx| GitPanel::new(window, cx));
@@ -298,8 +300,13 @@ impl EditorView {
                 cx.emit(EditorEvent::Tests(event.clone()));
             }),
             cx.observe(&debugger, |_, _, cx| cx.notify()),
-            cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
-                cx.emit(EditorEvent::OpenAt(path.clone(), *position));
+            cx.subscribe(&problems, |_, _, event: &ProblemsEvent, cx| {
+                cx.emit(match event {
+                    ProblemsEvent::Open(path, position) => {
+                        EditorEvent::OpenAt(path.clone(), *position)
+                    }
+                    event => EditorEvent::Problems(event.clone()),
+                });
             }),
             cx.subscribe_in(&explorer, window, |this, _, event: &ExplorerEvent, window, cx| {
                 cx.emit(match event {

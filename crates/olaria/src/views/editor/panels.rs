@@ -3,7 +3,7 @@
 use std::{path::Path, time::Duration};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
+    App, AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
     component::dock::{DockPlacement, PanelId, panel_handle},
 };
 use olaria_core::{
@@ -326,6 +326,12 @@ impl EditorView {
     }
 
     /// Shows the designer of an `.editorconfig`.
+    /// The designer of this file, if it is open.
+    pub fn editorconfig(&self, path: &Path, cx: &App) -> Option<Entity<EditorConfigPanel>> {
+        let mut panels = self.editorconfigs.iter().map(|(panel, _)| panel);
+        panels.find(|panel| panel.read(cx).path() == path).cloned()
+    }
+
     pub fn show_editorconfig(
         &mut self,
         path: &Path,

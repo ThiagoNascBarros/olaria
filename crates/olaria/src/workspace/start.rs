@@ -179,7 +179,10 @@ impl Workspace {
         }
         this.update(cx, |this, cx| {
             // Only now: before this, the saved session would be replaced with an empty one.
-            let observer = cx.observe(&editor, |this, _, cx| this.schedule_session_save(cx));
+            let observer = cx.observe(&editor, |this, _, cx| {
+                this.schedule_session_save(cx);
+                this.update_problem_files(cx);
+            });
             // Another solution may have been opened while this one was being restored.
             if let Some(open) = this.editor.as_mut().filter(|open| open.view == editor) {
                 open.session_observer = Some(observer);

@@ -24,6 +24,18 @@ pub struct LanguageOptions {
     pub cleanup: CleanupOptions,
     /// The indicators above each member.
     pub code_lens: LensOptions,
+    /// Which files the server looks for errors in.
+    pub analysis: AnalysisScope,
+}
+
+/// "Escopo da análise em segundo plano".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AnalysisScope {
+    #[default]
+    OpenDocuments,
+    /// Also files that were never opened. Slower in large solutions.
+    Solution,
 }
 
 impl Default for LanguageOptions {
@@ -36,6 +48,7 @@ impl Default for LanguageOptions {
             package_sources: true,
             cleanup: CleanupOptions::default(),
             code_lens: LensOptions::default(),
+            analysis: AnalysisScope::default(),
         }
     }
 }
@@ -130,7 +143,14 @@ impl InlayHintOptions {
 /// no opinion, which leaves the server's default.
 pub fn answer(items: &[Value], options: &LanguageOptions) -> Vec<Value> {
     let section = |item: &Value| {
-        match item["section"].as_str()? {
+        let on = match item["section"].as_str()? {
+            "csharp|background_analysis.dotnet_analyzer_diagnostics_scope"
+            | "csharp|background_analysis.dotnet_compiler_diagnostics_scope" => {
+                return Some(Value::from(match options.analysis {
+                    AnalysisScope::OpenDocuments => "openFiles",
+                    AnalysisScope::Solution => "fullSolution",
+                }));
+            }
             // These two come without the language.
             "navigation.dotnet_navigate_to_decompiled_sources" => Some(options.decompiled_sources),
             "navigation.dotnet_navigate_to_source_link_and_embedded_sources" => {
@@ -140,9 +160,10 @@ pub fn answer(items: &[Value], options: &LanguageOptions) -> Vec<Value> {
                 let name = name.strip_prefix("csharp|inlay_hints.")?;
                 inlay_hint(name, &options.inlay_hints)
             }
-        }
+        };
+        on.map(Value::Bool)
     };
-    items.iter().map(|item| section(item).map_or(Value::Null, Value::Bool)).collect()
+    items.iter().map(|item| section(item).unwrap_or_default()).collect()
 }
 
 fn inlay_hint(name: &str, hints: &InlayHintOptions) -> Option<bool> {
@@ -283,6 +304,17 @@ mod tests {
         assert_eq!(options.inlay_hints.display, HintDisplay::WhilePressed);
         assert!(options.inlay_hints.literal_parameters && options.semantic_colors);
         assert!(options.preview_refactorings);
+    }
+
+    #[test]
+    fn both_kinds_of_errors_follow_the_scope() {
+        let sections = [
+            "csharp|background_analysis.dotnet_analyzer_diagnostics_scope",
+            "csharp|background_analysis.dotnet_compiler_diagnostics_scope",
+        ];
+        assert_eq!(ask(&LanguageOptions::default(), &sections), ["openFiles", "openFiles"]);
+        let options = LanguageOptions { analysis: AnalysisScope::Solution, ..Default::default() };
+        assert_eq!(ask(&options, &sections), ["fullSolution", "fullSolution"]);
     }
 
     #[test]

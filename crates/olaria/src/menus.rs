@@ -462,6 +462,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             "C#: CodeLens".into(),
             language::code_lens_entries(&state.settings.language.code_lens, gray),
         ),
+        submenu(
+            AppIcon::Error,
+            red,
+            "C#: escopo da análise em segundo plano".into(),
+            language::analysis_entries(state.settings.language.analysis, gray),
+        ),
         option(
             AppIcon::Braces,
             teal,
