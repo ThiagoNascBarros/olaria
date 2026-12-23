@@ -1,10 +1,12 @@
 pub mod api;
+pub mod api_tree;
 pub mod class_view;
 pub mod csharp;
 pub mod data;
 pub mod edit_plan;
 pub mod hierarchy;
 pub mod html;
+pub mod metadata_source;
 pub mod navigation;
 pub mod options;
 pub mod problem;
