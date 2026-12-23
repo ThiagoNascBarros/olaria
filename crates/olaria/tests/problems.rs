@@ -242,7 +242,10 @@ fn acts_on_the_errors_with_the_server() {
     choose(&mut ui, "Origem: Build + IntelliSense", "Somente build");
     assert!(has(&mut ui, sum));
     choose(&mut ui, "Origem: Somente build", "Build + IntelliSense");
+    ui.click("Escopo: Solução inteira");
+    ui.settle();
     ui.shot("440-lista-de-erros-filtros");
+    ui.press("escape");
 
     // Around the line, in the open file, as one undo step.
     menu(&mut ui, "IDE0044", "Suprimir");
@@ -271,6 +274,7 @@ fn acts_on_the_errors_with_the_server() {
     ui.click("No Arquivo de Supressão");
     ui.wait_until("o arquivo ser criado", |_| folder.join("GlobalSuppressions.cs").exists());
     let suppressions = read(&folder, "GlobalSuppressions.cs");
+    assert!(!suppressions.contains('\r'), "{suppressions:?}");
     assert!(
         suppressions.contains("[assembly: SuppressMessage(\"Style\", \"IDE0044"),
         "{suppressions}"
