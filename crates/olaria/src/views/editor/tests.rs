@@ -162,7 +162,7 @@ impl TestsPanel {
     }
 
     /// The worst status among the method's cases.
-    fn outcome(&self, id: &TestId) -> Option<Outcome> {
+    pub fn outcome(&self, id: &TestId) -> Option<Outcome> {
         self.results.get(id)?.iter().map(|result| result.outcome).min()
     }
 

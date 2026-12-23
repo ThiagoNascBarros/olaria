@@ -4,6 +4,7 @@ pub mod clipboard_ring;
 pub mod comments;
 pub mod document;
 pub mod editorconfig;
+pub mod editorconfig_edit;
 pub mod edits;
 pub mod line_changes;
 pub mod line_ops;

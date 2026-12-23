@@ -129,6 +129,7 @@ impl Workspace {
     ) {
         cx.spawn_in(window, async move |this, cx| {
             for panel in panels {
+                Self::clean_before_saving(&this, &panel, cx).await;
                 Self::save_document(&this, &panel, cx).await;
             }
         })

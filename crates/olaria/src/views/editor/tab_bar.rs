@@ -31,7 +31,7 @@ use super::{
     tab_menu::{TabCommand, TabMenuState, fill_tab_menu},
     view_panel::DocumentViewPanel,
 };
-use crate::views::project_properties::ProjectPropertiesPanel;
+use crate::views::{editorconfig::EditorConfigPanel, project_properties::ProjectPropertiesPanel};
 use crate::{
     assets::AppIcon,
     theme::{accents, ui},
@@ -193,6 +193,7 @@ fn is_tool_tab(view: &gpui_kit::AnyView) -> bool {
         || view.clone().downcast::<PackagesPanel>().is_ok()
         || view.clone().downcast::<SolutionPackagesPanel>().is_ok()
         || view.clone().downcast::<ProjectPropertiesPanel>().is_ok()
+        || view.clone().downcast::<EditorConfigPanel>().is_ok()
         || view.clone().downcast::<ApiBrowser>().is_ok()
 }
 

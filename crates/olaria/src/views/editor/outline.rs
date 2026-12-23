@@ -449,14 +449,16 @@ impl DocumentPanel {
         }
         let max = options.sticky_lines.clamp(1, 10) as usize;
         let editor = self.editor.read(cx);
-        let visible = editor.visible_row_range()?;
         let line_height = editor.line_height()?;
         let gutter = editor.text_origin_offset()?;
-        let top = editor.display_map().display_row_to_buffer_line(visible.start) as u32;
         // A row only partly visible at the top still counts as covered.
         let scrolled = f64::from(f32::from(line_height)) > 0.0
             && (-editor.scroll_y_f64()) % f64::from(f32::from(line_height)) > 1.0;
-        let first = top + u32::from(scrolled);
+        // The rows above a member are not code: its line is still to come.
+        let map = editor.display_map();
+        let row = (-editor.scroll_y_f64() / f64::from(f32::from(line_height))).floor() as usize;
+        let top = map.display_row_to_buffer_line(row) as u32;
+        let first = top + u32::from(scrolled && !map.is_spacer_row(row));
         let headers = sticky_headers(&self.outline.regions, first, max);
         if headers.is_empty() {
             return None;

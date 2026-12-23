@@ -15,6 +15,7 @@ pub mod guides;
 pub mod hierarchy;
 mod layout;
 mod layout_state;
+pub mod lens;
 mod markdown_preview;
 mod marks;
 mod mirror;
@@ -65,6 +66,7 @@ use olaria_core::{
     editing::{replace::ReplacePlan, search::SearchQuery},
 };
 
+pub use crate::views::editorconfig::{EditorConfigEvent, EditorConfigPanel};
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
@@ -86,7 +88,7 @@ pub use markdown_preview::MarkdownPreview;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use peek::{PeekEvent, PeekSource, PeekView};
-pub use problems::{OpenProblem, ProblemsPanel};
+pub use problems::{ProblemsEvent, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use refactor_preview::{RefactorPreview, RefactorPreviewEvent, RefactorRow};
 pub use refactoring::RefactorRequest;
@@ -137,6 +139,8 @@ pub enum EditorEvent {
     CloseRequested(Entity<DocumentPanel>),
     /// "Fechar todos…": asks once about the unsaved ones.
     CloseMany(Vec<Entity<DocumentPanel>>),
+    /// Something to do from the error list.
+    Problems(ProblemsEvent),
     /// Asked from the code in use.
     Refactor(RefactorRequest),
     /// "Aplicar" or "Cancelar" in the preview of a refactoring.
@@ -162,6 +166,8 @@ pub enum EditorEvent {
     ExplorerCommand(ExplorerCommand, Target),
     /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
+    /// The designer of an `.editorconfig` asks for something.
+    EditorConfig(Entity<EditorConfigPanel>, EditorConfigEvent),
     /// Something changed on the properties tab of a project.
     ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
     /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
@@ -229,6 +235,7 @@ pub struct EditorView {
     solution_packages: Option<(Entity<SolutionPackagesPanel>, Subscription)>,
     /// One "Propriedades" tab per project.
     properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
+    editorconfigs: Vec<(Entity<EditorConfigPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     /// "Nova Janela" tabs.
     views: Vec<(Entity<DocumentViewPanel>, Subscription)>,
@@ -275,7 +282,7 @@ impl EditorView {
         let explorer = cx.new(|cx| ExplorerPanel::new(solution.clone(), window, cx));
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
-        let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), cx));
+        let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), window, cx));
         let tests = cx.new(TestsPanel::new);
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let git = cx.new(|cx| GitPanel::new(window, cx));
@@ -293,8 +300,13 @@ impl EditorView {
                 cx.emit(EditorEvent::Tests(event.clone()));
             }),
             cx.observe(&debugger, |_, _, cx| cx.notify()),
-            cx.subscribe(&problems, |_, _, OpenProblem(path, position): &OpenProblem, cx| {
-                cx.emit(EditorEvent::OpenAt(path.clone(), *position));
+            cx.subscribe(&problems, |_, _, event: &ProblemsEvent, cx| {
+                cx.emit(match event {
+                    ProblemsEvent::Open(path, position) => {
+                        EditorEvent::OpenAt(path.clone(), *position)
+                    }
+                    event => EditorEvent::Problems(event.clone()),
+                });
             }),
             cx.subscribe_in(&explorer, window, |this, _, event: &ExplorerEvent, window, cx| {
                 cx.emit(match event {
@@ -405,6 +417,7 @@ impl EditorView {
             packages: None,
             solution_packages: None,
             properties: Vec::new(),
+            editorconfigs: Vec::new(),
             documents: Vec::new(),
             views: Vec::new(),
             active: None,

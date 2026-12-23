@@ -134,7 +134,7 @@ impl Workspace {
     }
 
     /// Shows the plan or applies it, by its reach and by the option.
-    fn on_planned(
+    pub(super) fn on_planned(
         &mut self,
         title: SharedString,
         refactoring: Option<Refactoring>,
@@ -204,6 +204,9 @@ impl Workspace {
                     }
                     this.on_written(&editor, &written, cx);
                     this.edit_open(open, &plan, refactoring, window, cx);
+                    for file in &written {
+                        this.on_rules_written(&editor, &file.path, window, cx);
+                    }
                 }
                 Err(error) => notify_error(error.to_string(), window, cx),
             })

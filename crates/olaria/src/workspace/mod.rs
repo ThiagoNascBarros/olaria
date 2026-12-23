@@ -2,6 +2,7 @@
 
 mod apis;
 mod autosave;
+mod cleanup;
 mod clipboard;
 mod closing;
 mod compare;
@@ -11,6 +12,7 @@ mod definitions;
 mod delete;
 mod dependencies;
 mod documents;
+mod editorconfig;
 mod explorer_filter;
 mod files;
 mod git;
@@ -25,6 +27,7 @@ mod new_item;
 mod new_project;
 mod packages;
 mod preferences;
+mod problems;
 mod project_actions;
 mod project_properties;
 mod refactor;
@@ -327,6 +330,8 @@ impl Workspace {
             EditorEvent::Edited(panel) => {
                 self.on_document_edited(panel, window, cx);
                 self.rescan_tasks_of(panel, cx);
+                let path = panel.read(cx).document().path().to_path_buf();
+                self.on_problem_file_edited(&path, cx);
             }
             EditorEvent::CompareWithSaved(panel) => self.compare_with_saved(panel, window, cx),
             EditorEvent::MarkdownPreview(panel) => editor.update(cx, |editor, cx| {
@@ -364,6 +369,7 @@ impl Workspace {
             }
             EditorEvent::ConfigChosen => self.on_config_chosen(cx),
             EditorEvent::ConfigManager => self.show_config_manager(window, cx),
+            EditorEvent::Problems(event) => self.on_problems_event(event, window, cx),
             EditorEvent::Refactor(request) => self.on_refactor_request(request, window, cx),
             EditorEvent::RefactorPreview(event) => self.on_refactor_preview(event, window, cx),
             EditorEvent::Search(query, scope) => self.search(editor, query.clone(), *scope, cx),
@@ -384,6 +390,9 @@ impl Workspace {
             EditorEvent::CloseMany(panels) => self.close_documents(panels.clone(), window, cx),
             EditorEvent::Preview(path, position, source) => {
                 self.preview_file(editor, path.clone(), *position, *source, window, cx);
+            }
+            EditorEvent::EditorConfig(panel, event) => {
+                self.on_editorconfig_event(editor, panel, event, window, cx);
             }
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);

@@ -27,6 +27,11 @@ fn change(options: &mut LanguageOptions, option: LanguageOption) {
             options.decompiled_sources = !options.decompiled_sources;
         }
         LanguageOption::PackageSources => options.package_sources = !options.package_sources,
+        LanguageOption::Lens(kind) => {
+            let on = options.code_lens.kind_mut(kind);
+            *on = !*on;
+        }
+        LanguageOption::Analysis(scope) => options.analysis = scope,
         LanguageOption::Hints(display) => options.inlay_hints.display = display,
         LanguageOption::Hint(kind) => {
             let on = options.inlay_hints.kind_mut(kind);

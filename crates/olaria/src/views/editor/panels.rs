@@ -1,9 +1,9 @@
 //! Dock panels: output, problems, debugging, git, tests, packages, terminals and find.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
+    App, AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
     component::dock::{DockPlacement, PanelId, panel_handle},
 };
 use olaria_core::{
@@ -13,9 +13,10 @@ use olaria_core::{
 };
 
 use super::{
-    DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent,
-    OpenBreakpoint, PackagesEvent, PackagesPanel, ProjectPropertiesPanel, PropertiesEvent,
-    QuickScope, ResponsePanel, TerminalCommand, TerminalEvent, TerminalPanel,
+    DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorConfigEvent, EditorConfigPanel,
+    EditorEvent, EditorView, GitEvent, OpenBreakpoint, PackagesEvent, PackagesPanel,
+    ProjectPropertiesPanel, PropertiesEvent, QuickScope, ResponsePanel, TerminalCommand,
+    TerminalEvent, TerminalPanel,
 };
 
 impl EditorView {
@@ -60,6 +61,12 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.git.update(cx, |git, cx| git.set(status, branches, cx));
+        let last = |commits: &[Commit]| commits.first().map(|commit| commit.hash.clone());
+        if last(self.history.read(cx).commits()) != last(&commits) {
+            for (panel, _) in &self.documents {
+                panel.update(cx, |panel, cx| panel.refresh_blame(Duration::ZERO, cx));
+            }
+        }
         self.history.update(cx, |history, cx| history.set(commits, cx));
         // The branch also shows in the status bar.
         cx.notify();
@@ -316,6 +323,55 @@ impl EditorView {
         });
         self.show_panel(&panel, DockPlacement::Center, window, cx);
         (panel, true)
+    }
+
+    /// Shows the designer of an `.editorconfig`.
+    /// The designer of this file, if it is open.
+    pub fn editorconfig(&self, path: &Path, cx: &App) -> Option<Entity<EditorConfigPanel>> {
+        let mut panels = self.editorconfigs.iter().map(|(panel, _)| panel);
+        panels.find(|panel| panel.read(cx).path() == path).cloned()
+    }
+
+    pub fn show_editorconfig(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<EditorConfigPanel> {
+        let open = self.editorconfigs.iter().find(|(panel, _)| panel.read(cx).path() == path);
+        if let Some((panel, _)) = open {
+            let panel = panel.clone();
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return panel;
+        }
+        let panel = cx.new(|cx| EditorConfigPanel::new(path.to_path_buf(), window, cx));
+        let subscription = cx.subscribe_in(
+            &panel,
+            window,
+            |this, panel, event: &EditorConfigEvent, window, cx| match event {
+                EditorConfigEvent::CloseRequested => {
+                    this.close_editorconfig(panel, window, cx);
+                }
+                event => cx.emit(EditorEvent::EditorConfig(panel.clone(), event.clone())),
+            },
+        );
+        self.editorconfigs.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel
+    }
+
+    pub fn close_editorconfig(
+        &mut self,
+        panel: &Entity<EditorConfigPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editorconfigs.retain(|(open, _)| open != panel);
+        self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
     }
 
     /// The properties tab of a project, if open.

@@ -1,7 +1,10 @@
 //! Connects the editor to the C# server: completions, navigation, errors and refactoring.
 
+mod cleanup;
 mod convert;
+mod diagnostics;
 mod insight;
+mod lens;
 mod library;
 mod navigate;
 mod provider;
@@ -42,7 +45,9 @@ use olaria_core::{
 use serde_json::{Value, json};
 
 use crate::views::editor::{DocumentEvent, DocumentPanel};
+pub use cleanup::Source;
 use convert::{position_params, request, to_position_edit, to_problem};
+use diagnostics::{Whole, is_listed};
 use insight::{Insight, with_code_link};
 pub use navigate::Destination;
 use provider::Provider;
@@ -87,6 +92,7 @@ pub struct CSharp {
     drafting: Option<PathBuf>,
     insight: Insight,
     razor: Razor,
+    whole: Whole,
     _task: Task<()>,
 }
 
@@ -169,16 +175,13 @@ impl CSharp {
             drafting: None,
             insight: Insight::new(options),
             razor: Razor::default(),
+            whole: Whole::default(),
             _task: task,
         }
     }
 
     pub fn status(&self) -> &LanguageStatus {
         &self.status
-    }
-
-    pub fn problems(&self) -> impl Iterator<Item = &Problem> {
-        self.documents.values().flat_map(|document| &document.problems)
     }
 
     /// Current text of the tracked files, to check before applying a response.
@@ -188,14 +191,10 @@ impl CSharp {
         panels.map(|(path, panel)| (path.clone(), panel.read(cx).text(cx))).collect()
     }
 
-    /// Whether this file's errors already come live from the server.
-    pub fn covers(&self, path: &Path) -> bool {
-        self.status == LanguageStatus::Ready && self.documents.contains_key(path)
-    }
-
     fn fail(&mut self, message: String, cx: &mut Context<Self>) {
         cx.emit(LanguageEvent::Log(format!("C#: {message}")));
         self.client = None;
+        self.whole = Whole::default();
         self.status = LanguageStatus::Failed(message.into());
         cx.notify();
     }
@@ -218,6 +217,10 @@ impl CSharp {
                 let result = match method.as_str() {
                     _ if about_razor.is_some() => about_razor.unwrap_or_default(),
                     "workspace/configuration" => self.insight.configuration(&params),
+                    "workspace/codeLens/refresh" => {
+                        self.refresh_lenses(cx);
+                        Value::Null
+                    }
                     "workspace/inlayHint/refresh" => {
                         self.refresh_hints(cx);
                         Value::Null
@@ -248,6 +251,9 @@ impl CSharp {
                 self.status = LanguageStatus::Ready;
                 // This request is also what makes the server return full completions.
                 self.refresh_all(cx);
+                self.refresh_lenses(cx);
+                self.learn_build_only(cx);
+                self.follow_solution(cx);
                 cx.notify();
             }
             "workspace/_roslyn_projectNeedsRestore" => {
@@ -313,6 +319,10 @@ impl CSharp {
             return;
         }
         let path = panel.read(cx).document().path().to_path_buf();
+        let lenses = Rc::new(lens::Lenses { service: cx.weak_entity(), path: path.clone() });
+        // The options are here, and this service is being updated.
+        let options = self.insight.lens_options();
+        panel.update(cx, |panel, cx| panel.set_lens_source(Some(lenses), options, cx));
         let subscriptions = [
             cx.subscribe(panel, {
                 let path = path.clone();
@@ -410,7 +420,8 @@ impl CSharp {
         self.schedule_refresh(path, Duration::from_millis(500), cx);
     }
 
-    fn refresh_all(&mut self, cx: &mut Context<Self>) {
+    /// Asks for the errors of the open files again.
+    pub fn refresh_all(&mut self, cx: &mut Context<Self>) {
         for path in self.documents.keys().cloned().collect::<Vec<_>>() {
             self.schedule_refresh(&path, Duration::from_millis(50), cx);
         }
@@ -447,11 +458,7 @@ impl CSharp {
         if document.version != version {
             return;
         }
-        // Hints, such as "can be simplified", become quick actions and stay out of the list.
-        items.retain(|item| {
-            item.severity
-                .is_some_and(|severity| severity <= lsp_types::DiagnosticSeverity::INFORMATION)
-        });
+        items.retain(is_listed);
         document.problems = items.iter().map(|item| to_problem(path, item)).collect();
         if let Some(panel) = document.panel.upgrade() {
             let items = items.into_iter().map(with_code_link).collect();

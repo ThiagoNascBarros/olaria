@@ -30,6 +30,8 @@ pub(super) struct GitState {
     showing: Option<Task<()>>,
     /// User command in progress.
     running: Option<Task<()>>,
+    /// Files with changes, for the error list.
+    pub(super) changed: std::collections::HashSet<std::path::PathBuf>,
     /// Periodic refresh, for what changes outside Olaria.
     _timer: Option<Task<()>>,
 }
@@ -128,6 +130,8 @@ impl Workspace {
                     git.update(cx, |git, cx| git.set_problem(problem, cx));
                     if let Ok(snapshot) = loaded {
                         let pending = pending_files(&snapshot);
+                        this.git.changed = pending.clone().unwrap_or_default();
+                        this.update_problem_files(cx);
                         let explorer = editor.read(cx).explorer().clone();
                         explorer.update(cx, |explorer, cx| explorer.set_pending(pending, cx));
                         this.git.repository = snapshot.repository;

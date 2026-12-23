@@ -9,7 +9,7 @@ use olaria_core::{
     config::settings::{
         AutoSave, CloseButton, MapWidth, ScrollbarMode, Settings, TabPlacement, ThemeChoice,
     },
-    language::refactoring::Refactoring,
+    language::{cleanup::CleanupOptions, refactoring::Refactoring},
 };
 
 use crate::{
@@ -226,6 +226,44 @@ fn code_navigation(enabled: bool, teal: Hsla) -> Vec<Entry> {
     ]
 }
 
+/// Editar › Limpeza de Código (OLARIA-044), the same as the broom at the bottom of the editor.
+fn cleanup(options: &CleanupOptions, enabled: bool, color: Hsla) -> Vec<Entry> {
+    let active = options.active.min(1);
+    let mut entries = vec![Entry::Chord {
+        icon: AppIcon::Broom,
+        color,
+        label: format!("Executar (Perfil {})", active + 1).into(),
+        keys: "Ctrl+K, Ctrl+E".into(),
+        action: Box::new(MenuChord(Chord::Cleanup)),
+        disabled: !enabled,
+    }];
+    entries.push(Entry::Separator);
+    for (index, label) in ["Usar o Perfil 1", "Usar o Perfil 2"].into_iter().enumerate() {
+        let action = Box::new(UseCleanupProfile(index));
+        entries.push(entry(AppIcon::Broom, color, label, action, false, index == active));
+    }
+    entries.push(Entry::Separator);
+    let save = "Executar o Perfil 1 ao salvar";
+    entries.push(entry(
+        AppIcon::Broom,
+        color,
+        save,
+        Box::new(CleanupOnSave),
+        false,
+        options.on_save,
+    ));
+    let configure = "Configurar Limpeza de Código...";
+    entries.push(entry(
+        AppIcon::Settings,
+        color,
+        configure,
+        Box::new(ConfigureCleanup),
+        false,
+        false,
+    ));
+    entries
+}
+
 /// Editar › Refatorar. What the server does not offer for the selection is disabled.
 fn refactor(enabled: &[Refactoring], teal: Hsla) -> Vec<Entry> {
     use Refactoring::*;
@@ -417,6 +455,18 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             teal,
             "C#: dicas embutidas".into(),
             language::inlay_hint_entries(&state.settings.language.inlay_hints, gray),
+        ),
+        submenu(
+            AppIcon::Info,
+            teal,
+            "C#: CodeLens".into(),
+            language::code_lens_entries(&state.settings.language.code_lens, gray),
+        ),
+        submenu(
+            AppIcon::Error,
+            red,
+            "C#: escopo da análise em segundo plano".into(),
+            language::analysis_entries(state.settings.language.analysis, gray),
         ),
         option(
             AppIcon::Braces,
@@ -633,6 +683,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             ),
             item(AppIcon::Lightbulb, amber, "Ações rápidas", Box::new(input::ToggleCodeActions)),
             item(AppIcon::Format, teal, "Formatar documento", Box::new(FormatDocument)),
+            submenu(
+                AppIcon::Broom,
+                teal,
+                "Limpeza de Código".into(),
+                cleanup(&state.settings.language.cleanup, state.has_editor, teal),
+            ),
             line(),
             submenu(
                 AppIcon::Snippet,

@@ -19,8 +19,8 @@ use olaria_core::config::settings::AutoSave;
 use super::EditorView;
 use crate::{
     actions::{
-        NavigateBackward, NavigateForward, NavigateSteps, Save, SaveAll, SetEditorZoom,
-        UndoReplaceInFiles,
+        CleanupOnSave, ConfigureCleanup, NavigateBackward, NavigateForward, NavigateSteps,
+        RunCleanup, Save, SaveAll, SetEditorZoom, UndoReplaceInFiles, UseCleanupProfile,
     },
     assets::AppIcon,
     theme::{EDITOR_ZOOMS, accents, ui},
@@ -180,6 +180,38 @@ impl EditorView {
             })
     }
 
+    /// The broom, as at the bottom of the editor in Visual Studio.
+    fn render_cleanup(&self) -> impl IntoElement + use<> {
+        let options = self.settings.language.cleanup.clone();
+        let active = options.active.min(1);
+        Button::new("limpeza")
+            .xsmall()
+            .ghost()
+            .icon(Icon::new(AppIcon::Broom).xsmall())
+            .tooltip("Limpeza de Código (Ctrl+K, Ctrl+E)")
+            .accessibility_label("Limpeza de Código")
+            .dropdown_menu(move |mut menu, _, _| {
+                let run = format!("Executar Limpeza de Código (Perfil {})", active + 1);
+                menu = menu.item(PopupMenuItem::new(run).action(Box::new(RunCleanup))).separator();
+                for index in [0, 1] {
+                    let item = PopupMenuItem::new(format!("Usar o Perfil {}", index + 1))
+                        .checked(index == active)
+                        .action(Box::new(UseCleanupProfile(index)));
+                    menu = menu.item(item);
+                }
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new("Executar o Perfil 1 ao salvar")
+                            .checked(options.on_save)
+                            .action(Box::new(CleanupOnSave)),
+                    )
+                    .item(
+                        PopupMenuItem::new("Configurar Limpeza de Código...")
+                            .action(Box::new(ConfigureCleanup)),
+                    )
+            })
+    }
+
     fn render_replace_undo(&self) -> Option<impl IntoElement + use<>> {
         let undo = self.replace_undo.clone()?;
         Some(
@@ -252,6 +284,8 @@ impl EditorView {
         };
         let (line, column) = active.cursor(cx);
         let document = active.document();
+        let is_csharp = document.path().extension().is_some_and(|it| it == "cs");
+        let cleanup = (is_csharp && active.metadata().is_none()).then(|| self.render_cleanup());
         // Until autosave kicks in, "unsaved" would only alarm the user.
         let is_safe = !active.is_dirty() || self.settings.auto_save == AutoSave::AfterDelay;
         let idle: SharedString = if active.problem().is_some() {
@@ -277,6 +311,7 @@ impl EditorView {
             .children(branch)
             .children(sdk)
             .child(language)
+            .children(cleanup)
             .child(format!("Ln {line}, Col {column}"))
             .child(self.render_zoom())
             .child(document.line_ending().label())

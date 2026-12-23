@@ -16,7 +16,7 @@ use crate::{
         Dotnet, DotnetError,
         solution::{Project, Solution},
     },
-    language::problem::{Problem, Severity},
+    language::problem::{Problem, Severity, Source},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -194,12 +194,17 @@ pub fn parse_diagnostic(line: &str) -> Option<Problem> {
         // Errors without a file, like "MSBUILD : error", point to the project.
         path = Path::new(found.name("project")?.as_str()).to_path_buf();
     }
+    let position = (number("line").unwrap_or(0), number("column").unwrap_or(0));
     Some(Problem {
         severity: if &found["kind"] == "error" { Severity::Error } else { Severity::Warning },
         code: found["code"].to_owned(),
         message: found["message"].to_owned(),
         path,
-        position: (number("line").unwrap_or(0), number("column").unwrap_or(0)),
+        position,
+        end: position,
+        source: Source::Build,
+        project: None,
+        help: None,
     })
 }
 

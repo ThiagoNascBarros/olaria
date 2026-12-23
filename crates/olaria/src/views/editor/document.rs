@@ -7,7 +7,7 @@ mod overview;
 mod quick;
 mod snippets;
 
-use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
+use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc, time::Duration};
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
@@ -53,6 +53,7 @@ pub use quick::FindElsewhere;
 
 use super::{
     QuickScope, guides,
+    lens::LensState,
     multi_edit::CursorMemory,
     peek::{CodeTop, Peek},
     refactoring::{RefactorRequest, RefactoringState},
@@ -67,9 +68,9 @@ use crate::{
         Chord, CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext,
         FindPrevious, FindReferences, GoToBase, GoToImplementation, GoToMatchingBrace,
         GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord, NextReference,
-        PeekDefinition, PreviousReference, RenameSymbol, ShowTypeHierarchy, StopHidingCurrent,
-        StopOutlining, ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion,
-        ToggleWordWrap,
+        PeekDefinition, PreviousReference, RenameSymbol, ShowLensReferences, ShowTypeHierarchy,
+        StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
+        ToggleOutliningExpansion, ToggleWordWrap,
     },
     assets::AppIcon,
     theme::{code_size, ui},
@@ -95,6 +96,9 @@ pub enum DocumentEvent {
     PeekEdited,
     /// "Promover para documento": the peek becomes a tab at this place.
     PeekPromoted(PathBuf, (u32, u32)),
+    /// Something to do from the balloon of a CodeLens.
+    ShowCommit(olaria_core::vcs::git::Commit),
+    RunTests(Vec<olaria_core::dotnet::testing::TestId>),
     /// How to resolve what stopped autosave.
     Resolve(ConflictChoice),
     /// Zoom the code in or out with the mouse wheel.
@@ -177,6 +181,7 @@ pub struct DocumentPanel {
     pub(super) signature: SignatureState,
     pub(super) refactoring: RefactoringState,
     pub(super) peek: Option<Peek>,
+    pub(super) lens: LensState,
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
     pub(super) code_top: CodeTop,
@@ -243,6 +248,7 @@ impl DocumentPanel {
                             this.refactorings_after_change(true, cx);
                             this.schedule_outline(cx);
                             this.report_lines_changed(cx);
+                            this.lens_after_edit(cx);
                             this.update_dirty(cx);
                             this.update_send_marks(cx);
                             this.schedule_overview(cx);
@@ -262,6 +268,7 @@ impl DocumentPanel {
                     this.on_editor_notified(cx);
                     this.refactorings_after_change(false, cx);
                     this.semantic_after_scroll(cx);
+                    this.ask_uses(cx);
                     this.update_cursor_mark(cx);
                     this.sync_fold_candidates(cx);
                     this.report_folds(cx);
@@ -291,6 +298,7 @@ impl DocumentPanel {
             signature: SignatureState::new(saved.len()),
             refactoring: RefactoringState::default(),
             peek: None,
+            lens: LensState::new(),
             navigable: None,
             code_top: CodeTop::default(),
             holding_hints: false,
@@ -562,6 +570,7 @@ impl DocumentPanel {
             }
         };
         if let DocumentEvent::LinesChanged { line, removed, added } = event {
+            self.move_lenses(line, removed, added, cx);
             self.move_peek(line, removed, added, cx);
         }
         cx.emit(event);
@@ -601,6 +610,7 @@ impl DocumentPanel {
         self.update_dirty(cx);
         // A save can follow a commit made outside: Git's version is read again.
         self.load_head(cx);
+        self.refresh_blame(Duration::ZERO, cx);
     }
 
     /// Discards the text being edited and shows what is on disk.
@@ -778,7 +788,8 @@ impl Focusable for DocumentPanel {
 }
 
 impl Render for DocumentPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lenses = self.render_lenses(window, cx);
         let editor = self.editor.clone();
         let this = cx.entity();
         let bar = self.quick_find().cloned();
@@ -830,6 +841,9 @@ impl Render for DocumentPanel {
             }))
             .on_action(cx.listener(|this, _: &PreviousReference, window, cx| {
                 this.step_reference(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowLensReferences, _, cx| {
+                this.show_lens_references(cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleWordWrap, window, cx| {
                 this.toggle_word_wrap(window, cx);
@@ -913,7 +927,10 @@ impl Render for DocumentPanel {
                 .size_full(),
             )
             .map(|panel| match &self.split {
-                Some(split) => panel.child(split.render(&self.editor, self.render_peek(cx), cx)),
+                Some(split) => panel.child({
+                    let over = div().absolute().size_full().children(lenses);
+                    split.render(&self.editor, over.child(self.render_peek(cx)), cx)
+                }),
                 None => panel.child(
                     div()
                         .relative()
@@ -955,6 +972,7 @@ impl Render for DocumentPanel {
                             .absolute()
                             .size_full(),
                         )
+                        .children(lenses)
                         .child(self.render_peek(cx))
                         .children(sticky)
                         // Clear of the scrollbar, with its marks.

@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.6.0
+
+### C# editing
+
+- **Quick Info** (mouse over a symbol or `Ctrl+K, Ctrl+I`) with colored signatures and documentation, and **Parameter Info** (`Ctrl+Shift+Space`) with the current parameter in bold and the overloads on `↑`/`↓`
+- **Inlay hints** for parameter names and, optionally, for the types of `var`, lambdas, `new()` and collections: always on, only while `Alt+F1` is held, or off
+- **Semantic colors:** classes, structs, interfaces, methods, parameters, locals and fields have their own colors in both themes, and obsolete symbols are struck through
+- **Refactor** menu: Extract Method (`Ctrl+R, Ctrl+M`), Extract Interface (`Ctrl+R, Ctrl+I`), Encapsulate Field (`Ctrl+R, Ctrl+E`), Introduce Variable or Constant, Move Type to its own file and Sync Namespace. Changes to several files are previewed first, and you choose which ones go in
+- **Rename in place** (`F2`), with `Shift+Enter` to preview
+- **Code Cleanup** (`Ctrl+K, Ctrl+E`): two profiles made of 29 fixers, run on the document, on save, or on a whole project or solution
+- **CodeLens:** references (`Alt+2`), test status, last author and changes above types and members. Each indicator can be turned off
+
+### Navigation
+
+- **Peek Definition** (`Alt+F12`): read and edit the definition without leaving the file
+- **Go to Implementation** (`Ctrl+F12`), **Go to Base** (`Alt+Home`) and Go to Type Definition
+- **Call Hierarchy** (`Ctrl+K, Ctrl+T`) and type hierarchy, in the Hierarchy window
+- **Library code:** `F12` on a type of a package or of .NET opens its original source through Source Link, or the decompiled code
+- **Class View** (`Ctrl+Shift+C`) and **Object Browser** (`Ctrl+Alt+J`), with the types of your projects, of packages and of .NET
+
+### Razor and Blazor
+
+- **Full C# in `.razor` and `.cshtml`:** colors, completions, Quick Info, `F12`, references, quick actions and live errors
+- Completions for components and their parameters, tag helpers, HTML tags and attributes, and document formatting that arranges HTML and C# together
+- Renaming a component also renames its `.razor.cs` and `.razor.css` and updates every use
+
+### Errors and code style
+
+- **Error List** (`Ctrl+\, E`): filter by scope, by source (build, IntelliSense or both) and by text, sort by any column, and open the documentation from the error code. An error found by both the build and the C# server shows once
+- **Entire solution analysis:** optionally lists the errors of files you never opened, under `Ferramentas > Opções do editor` (Tools > Editor options)
+- **Suppress**, **Set severity** and **Fix all** (document, project or solution) in the context menu of an error
+- **`.editorconfig` designer:** set C# style preferences and analyzer severities on a screen, with examples. Comments and order in the file are kept
+
+### Fixed
+
+- The NuGet, project properties and Git difference tabs have their close button back
+- Sticky scroll showed the wrong member when there was space between lines, as below a peeked definition
+
+### Install
+
+Download the `.deb` below and install it with `sudo apt install ./olaria_0.6.0_amd64.deb`. Requires Wayland with Vulkan, on Ubuntu 24.04, Debian 13 or newer, and the .NET SDK 10. Everything else Olaria does is in the [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0) notes.
+
 ## 0.5.0
 
 ### Editor

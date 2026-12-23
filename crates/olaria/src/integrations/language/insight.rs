@@ -11,7 +11,8 @@ use gpui_kit::{
 use lsp_types::{Diagnostic, InlayHint, NumberOrString};
 use olaria_core::language::{
     csharp::path_to_uri,
-    options::{HintDisplay, LanguageOptions, answer},
+    lens::LensOptions,
+    options::{AnalysisScope, HintDisplay, LanguageOptions, answer},
     razor::is_razor,
     semantic::{Legend, SemanticToken},
     signature::SignatureHelp,
@@ -45,6 +46,14 @@ impl Insight {
         self.legend = Legend::from_capabilities(&initialized["capabilities"]);
     }
 
+    pub(super) fn lens_options(&self) -> LensOptions {
+        self.options.code_lens.clone()
+    }
+
+    pub(super) fn analysis(&self) -> AnalysisScope {
+        self.options.analysis
+    }
+
     /// The answer to `workspace/configuration`.
     pub(super) fn configuration(&self, params: &Value) -> Value {
         let items = params["items"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -66,8 +75,13 @@ impl CSharp {
         if self.insight.options == options {
             return;
         }
+        let lenses = options.code_lens.clone();
         self.insight.options = options;
+        for panel in self.panels() {
+            panel.update(cx, |panel, cx| panel.set_lens_options(lenses.clone(), cx));
+        }
         self.notify("workspace/didChangeConfiguration", json!({"settings": null}));
+        self.follow_solution(cx);
         self.refresh_hints(cx);
         self.refresh_colors(cx);
     }
@@ -90,6 +104,13 @@ impl CSharp {
     pub(super) fn refresh_colors(&self, cx: &mut Context<Self>) {
         for panel in self.panels() {
             panel.update(cx, |panel, cx| panel.refresh_semantic(cx));
+        }
+    }
+
+    /// Counts the references of the open files again.
+    pub(super) fn refresh_lenses(&self, cx: &mut Context<Self>) {
+        for panel in self.panels() {
+            panel.update(cx, |panel, cx| panel.refresh_uses(cx));
         }
     }
 
