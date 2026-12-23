@@ -103,22 +103,37 @@ fn removing_a_project_asks_first() {
 }
 
 #[test]
-fn startup_dialog_chooses_one_project_or_the_current_selection() {
-    use olaria::views::startup_projects::{Runnable, configure_startup};
-    use olaria_core::config::session::StartupMode;
+fn startup_dialog_chooses_one_project_the_current_selection_or_several() {
+    use olaria::views::startup_projects::{Runnable, StartupChoice, configure_startup};
+    use olaria_core::config::session::{StartupAction, StartupMode, StartupProject};
     let mut ui = Ui::new();
     let projects = vec![
         Runnable { name: "Loja.Api".into(), file: "/p/Loja.Api/Loja.Api.csproj".into() },
         Runnable { name: "Loja.Cli".into(), file: "/p/Loja.Cli/Loja.Cli.csproj".into() },
     ];
-    let cases: [(&[&str], _); 3] = [
-        (
-            &["Loja.Cli", "Aplicar"],
-            Some((StartupMode::Single, Some("/p/Loja.Cli/Loja.Cli.csproj".into()))),
-        ),
+    let chosen = |mode, project: &str, cli| {
+        let item = |project: &str, action| StartupProject { project: project.into(), action };
+        let several = vec![
+            item("/p/Loja.Api/Loja.Api.csproj", StartupAction::Start),
+            item("/p/Loja.Cli/Loja.Cli.csproj", cli),
+        ];
+        Some(StartupChoice { mode, project: Some(project.into()), several })
+    };
+    let (api, cli) = ("/p/Loja.Api/Loja.Api.csproj", "/p/Loja.Cli/Loja.Cli.csproj");
+    let cases: [(&[&str], _); 4] = [
+        (&["Loja.Cli", "Aplicar"], chosen(StartupMode::Single, cli, StartupAction::None)),
         (
             &["Seleção atual", "Aplicar"],
-            Some((StartupMode::CurrentSelection, Some("/p/Loja.Api/Loja.Api.csproj".into()))),
+            chosen(StartupMode::CurrentSelection, api, StartupAction::None),
+        ),
+        (
+            &[
+                "Vários projetos de inicialização",
+                "Ação de Loja.Cli",
+                "Iniciar sem depurar",
+                "Aplicar",
+            ],
+            chosen(StartupMode::Multiple, api, StartupAction::StartWithoutDebugging),
         ),
         (&["Loja.Cli", "Cancelar"], None),
     ];
@@ -129,8 +144,12 @@ fn startup_dialog_chooses_one_project_or_the_current_selection() {
             window
                 .spawn(cx, async move |cx| {
                     let current = Some("/p/Loja.Api/Loja.Api.csproj".into());
-                    let chosen =
-                        configure_startup(projects, StartupMode::Single, current, cx).await;
+                    let several = [StartupProject {
+                        project: "/p/Loja.Api/Loja.Api.csproj".into(),
+                        action: StartupAction::Start,
+                    }];
+                    let mode = StartupMode::Single;
+                    let chosen = configure_startup(projects, mode, current, &several, cx).await;
                     *slot.borrow_mut() = Some(chosen);
                 })
                 .detach();
@@ -139,6 +158,9 @@ fn startup_dialog_chooses_one_project_or_the_current_selection() {
         assert!(ui.shows("Vários projetos de inicialização"));
         ui.shot("116-projetos-de-inicializacao");
         for label in clicks {
+            if *label == "Aplicar" {
+                ui.shot("117-varios-projetos");
+            }
             ui.click(label);
         }
         assert_eq!(*answer.borrow(), Some(expected), "{clicks:?}");

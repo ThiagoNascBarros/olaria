@@ -1,11 +1,15 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
 pub mod api_browser;
+mod attach;
 mod bookmarks_panel;
+mod breakpoint_settings;
+mod breakpoints;
 mod configs;
 pub mod context_menu;
 mod data_bars;
 mod debug;
+mod debug_location;
 mod document;
 mod explorer;
 mod find;
@@ -13,17 +17,20 @@ mod git;
 mod groups;
 pub mod guides;
 pub mod hierarchy;
+mod immediate;
 mod layout;
 mod layout_state;
 pub mod lens;
 mod markdown_preview;
 mod marks;
 mod mirror;
+mod modules;
 mod multi_edit;
 mod outline;
 mod output;
 mod packages;
 mod panels;
+mod parallel_stacks;
 mod peek;
 mod problems;
 mod quick_find;
@@ -42,11 +49,15 @@ mod split;
 mod startup;
 mod tab_bar;
 mod tab_menu;
+mod table;
 mod tabs;
 mod task_list;
 mod terminal;
 mod tests;
+mod threads;
+mod variables;
 mod view_panel;
+mod visualizer;
 pub mod visuals;
 
 use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc};
@@ -69,10 +80,13 @@ use olaria_core::{
 pub use crate::views::editorconfig::{EditorConfigEvent, EditorConfigPanel};
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
+pub use attach::{Attach, AttachPanel};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
+pub use breakpoint_settings::{BreakpointSettings, BreakpointSettingsEvent};
+pub use breakpoints::{BreakpointList, BreakpointsEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use data_bars::{MarkdownBar, SchemaBar};
-pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
+pub use debug::{DebugPanel, DebugPanelKind};
 pub use document::{
     ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, Geometry, OverviewLines,
     SaveProblem, geometry, scroll_for,
@@ -85,8 +99,10 @@ pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};
 pub use markdown_preview::MarkdownPreview;
+pub use modules::{ModuleList, RevealFile};
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
+pub use parallel_stacks::ParallelStacksPanel;
 pub use peek::{PeekEvent, PeekSource, PeekView};
 pub use problems::{ProblemsEvent, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
@@ -98,7 +114,10 @@ pub use tab_menu::TabCommand;
 pub use task_list::{ScopeContext, TaskColumn, TaskListPanel, TaskRow, TaskScope, TasksEvent};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
+pub use threads::ThreadList;
+pub use variables::VariableTree;
 pub use view_panel::DocumentViewPanel;
+pub use visualizer::{ExportCsv, VisualizerPanel};
 
 use crate::{integrations::debugger::Debugger, theme::ui_px};
 
@@ -184,6 +203,12 @@ pub enum EditorEvent {
     Bookmarks(BookmarksEvent),
     /// Something to do from the Task List.
     Tasks(TasksEvent),
+    /// "Exportar CSV" of a visualizer: the name suggested and the contents.
+    ExportCsv(String, String),
+    /// Export or import the breakpoints.
+    Breakpoints(BreakpointsEvent),
+    /// Debug a process that is running.
+    Attach(olaria_core::support::processes::Process),
     /// Something to do from Class View or the Object Browser.
     Api(Entity<ApiBrowser>, ApiEvent),
 }
@@ -199,7 +224,7 @@ pub struct RunOptions {
 pub struct EditorView {
     solution: Solution,
     debugger: Entity<Debugger>,
-    debug_panels: Vec<(Entity<DebugPanel>, Subscription)>,
+    debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
     output: Entity<OutputPanel>,
@@ -252,6 +277,12 @@ pub struct EditorView {
     marks: marks::Marks,
     /// "Exibição de Classes" and "Pesquisador de Objetos".
     apis: api_browser::ApiPanels,
+    /// The open visualizers of the debugger.
+    visualizers: Vec<(gpui_kit::WeakEntity<VisualizerPanel>, Subscription)>,
+    /// "Anexar ao Processo", while its tab is open.
+    /// "Pilhas Paralelas", if it was opened.
+    parallel_stacks: Option<gpui_kit::WeakEntity<ParallelStacksPanel>>,
+    attach: Option<(gpui_kit::WeakEntity<AttachPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
     _subscriptions: [Subscription; 8],
@@ -427,6 +458,9 @@ impl EditorView {
             navigation: Default::default(),
             marks,
             apis: Default::default(),
+            visualizers: Vec::new(),
+            attach: None,
+            parallel_stacks: None,
             previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }
@@ -486,6 +520,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let changed_editor = settings.editor != self.settings.editor;
+        let options = settings.debugger;
+        self.debugger.update(cx, |debugger, cx| debugger.set_options(options, cx));
         let tokens = settings.task_tokens.clone();
         self.marks.tasks.update(cx, |tasks, cx| tasks.set_tokens(tokens, cx));
         self.tab_settings.set(settings.tabs);

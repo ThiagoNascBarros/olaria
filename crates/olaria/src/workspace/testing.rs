@@ -152,12 +152,9 @@ impl Workspace {
         self.run.has_stopped = false;
         editor.update(cx, |editor, cx| editor.set_debugging(true, window, cx));
         let debugger = editor.read(cx).debugger().clone();
-        let started = debugger.update(cx, |debugger, cx| debugger.attach_to(process, cx));
-        if let Err(error) = started {
-            self.stop_program(cx);
-            editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
-            notify_error(format!("Não foi possível iniciar o depurador: {error}"), window, cx);
-        }
+        let started =
+            debugger.update(cx, |debugger, cx| debugger.attach_to("Testes", process, false, cx));
+        self.check_started(started, window, cx);
     }
 }
 

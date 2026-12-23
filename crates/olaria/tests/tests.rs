@@ -33,11 +33,6 @@ impl Ui {
         let workspace = self.workspace.clone();
         self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx).tests().read(cx)))
     }
-
-    fn debugger<R>(&mut self, read: impl FnOnce(&Debugger) -> R) -> R {
-        let workspace = self.workspace.clone();
-        self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx).debugger().read(cx)))
-    }
 }
 
 #[test]
@@ -78,12 +73,12 @@ fn finds_runs_and_debugs_tests() {
     ui.click("Soma_os_itens: aprovado");
     ui.click("Depurar Soma_os_itens");
     ui.wait_until("parar no teste", |ui| {
-        ui.debugger(|debugger| {
+        ui.read_debugger(|debugger| {
             debugger.locals().iter().any(|row| row.path == "total" && row.variable.value == "15")
         })
     });
     ui.shot("52-depurando-teste");
     ui.press("f5");
     ui.wait_until("o teste terminar", |ui| ui.tests(TestsPanel::counts) == (1, 1, 0));
-    ui.wait_until("o depurador sair", |ui| !ui.debugger(Debugger::is_active));
+    ui.wait_until("o depurador sair", |ui| !ui.read_debugger(Debugger::is_active));
 }

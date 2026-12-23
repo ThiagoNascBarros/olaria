@@ -62,6 +62,13 @@ app_icons! {
     Undo => "arrow-undo",
     Add => "add",
     Breakpoint => "breakpoint",
+    BreakpointConditional => "breakpoint-conditional",
+    RunTo => "arrow-next",
+    Flag => "flag",
+    FlagFilled => "flag-filled",
+    Organization => "organization",
+    BreakpointDisabled => "breakpoint-disabled",
+    Tracepoint => "tracepoint",
     CurrentLine => "current-line",
     ArrowDown => "arrow-down",
     ArrowUp => "arrow-up",
@@ -108,6 +115,7 @@ app_icons! {
     CodeCs => "code-cs-rectangle",
     DocumentCs => "document-cs",
     PlugConnected => "plug-connected",
+    PlugDisconnected => "plug-disconnected",
     NumberedList => "text-number-list-ltr",
     DocumentTable => "document-table",
     Code => "code",
@@ -158,6 +166,8 @@ app_icons! {
     FolderAdd => "folder-add",
     TaskList => "task-list-square-ltr",
     ToggleAll => "toggle-multiple",
+    Edit => "edit",
+    Export => "arrow-export",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

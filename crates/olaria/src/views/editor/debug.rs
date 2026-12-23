@@ -1,15 +1,16 @@
 //! Panels shown while debugging: variables, watch, call stack and breakpoints.
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
+        ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{Input, InputEvent, InputState},
+        menu::{ContextMenuExt as _, PopupMenuItem},
         scroll::ScrollableElement as _,
         v_flex,
     },
@@ -18,49 +19,87 @@ use gpui_kit::{
     px,
 };
 
+use super::{
+    ModuleList, RevealFile, ThreadList,
+    breakpoints::{BreakpointList, BreakpointsEvent},
+    immediate::Immediate,
+    variables::{VariableTree, variables_header},
+};
 use crate::{
+    actions::ToggleExternalCode,
     assets::AppIcon,
-    integrations::debugger::{Debugger, VariableRow},
+    integrations::debugger::{Debugger, Tree},
     theme::{accents, editor_background, ui},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebugPanelKind {
+    Autos,
     Locals,
     Watch,
     CallStack,
     Breakpoints,
+    Immediate,
+    Threads,
+    Modules,
 }
 
 impl DebugPanelKind {
-    pub const ALL: [Self; 4] = [Self::Locals, Self::Watch, Self::CallStack, Self::Breakpoints];
-}
+    /// The ones that open with the program. The others, only when asked for.
+    pub const ALL: [Self; 6] = [
+        Self::Autos,
+        Self::Locals,
+        Self::Watch,
+        Self::CallStack,
+        Self::Breakpoints,
+        Self::Immediate,
+    ];
 
-/// Request to show the line of a breakpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OpenBreakpoint(pub std::path::PathBuf, pub usize);
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Autos => "Automáticos",
+            Self::Locals => "Locais",
+            Self::Watch => "Inspeção",
+            Self::CallStack => "Pilha de chamadas",
+            Self::Breakpoints => "Pontos de interrupção",
+            Self::Immediate => "Imediata",
+            Self::Threads => "Threads",
+            Self::Modules => "Módulos",
+        }
+    }
+}
 
 pub struct DebugPanel {
     kind: DebugPanelKind,
+    /// Opened by the user, it stays when the program ends.
+    kept: bool,
     debugger: Entity<Debugger>,
+    /// The variables, in the panels that show them.
+    tree: Option<Entity<VariableTree>>,
+    immediate: Option<Entity<Immediate>>,
+    breakpoints: Option<Entity<BreakpointList>>,
+    /// "Threads" or "Módulos".
+    list: Option<AnyView>,
     expression: Entity<InputState>,
     focus_handle: FocusHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<OpenBreakpoint> for DebugPanel {}
+impl EventEmitter<BreakpointsEvent> for DebugPanel {}
+impl EventEmitter<RevealFile> for DebugPanel {}
 impl EventEmitter<PanelEvent> for DebugPanel {}
 
 impl DebugPanel {
     pub fn new(
         kind: DebugPanelKind,
+        kept: bool,
         debugger: Entity<Debugger>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let expression =
             cx.new(|cx| InputState::new(window, cx).placeholder("Adicionar expressão"));
-        let subscriptions = [
+        let mut subscriptions = vec![
             cx.observe(&debugger, |_, _, cx| cx.notify()),
             cx.subscribe_in(&expression, window, |this, input, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
@@ -70,101 +109,88 @@ impl DebugPanel {
                 }
             }),
         ];
+        let tree = match kind {
+            DebugPanelKind::Autos => Some(Tree::Autos),
+            DebugPanelKind::Locals => Some(Tree::Locals),
+            DebugPanelKind::Watch => Some(Tree::Watch),
+            _ => None,
+        };
+        let tree = tree.map(|tree| cx.new(|cx| VariableTree::new(tree, debugger.clone(), cx)));
+        let immediate = (kind == DebugPanelKind::Immediate)
+            .then(|| cx.new(|cx| Immediate::new(debugger.clone(), window, cx)));
+        let breakpoints = (kind == DebugPanelKind::Breakpoints)
+            .then(|| cx.new(|cx| BreakpointList::new(debugger.clone(), window, cx)));
+        subscriptions.extend(breakpoints.as_ref().map(|list| {
+            cx.subscribe(list, |_, _, event: &BreakpointsEvent, cx| cx.emit(event.clone()))
+        }));
+        let list = match kind {
+            DebugPanelKind::Threads => {
+                Some(cx.new(|cx| ThreadList::new(debugger.clone(), window, cx)).into())
+            }
+            DebugPanelKind::Modules => {
+                let modules = cx.new(|cx| ModuleList::new(debugger.clone(), window, cx));
+                subscriptions.push(cx.subscribe(&modules, |_, _, event: &RevealFile, cx| {
+                    cx.emit(event.clone());
+                }));
+                Some(modules.into())
+            }
+            _ => None,
+        };
         Self {
             kind,
+            kept,
             debugger,
+            tree,
+            immediate,
+            breakpoints,
+            list,
             expression,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
     }
 
+    pub fn breakpoints(&self) -> Option<&Entity<BreakpointList>> {
+        self.breakpoints.as_ref()
+    }
+
     pub fn kind(&self) -> DebugPanelKind {
         self.kind
     }
 
-    fn render_variables(&self, rows: Vec<VariableRow>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let removable = self.kind == DebugPanelKind::Watch;
-        let mono = cx.theme().mono_font_family.clone();
-        let render = |(index, row): (usize, VariableRow)| {
-            let VariableRow { variable, depth, path, expanded } = row;
-            let toggle = path.clone();
-            let chevron = Button::new(("expand", index))
-                .ghost()
-                .xsmall()
-                .icon(if expanded { IconName::ChevronDown } else { IconName::ChevronRight })
-                .accessibility_label(match expanded {
-                    true => format!("Recolher {path}"),
-                    false => format!("Expandir {path}"),
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.debugger.update(cx, |debugger, cx| debugger.toggle_variable(&toggle, cx));
-                }));
-            h_flex()
-                .h(ui(24.))
-                .px_2()
-                .gap_2()
-                .border_b_1()
-                .border_color(cx.theme().border.opacity(0.4))
-                .child(
-                    h_flex()
-                        .w(ui(260.))
-                        .flex_none()
-                        .pl(ui(16. * depth as f32))
-                        .child(
-                            div()
-                                .w(ui(22.))
-                                .flex_none()
-                                .when(variable.reference != 0, |slot| slot.child(chevron)),
-                        )
-                        .child(div().truncate().child(variable.name.clone())),
-                )
-                .child(
-                    div()
-                        .id(("value", index))
-                        .aria_label(format!("{path}: {}", variable.value))
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(mono.clone())
-                        .child(variable.value.replace('\n', " ")),
-                )
-                .child(
-                    div()
-                        .w(ui(220.))
-                        .flex_none()
-                        .truncate()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(variable.kind),
-                )
-                .when(removable && depth == 0, |line| {
-                    let expression = variable.name.clone();
-                    line.child(
-                        Button::new(("remove", index))
-                            .ghost()
-                            .xsmall()
-                            .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
-                            .accessibility_label(format!("Remover {expression}"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.debugger.update(cx, |debugger, cx| {
-                                    debugger.remove_watch(&expression, cx);
-                                });
-                            })),
-                    )
-                })
-                .into_any_element()
-        };
-        rows.into_iter().enumerate().map(render).collect()
+    /// Whether it stays when the program ends.
+    pub(super) fn is_kept(&self) -> bool {
+        self.kept
     }
 
     fn render_stack(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(stopped) = self.debugger.read(cx).stopped() else { return Vec::new() };
         let (frames, current) = (stopped.frames.clone(), stopped.frame);
+        let groups = !self.debugger.read(cx).options().show_external_code;
+        let is_external = |index: usize| {
+            frames.get(index).is_some_and(|frame| frame.source.is_none() && index != current)
+        };
+        // Only the first one of each run shows, for all of them.
+        let hidden: Vec<_> = (0..frames.len())
+            .map(|index| groups && is_external(index) && index > 0 && is_external(index - 1))
+            .collect();
+        let grouped: Vec<_> = (0..frames.len()).map(|at| groups && is_external(at)).collect();
         let render = |(index, frame): (usize, crate::integrations::debugger::Frame)| {
             let place = frame.source.as_ref().map(|(path, line)| {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name}, linha {}", line + 1)
             });
+            if grouped.get(index).copied().unwrap_or_default() {
+                return h_flex()
+                    .id(("external", index))
+                    .aria_label("[Código externo]")
+                    .h(ui(24.))
+                    .pl(ui(32.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child("[Código externo]")
+                    .test_support()
+                    .into_any_element();
+            }
             Button::new(("frame", index))
                 .ghost()
                 .w_full()
@@ -205,48 +231,9 @@ impl DebugPanel {
                 )
                 .into_any_element()
         };
-        frames.into_iter().enumerate().map(render).collect()
-    }
-
-    fn render_breakpoints(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let points = self.debugger.read(cx).breakpoints().to_vec();
-        let render = |(index, point): (usize, olaria_core::debug::breakpoint::Breakpoint)| {
-            let name = point.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let label = format!("{name}, linha {}", point.line + 1);
-            let open = OpenBreakpoint(point.path.clone(), point.line);
-            h_flex()
-                .h(ui(26.))
-                .px_2()
-                .gap_2()
-                .child(Icon::new(AppIcon::Breakpoint).small().text_color(accents(cx).breakpoint))
-                .child(
-                    Button::new(("breakpoint", index))
-                        .ghost()
-                        .xsmall()
-                        .label(label.clone())
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(open.clone()))),
-                )
-                .children(point.condition.clone().map(|condition| {
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("quando {condition}"))
-                }))
-                .child(div().flex_1())
-                .child(
-                    Button::new(("delete", index))
-                        .ghost()
-                        .xsmall()
-                        .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
-                        .accessibility_label(format!("Remover o ponto de {label}"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.debugger.update(cx, |debugger, cx| {
-                                debugger.toggle_breakpoint(&point.path, point.line, cx);
-                            });
-                        })),
-                )
-                .into_any_element()
-        };
-        points.into_iter().enumerate().map(render).collect()
+        let shown = frames.into_iter().enumerate();
+        let shown = shown.filter(|(index, _)| !hidden.get(*index).copied().unwrap_or_default());
+        shown.map(render).collect()
     }
 }
 
@@ -262,12 +249,7 @@ impl BasePanel for DebugPanel {
 
 impl Panel for DebugPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        SharedString::from(match self.kind {
-            DebugPanelKind::Locals => "Locais",
-            DebugPanelKind::Watch => "Inspeção",
-            DebugPanelKind::CallStack => "Pilha de chamadas",
-            DebugPanelKind::Breakpoints => "Pontos de interrupção",
-        })
+        SharedString::from(self.kind.label())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -280,34 +262,60 @@ impl Panel for DebugPanel {
 }
 
 impl Focusable for DebugPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match (&self.immediate, &self.breakpoints) {
+            (Some(immediate), _) => immediate.focus_handle(cx),
+            (_, Some(breakpoints)) => breakpoints.focus_handle(cx),
+            _ => self.focus_handle.clone(),
+        }
     }
 }
 
 impl Render for DebugPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(immediate) = &self.immediate {
+            return div().size_full().bg(editor_background(cx)).child(immediate.clone());
+        }
+        if let Some(breakpoints) = &self.breakpoints {
+            return div().size_full().bg(editor_background(cx)).child(breakpoints.clone());
+        }
+        if let Some(list) = &self.list {
+            let panel = div().size_full().bg(editor_background(cx));
+            return panel.track_focus(&self.focus_handle).child(list.clone());
+        }
         let debugger = self.debugger.read(cx);
         let reason = debugger.stopped().and_then(|stopped| stopped.reason.clone());
         let is_stopped = debugger.stopped().is_some();
+        let has_rows = match self.kind {
+            DebugPanelKind::Autos => !debugger.autos().is_empty(),
+            DebugPanelKind::Locals => !debugger.locals().is_empty(),
+            _ => !debugger.watched().is_empty(),
+        };
+        let tree = self.tree.clone().filter(|_| has_rows).map(IntoElement::into_any_element);
+        let has_tree = tree.is_some();
         let (rows, empty) = match self.kind {
-            DebugPanelKind::Locals => {
-                let rows = debugger.locals();
-                (self.render_variables(rows, cx), "Nenhuma variável aqui.")
+            DebugPanelKind::Autos => {
+                (tree.into_iter().collect(), "Nenhuma variável nesta linha nem na anterior.")
             }
+            DebugPanelKind::Locals => (tree.into_iter().collect(), "Nenhuma variável aqui."),
             DebugPanelKind::Watch => {
-                let rows = debugger.watched();
-                (self.render_variables(rows, cx), "Digite uma expressão para acompanhar o valor.")
+                (tree.into_iter().collect(), "Digite uma expressão para acompanhar o valor.")
             }
             DebugPanelKind::CallStack => (self.render_stack(cx), "Nenhuma chamada."),
-            DebugPanelKind::Breakpoints => {
-                (self.render_breakpoints(cx), "Clique na margem do código para criar um ponto.")
-            }
+            _ => (Vec::new(), ""),
         };
-        let needs_stop = matches!(self.kind, DebugPanelKind::Locals | DebugPanelKind::CallStack);
-        let empty =
-            if needs_stop && !is_stopped { "O programa está em execução." } else { empty };
-        v_flex()
+        let needs_stop = matches!(
+            self.kind,
+            DebugPanelKind::Autos | DebugPanelKind::Locals | DebugPanelKind::CallStack
+        );
+        let empty = match needs_stop && !is_stopped {
+            true if self.debugger.read(cx).is_active() => "O programa está em execução.",
+            true => "Inicie a depuração para ver os valores.",
+            false => empty,
+        };
+        let is_stack = self.kind == DebugPanelKind::CallStack;
+        let shows_external = self.debugger.read(cx).options().show_external_code;
+        let panel = v_flex()
             .size_full()
             .bg(editor_background(cx))
             .track_focus(&self.focus_handle)
@@ -334,6 +342,7 @@ impl Render for DebugPanel {
                     ),
                 )
             })
+            .when(has_tree, |panel| panel.child(variables_header(cx)))
             .map(|panel| match rows.is_empty() {
                 true => panel.child(
                     div().px_3().py_2().text_color(cx.theme().muted_foreground).child(empty),
@@ -341,6 +350,19 @@ impl Render for DebugPanel {
                 false => {
                     panel.child(v_flex().flex_1().min_h_0().overflow_y_scrollbar().children(rows))
                 }
-            })
+            });
+        // Always there, so the panel is one element in every case.
+        div().size_full().child(match is_stack {
+            false => panel.into_any_element(),
+            true => panel
+                .id("call-stack")
+                .context_menu(move |menu, _, _| {
+                    let item = PopupMenuItem::new("Mostrar código externo");
+                    menu.item(item.checked(shows_external).on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(ToggleExternalCode), cx);
+                    }))
+                })
+                .into_any_element(),
+        })
     }
 }

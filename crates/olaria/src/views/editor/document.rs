@@ -55,7 +55,7 @@ use super::{
     QuickScope, guides,
     lens::LensState,
     multi_edit::CursorMemory,
-    peek::{CodeTop, Peek},
+    peek::{CodeTop, Peek, Strip},
     refactoring::{RefactorRequest, RefactoringState},
     response::SendMarks,
     semantic::SemanticState,
@@ -65,12 +65,12 @@ use super::{
 };
 use crate::{
     actions::{
-        Chord, CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext,
-        FindPrevious, FindReferences, GoToBase, GoToImplementation, GoToMatchingBrace,
-        GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord, NextReference,
-        PeekDefinition, PreviousReference, RenameSymbol, ShowLensReferences, ShowTypeHierarchy,
-        StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
-        ToggleOutliningExpansion, ToggleWordWrap,
+        BreakpointCommand, ChangeBreakpoint, Chord, CollapseCurrentRegion, CollapseToDefinitions,
+        ExpandCurrentRegion, FindNext, FindPrevious, FindReferences, GoToBase, GoToImplementation,
+        GoToMatchingBrace, GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord,
+        NextReference, PeekDefinition, PreviousReference, RenameSymbol, RunToLine,
+        ShowLensReferences, ShowTypeHierarchy, StepIntoCall, StopHidingCurrent, StopOutlining,
+        ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion, ToggleWordWrap,
     },
     assets::AppIcon,
     theme::{code_size, ui},
@@ -181,10 +181,16 @@ pub struct DocumentPanel {
     pub(super) signature: SignatureState,
     pub(super) refactoring: RefactoringState,
     pub(super) peek: Option<Peek>,
+    /// The settings of a breakpoint, below its line.
+    pub(super) strip: Option<Strip>,
+    /// The line where the program is stopped here, and its calls.
+    calls: (usize, Vec<String>),
     pub(super) lens: LensState,
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
     pub(super) code_top: CodeTop,
+    /// Drawn over the code, as the DataTips.
+    over_code: Vec<gpui_kit::AnyView>,
     /// `Alt+F1` is down in this tab.
     holding_hints: bool,
     /// Set when the C# server wrote the file to show code that is not in the solution. It cannot
@@ -298,9 +304,12 @@ impl DocumentPanel {
             signature: SignatureState::new(saved.len()),
             refactoring: RefactoringState::default(),
             peek: None,
+            strip: None,
+            calls: Default::default(),
             lens: LensState::new(),
             navigable: None,
             code_top: CodeTop::default(),
+            over_code: Vec::new(),
             holding_hints: false,
             metadata,
             document,
@@ -326,6 +335,12 @@ impl DocumentPanel {
     pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.document.set_path(path);
         cx.emit(PanelEvent::LayoutChanged);
+        cx.notify();
+    }
+
+    /// Something to draw over the code, like what the debugger shows.
+    pub fn add_over_code(&mut self, view: impl Into<gpui_kit::AnyView>, cx: &mut Context<Self>) {
+        self.over_code.push(view.into());
         cx.notify();
     }
 
@@ -929,7 +944,11 @@ impl Render for DocumentPanel {
             .map(|panel| match &self.split {
                 Some(split) => panel.child({
                     let over = div().absolute().size_full().children(lenses);
-                    split.render(&self.editor, over.child(self.render_peek(cx)), cx)
+                    split.render(
+                        &self.editor,
+                        over.child(self.render_peek(cx)).children(self.over_code.clone()),
+                        cx,
+                    )
                 }),
                 None => panel.child(
                     div()
@@ -974,6 +993,7 @@ impl Render for DocumentPanel {
                         )
                         .children(lenses)
                         .child(self.render_peek(cx))
+                        .children(self.over_code.clone())
                         .children(sticky)
                         // Clear of the scrollbar, with its marks.
                         .children(
@@ -995,6 +1015,8 @@ fn code_context_menu(
     menu: NativeMenu,
     capabilities: gpui_kit::base::input::InputContextMenuCapabilities,
     refactorings: &[Refactoring],
+    row: Option<usize>,
+    calls: &(usize, Vec<String>),
 ) -> NativeMenu {
     let editable = !capabilities.is_disabled() && !capabilities.is_readonly();
     let mut menu = menu
@@ -1006,8 +1028,17 @@ fn code_context_menu(
         let action = MenuChord(Chord::Refactor(*refactoring));
         menu = menu.menu(refactoring.label(), Box::new(action));
     }
-    menu.separator()
-        .menu("Ir para Definição", Box::new(input::GoToDefinition))
+    menu = menu.separator();
+    if let Some(row) = row {
+        menu = menu.menu("Executar até o Cursor", Box::new(RunToLine(row)));
+        // Where the program is stopped: which one of the calls to go into.
+        let calls = calls.1.iter().enumerate().filter(|_| calls.0 == row);
+        for (index, name) in calls {
+            menu = menu.menu(format!("Entrar em {name}"), Box::new(StepIntoCall(index)));
+        }
+        menu = menu.separator();
+    }
+    menu.menu("Ir para Definição", Box::new(input::GoToDefinition))
         .menu("Espiar Definição", Box::new(PeekDefinition))
         .menu("Ir para Implementação", Box::new(GoToImplementation))
         .menu("Ir para Base", Box::new(GoToBase))
@@ -1036,14 +1067,42 @@ pub(super) struct ViewParts {
 }
 
 impl DocumentPanel {
+    pub fn set_calls(&mut self, line: usize, calls: Vec<String>) {
+        self.calls = (line, calls);
+    }
+
+    /// The menu of the margin.
+    fn breakpoint_menu(&self, menu: NativeMenu, line: usize) -> NativeMenu {
+        let item = |menu: NativeMenu, label: &'static str, command| {
+            menu.menu(label, Box::new(ChangeBreakpoint { line, command }))
+        };
+        let Some(enabled) = self.breakpoint_state(line) else {
+            let menu = item(menu, "Inserir ponto de interrupção", BreakpointCommand::Toggle);
+            return item(menu, "Inserir ponto com condição...", BreakpointCommand::Settings);
+        };
+        let state = if enabled { "Desabilitar ponto" } else { "Habilitar ponto" };
+        let menu = item(menu, "Excluir ponto de interrupção", BreakpointCommand::Toggle);
+        let menu = item(menu, state, BreakpointCommand::Enable).separator();
+        let menu = item(menu, "Condições e ações...", BreakpointCommand::Settings);
+        item(menu, "Editar rótulos...", BreakpointCommand::Labels)
+    }
+
     /// The editor's usual menu and, in the empty area after a line, the column guide items.
     fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
         let editor = self.editor.read(cx);
+        if let Some((InputHitArea::Gutter { .. }, Some(row))) =
+            editor.context_menu_hit().map(|hit| (hit.area, hit.row))
+            && self.document.path().extension().is_some_and(|it| it == "cs")
+        {
+            return self.breakpoint_menu(menu, row);
+        }
         let mut menu = match self.navigable.as_ref().is_some_and(|ready| ready(cx)) {
             true => code_context_menu(
                 menu,
                 editor.context_menu_capabilities(),
                 self.offered_refactorings(),
+                editor.context_menu_hit().and_then(|hit| hit.row),
+                &self.calls,
             ),
             false => default_context_menu(menu, editor.context_menu_capabilities()),
         };

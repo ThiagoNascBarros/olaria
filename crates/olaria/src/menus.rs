@@ -16,7 +16,10 @@ use crate::{
     actions::*,
     assets::AppIcon,
     theme::{APP_SCALES, EDITOR_ZOOMS, accents},
-    views::menu_bar::{Entry, MenuDefinition},
+    views::{
+        editor::DebugPanelKind,
+        menu_bar::{Entry, MenuDefinition},
+    },
 };
 
 pub const NAMES: [&str; 9] = [
@@ -44,6 +47,11 @@ pub struct MenuState {
     pub word_wrap: bool,
     /// Whether the tab with the focus has outlining on (Ctrl+M, Ctrl+P turns it off).
     pub outlining: bool,
+    pub is_debugging: bool,
+    /// The calls of the line where the program is stopped.
+    pub calls: Vec<String>,
+    /// The program "Reanexar" goes back to.
+    pub attached: Option<String>,
 }
 
 /// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
@@ -783,8 +791,41 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
             item(AppIcon::PlayCircle, green, "Iniciar sem depurar", Box::new(Run)),
             item(AppIcon::Fire, clay, "Iniciar com Hot Reload", Box::new(Watch)),
-            item(AppIcon::Pause, blue, "Pausar", Box::new(Pause)),
+            entry(
+                AppIcon::Pause,
+                blue,
+                "Interromper tudo",
+                Box::new(Pause),
+                !state.is_debugging,
+                false,
+            ),
             item(AppIcon::Stop, red, "Parar", Box::new(Stop)),
+            line(),
+            item(
+                AppIcon::PlugConnected,
+                blue,
+                "Anexar ao Processo...",
+                Box::new(crate::actions::AttachToProcess),
+            ),
+            entry(
+                AppIcon::PlugConnected,
+                blue,
+                &match &state.attached {
+                    Some(name) => format!("Reanexar a {name}"),
+                    None => "Reanexar ao Processo".to_owned(),
+                },
+                Box::new(crate::actions::ReattachToProcess),
+                state.attached.is_none(),
+                false,
+            ),
+            entry(
+                AppIcon::PlugDisconnected,
+                gray,
+                "Desanexar Tudo",
+                Box::new(crate::actions::DetachAll),
+                !state.is_debugging,
+                false,
+            ),
             line(),
             submenu(
                 AppIcon::Console,
@@ -799,9 +840,63 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::StepOver, blue, "Contornar", Box::new(StepOver)),
             item(AppIcon::StepInto, blue, "Intervir", Box::new(StepInto)),
             item(AppIcon::StepOut, blue, "Sair do método", Box::new(StepOut)),
+            submenu(
+                AppIcon::StepInto,
+                blue,
+                "Entrar em específico".into(),
+                step_targets(&state.calls, blue),
+            ),
+            item(
+                AppIcon::RunTo,
+                green,
+                "Executar até o cursor",
+                Box::new(crate::actions::RunToCursor),
+            ),
+            item(
+                AppIcon::RunTo,
+                green,
+                "Forçar execução até o cursor",
+                Box::new(crate::actions::ForceRunToCursor),
+            ),
+            submenu(
+                AppIcon::Settings,
+                gray,
+                "Opções de depuração".into(),
+                debug_options(settings.debugger, gray),
+            ),
             line(),
             item(AppIcon::Record, red, "Alternar ponto de interrupção", Box::new(ToggleBreakpoint)),
-            item(AppIcon::Filter, red, "Condição do ponto...", Box::new(EditCondition)),
+            chord(
+                AppIcon::Filter,
+                red,
+                "Condições e ações do ponto...",
+                "Alt+F9, C",
+                Chord::BreakpointCondition,
+                !state.has_editor,
+            ),
+            item(
+                AppIcon::BreakpointDisabled,
+                red,
+                "Habilitar ou desabilitar ponto",
+                Box::new(crate::actions::ToggleBreakpointEnabled),
+            ),
+            chord(
+                AppIcon::Record,
+                red,
+                "Novo ponto de interrupção de função...",
+                "Ctrl+K, B",
+                Chord::FunctionBreakpoint,
+                !state.has_editor,
+            ),
+            item(
+                AppIcon::Delete,
+                gray,
+                "Excluir todos os pontos",
+                Box::new(crate::actions::DeleteAllBreakpoints),
+            ),
+            item(AppIcon::Eye, blue, "Inspeção Rápida", Box::new(crate::actions::QuickWatch)),
+            line(),
+            submenu(AppIcon::PanelBottom, gray, "Janelas".into(), debug_windows(state, blue, red)),
         ],
         vec![
             item(AppIcon::Beaker, blue, "Gerenciador de Testes", Box::new(ShowTests)),
@@ -879,6 +974,99 @@ fn entry(
 ) -> Entry {
     let label = SharedString::from(label.to_owned());
     Entry::Item { icon, color, label, action, disabled, checked }
+}
+
+fn chord(
+    icon: AppIcon,
+    color: Hsla,
+    label: &str,
+    keys: &str,
+    chord: Chord,
+    disabled: bool,
+) -> Entry {
+    Entry::Chord {
+        icon,
+        color,
+        label: SharedString::from(label.to_owned()),
+        keys: SharedString::from(keys.to_owned()),
+        action: Box::new(MenuChord(chord)),
+        disabled,
+    }
+}
+
+/// Depurar › Entrar em específico.
+fn step_targets(calls: &[String], blue: Hsla) -> Vec<Entry> {
+    let call = |(index, name): (usize, &String)| {
+        let action = Box::new(crate::actions::StepIntoCall(index));
+        entry(AppIcon::StepInto, blue, name, action, false, false)
+    };
+    if calls.is_empty() {
+        let action = Box::new(crate::actions::StepIntoCall(0));
+        return vec![entry(AppIcon::StepInto, blue, "Nenhuma chamada aqui", action, true, false)];
+    }
+    calls.iter().enumerate().map(call).collect()
+}
+
+/// Options › Depuração, as in Visual Studio.
+fn debug_options(
+    options: olaria_core::config::settings::DebuggerOptions,
+    gray: Hsla,
+) -> Vec<Entry> {
+    let check = |label: &str, action: Box<dyn Action>, checked: bool| {
+        entry(AppIcon::Settings, gray, label, action, false, checked)
+    };
+    vec![
+        check(
+            "Habilitar Apenas Meu Código",
+            Box::new(crate::actions::ToggleJustMyCode),
+            options.just_my_code,
+        ),
+        check(
+            "Passar por cima de propriedades e operadores",
+            Box::new(crate::actions::ToggleStepOverProperties),
+            options.skip_properties,
+        ),
+        check(
+            "Mostrar código externo na pilha",
+            Box::new(crate::actions::ToggleExternalCode),
+            options.show_external_code,
+        ),
+    ]
+}
+
+/// Depurar › Janelas.
+fn debug_windows(state: &MenuState, blue: Hsla, red: Hsla) -> Vec<Entry> {
+    use DebugPanelKind::{
+        Autos, Breakpoints, CallStack, Immediate, Locals, Modules, Threads, Watch,
+    };
+    let disabled = !state.has_editor;
+    let window = |icon, color, kind: DebugPanelKind| {
+        let action = Box::new(crate::actions::ShowDebugWindow(kind));
+        entry(icon, color, kind.label(), action, disabled, false)
+    };
+    let by_chord = |icon, kind: DebugPanelKind, keys| {
+        chord(icon, blue, kind.label(), keys, Chord::DebugWindow(kind), disabled)
+    };
+    vec![
+        window(AppIcon::Record, red, Breakpoints),
+        window(AppIcon::Console, blue, Immediate),
+        Entry::Separator,
+        by_chord(AppIcon::Flash, Autos, "Ctrl+Alt+V, A"),
+        by_chord(AppIcon::Braces, Locals, "Ctrl+Alt+V, L"),
+        by_chord(AppIcon::Eye, Watch, "Ctrl+Alt+W, 1"),
+        window(AppIcon::Layer, blue, CallStack),
+        window(AppIcon::Flag, blue, Threads),
+        chord(
+            AppIcon::Organization,
+            blue,
+            "Pilhas paralelas",
+            "Ctrl+Shift+D, S",
+            Chord::ParallelStacks,
+            disabled,
+        ),
+        Entry::Separator,
+        window(AppIcon::Library, blue, Modules),
+    ]
 }
 
 /// Options › Editor de Texto › Barras de rolagem, as in Visual Studio.

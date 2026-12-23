@@ -13,32 +13,63 @@ use olaria_core::{
 };
 
 use super::{
-    DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorConfigEvent, EditorConfigPanel,
-    EditorEvent, EditorView, GitEvent, OpenBreakpoint, PackagesEvent, PackagesPanel,
-    ProjectPropertiesPanel, PropertiesEvent, QuickScope, ResponsePanel, TerminalCommand,
-    TerminalEvent, TerminalPanel,
+    Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind, DiffPanel,
+    DiffSource, EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExplorerCommand,
+    ExportCsv, GitEvent, PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel,
+    PropertiesEvent, QuickScope, ResponsePanel, RevealFile, Target, TargetKind, TerminalCommand,
+    TerminalEvent, TerminalPanel, VisualizerPanel,
 };
 
 impl EditorView {
-    /// Adds the debugging panels, or removes them.
+    /// Adds the debugging panels, or removes them. The ones the user opened before stay.
     pub fn set_debugging(&mut self, debugging: bool, window: &mut Window, cx: &mut Context<Self>) {
-        for (panel, _) in std::mem::take(&mut self.debug_panels) {
-            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
-        }
-        for kind in DebugPanelKind::ALL.into_iter().filter(|_| debugging) {
-            let panel = cx.new(|cx| DebugPanel::new(kind, self.debugger.clone(), window, cx));
-            let subscription =
-                cx.subscribe(&panel, |_, _, OpenBreakpoint(path, line): &OpenBreakpoint, cx| {
-                    let line = u32::try_from(*line).unwrap_or_default();
-                    cx.emit(EditorEvent::OpenAt(path.clone(), (line, 0)));
-                });
-            self.dock.update(cx, |dock, cx| {
-                let handle = panel_handle(panel.clone());
-                dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
-            });
-            self.debug_panels.push((panel, subscription));
+        if debugging {
+            for kind in DebugPanelKind::ALL {
+                self.debug_panel(kind, false, window, cx);
+            }
+        } else {
+            let panels = std::mem::take(&mut self.debug_panels);
+            let (kept, gone): (Vec<_>, Vec<_>) =
+                panels.into_iter().partition(|(panel, _)| panel.read(cx).is_kept());
+            self.debug_panels = kept;
+            for (panel, _) in gone {
+                self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+            }
         }
         cx.notify();
+    }
+
+    /// A panel of the debugger, created if it is not there. `kept`: also without debugging.
+    fn debug_panel(
+        &mut self,
+        kind: DebugPanelKind,
+        kept: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DebugPanel> {
+        let open = self.debug_panels.iter().find(|(panel, _)| panel.read(cx).kind() == kind);
+        if let Some((panel, _)) = open {
+            return panel.clone();
+        }
+        let panel = cx.new(|cx| DebugPanel::new(kind, kept, self.debugger.clone(), window, cx));
+        let revealing = cx.subscribe(&panel, |_, _, RevealFile(path): &RevealFile, cx| {
+            let (kind, path) = (TargetKind::File, path.clone());
+            let target = Target { kind, path, project: None, name: None };
+            cx.emit(EditorEvent::ExplorerCommand(ExplorerCommand::OpenInFileManager, target));
+        });
+        let subscription = cx.subscribe(&panel, |_, _, event: &BreakpointsEvent, cx| match event {
+            BreakpointsEvent::Open(path, line) => {
+                let line = u32::try_from(*line).unwrap_or_default();
+                cx.emit(EditorEvent::OpenAt(path.clone(), (line, 0)));
+            }
+            event => cx.emit(EditorEvent::Breakpoints(event.clone())),
+        });
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
+        });
+        self.debug_panels.push((panel.clone(), [subscription, revealing]));
+        panel
     }
 
     pub fn show_debug_panel(
@@ -47,10 +78,94 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut panels = self.debug_panels.iter();
-        if let Some((panel, _)) = panels.find(|(panel, _)| panel.read(cx).kind() == kind) {
-            self.show_panel(&panel.clone(), DockPlacement::Bottom, window, cx);
+        let is_debugging = self.debugger.read(cx).is_active();
+        let panel = self.debug_panel(kind, !is_debugging, window, cx);
+        self.show_panel(&panel, DockPlacement::Bottom, window, cx);
+        if kind == DebugPanelKind::Immediate {
+            let focus = panel.focus_handle(cx);
+            focus.focus(window, cx);
         }
+    }
+
+    /// Shows a text or a collection of the program in a tab: always the same one for each
+    /// expression.
+    pub fn show_visualizer(
+        &mut self,
+        title: gpui_kit::SharedString,
+        visual: crate::integrations::debugger::Visual,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.visualizers.retain(|(panel, _)| panel.upgrade().is_some());
+        let mut open = self.visualizers.iter().filter_map(|(panel, _)| panel.upgrade());
+        if let Some(panel) = open.find(|panel| *panel.read(cx).expression() == title) {
+            panel.update(cx, |panel, cx| panel.show(visual, window, cx));
+            return self.show_panel(&panel, DockPlacement::Center, window, cx);
+        }
+        let panel = cx.new(|cx| VisualizerPanel::new(title, visual, window, cx));
+        let subscription = cx.subscribe(&panel, |_, _, ExportCsv(name, text): &ExportCsv, cx| {
+            cx.emit(EditorEvent::ExportCsv(name.clone(), text.clone()));
+        });
+        self.visualizers.push((panel.downgrade(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// The list in "Pontos de Interrupção", in front.
+    pub fn show_breakpoints(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<BreakpointList>> {
+        self.show_debug_panel(DebugPanelKind::Breakpoints, window, cx);
+        let mut panels = self.debug_panels.iter();
+        panels.find_map(|(panel, _)| panel.read(cx).breakpoints().cloned())
+    }
+
+    /// "Pilhas Paralelas": the tab with the stacks of all threads.
+    pub fn show_parallel_stacks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.parallel_stacks.as_ref().and_then(|panel| panel.upgrade());
+        let panel = open.unwrap_or_else(|| {
+            let panel = cx.new(|cx| ParallelStacksPanel::new(self.debugger.clone(), cx));
+            self.parallel_stacks = Some(panel.downgrade());
+            self.dock.update(cx, |dock, cx| {
+                let handle = panel_handle(panel.clone());
+                dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+            });
+            panel
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel.focus_handle(cx).focus(window, cx);
+    }
+
+    /// "Anexar ao Processo": the tab with the running programs.
+    pub fn show_attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.attach.as_ref().and_then(|(panel, _)| panel.upgrade()) {
+            panel.update(cx, |panel, cx| panel.refresh(cx));
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return panel.focus_handle(cx).focus(window, cx);
+        }
+        let projects = self.solution().projects();
+        let projects = projects.iter().map(|project| project.name.clone()).collect();
+        let panel = cx.new(|cx| AttachPanel::new(projects, window, cx));
+        let subscription = cx.subscribe(&panel, |_, _, Attach(process): &Attach, cx| {
+            cx.emit(EditorEvent::Attach(process.clone()));
+        });
+        self.attach = Some((panel.downgrade(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel.focus_handle(cx).focus(window, cx);
+    }
+
+    /// The open visualizers, for the tests.
+    pub fn visualizers(&self) -> Vec<Entity<VisualizerPanel>> {
+        self.visualizers.iter().filter_map(|(panel, _)| panel.upgrade()).collect()
     }
 
     pub fn set_git(

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::layout::DocumentLayout;
 use crate::{
-    debug::breakpoint::Breakpoint,
+    debug::{breakpoint::Breakpoint, eval::PinnedTip},
     editing::document::hash,
     files::remap,
     support::fs::{read_json, write_atomic, write_json},
@@ -22,6 +22,9 @@ pub struct Session {
     pub active: Option<PathBuf>,
     pub run: RunChoice,
     pub breakpoints: Vec<Breakpoint>,
+    /// DataTips fixed in the code.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tips: Vec<PinnedTip>,
     /// How the tabs were arranged. Sessions saved before it open every tab in one group.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<DocumentLayout>,
@@ -46,8 +49,10 @@ impl Session {
         self.documents.iter_mut().for_each(|document| moved(&mut document.path));
         self.active.iter_mut().for_each(moved);
         self.run.project.iter_mut().for_each(moved);
+        self.run.several.iter_mut().for_each(|item| moved(&mut item.project));
         self.unloaded.iter_mut().for_each(moved);
         self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
+        self.tips.iter_mut().for_each(|tip| moved(&mut tip.path));
         self.bookmarks.remap_paths(from, to);
         if let Some(layout) = &mut self.layout {
             layout.remap_paths(from, to);
@@ -59,6 +64,8 @@ impl Session {
         self.documents.retain(|document| !document.path.starts_with(path));
         self.active = self.active.take().filter(|active| !active.starts_with(path));
         self.breakpoints.retain(|point| !point.path.starts_with(path));
+        self.tips.retain(|tip| !tip.path.starts_with(path));
+        self.run.several.retain(|item| !item.project.starts_with(path));
         self.bookmarks.forget_under(path);
         if let Some(layout) = &mut self.layout {
             layout.forget_under(path);
@@ -74,6 +81,36 @@ pub enum StartupMode {
     Single,
     /// The project of the file being edited, as Visual Studio's "Seleção atual".
     CurrentSelection,
+    /// The projects in `RunChoice::several`, together.
+    Multiple,
+}
+
+/// What Start does with one of several startup projects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StartupAction {
+    #[default]
+    None,
+    Start,
+    StartWithoutDebugging,
+}
+
+impl StartupAction {
+    pub const ALL: [Self; 3] = [Self::None, Self::Start, Self::StartWithoutDebugging];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Nenhum",
+            Self::Start => "Iniciar",
+            Self::StartWithoutDebugging => "Iniciar sem depurar",
+        }
+    }
+}
+
+/// One of several startup projects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupProject {
+    pub project: PathBuf,
+    pub action: StartupAction,
 }
 
 /// What the Start button runs.
@@ -82,6 +119,9 @@ pub enum StartupMode {
 pub struct RunChoice {
     pub project: Option<PathBuf>,
     pub startup: StartupMode,
+    /// What to do with each project under [`StartupMode::Multiple`], in the order they start.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub several: Vec<StartupProject>,
     pub profile: Option<String>,
     /// Read by older versions; [`RunChoice::configuration`] takes its place.
     pub release: bool,
@@ -103,6 +143,12 @@ impl RunChoice {
         let platform =
             self.platform.clone().unwrap_or_else(|| crate::dotnet::configs::ANY_CPU.to_owned());
         crate::dotnet::configs::BuildConfig { configuration, platform }
+    }
+
+    /// The projects that start together, or nothing in the other modes.
+    pub fn started_together(&self) -> impl Iterator<Item = &StartupProject> {
+        let is_multiple = self.startup == StartupMode::Multiple;
+        self.several.iter().filter(move |item| is_multiple && item.action != StartupAction::None)
     }
 
     pub fn set_build_config(&mut self, config: &crate::dotnet::configs::BuildConfig) {
@@ -233,6 +279,25 @@ mod tests {
     }
 
     #[test]
+    fn several_projects_start_together_only_in_their_mode() {
+        let item = |name: &str, action| StartupProject { project: name.into(), action };
+        let mut choice = RunChoice {
+            several: vec![
+                item("/p/Api.csproj", StartupAction::Start),
+                item("/p/Cli.csproj", StartupAction::None),
+                item("/p/Worker.csproj", StartupAction::StartWithoutDebugging),
+            ],
+            ..RunChoice::default()
+        };
+        assert_eq!(choice.started_together().count(), 0);
+        choice.startup = StartupMode::Multiple;
+        let names: Vec<_> = choice.started_together().map(|item| item.project.clone()).collect();
+        assert_eq!(names, [PathBuf::from("/p/Api.csproj"), "/p/Worker.csproj".into()]);
+        let saved = serde_json::to_string(&choice).unwrap();
+        assert_eq!(serde_json::from_str::<RunChoice>(&saved).unwrap(), choice);
+    }
+
+    #[test]
     fn set_startup_changes_the_project_and_takes_the_first_profile() {
         let mut choice = RunChoice { profile: Some("https".into()), ..Default::default() };
         set_startup(&mut choice, Path::new("/p/Api/Api.csproj"), &["http".into(), "https".into()]);
@@ -243,7 +308,7 @@ mod tests {
 
     #[test]
     fn remap_paths_moves_documents_run_and_breakpoints() {
-        let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
+        let point = |path: &str| Breakpoint::at(path, 1);
         let mut session = Session {
             documents: vec![
                 OpenDocument {
@@ -276,7 +341,7 @@ mod tests {
 
     #[test]
     fn forget_under_drops_documents_and_breakpoints_inside() {
-        let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
+        let point = |path: &str| Breakpoint::at(path, 1);
         let document = |path: &str| OpenDocument {
             path: path.into(),
             cursor: (0, 0),
@@ -311,7 +376,7 @@ mod tests {
             }],
             active: Some("/a/Program.cs".into()),
             run: RunChoice { release: true, ..Default::default() },
-            breakpoints: vec![Breakpoint { path: "/a/B.cs".into(), line: 4, condition: None }],
+            breakpoints: vec![Breakpoint::at("/a/B.cs", 4)],
             layout: Some(DocumentLayout {
                 root: crate::config::layout::LayoutNode::Group {
                     tabs: vec![crate::config::layout::TabEntry::new("/a/Program.cs")],

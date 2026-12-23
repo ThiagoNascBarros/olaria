@@ -1,13 +1,16 @@
 //! The Olaria window: wires the screens' events to the backend.
 
 mod apis;
+mod attach;
 mod autosave;
+mod breakpoints;
 mod cleanup;
 mod clipboard;
 mod closing;
 mod compare;
 mod configs;
 mod debug;
+mod debugger_actions;
 mod definitions;
 mod delete;
 mod dependencies;
@@ -35,6 +38,7 @@ mod rename;
 mod render;
 mod replace;
 mod run;
+mod run_to;
 mod sdk;
 mod session;
 mod solution_projects;
@@ -115,6 +119,8 @@ pub struct Workspace {
     menu_bar: Entity<MenuBar>,
     /// System terminal, looked up once.
     system_terminal: Option<SystemTerminal>,
+    /// The last process the debugger was attached to.
+    attached: Option<olaria_core::debug::reattach::Attached>,
     auto_saves: autosave::Scheduled,
     start: Entity<StartView>,
     new_project: Option<Open<NewProjectView>>,
@@ -233,6 +239,7 @@ impl Workspace {
             screen: Screen::Start,
             menu_bar,
             system_terminal: SystemTerminal::find(),
+            attached: None,
             auto_saves: HashMap::new(),
             start,
             new_project: None,
@@ -343,6 +350,11 @@ impl Workspace {
                 if let Some(tab) = tab {
                     self.attach_language(&tab, cx);
                 }
+            }
+            EditorEvent::Breakpoints(event) => self.on_breakpoints_event(event, window, cx),
+            EditorEvent::Attach(process) => self.attach(process, window, cx),
+            EditorEvent::ExportCsv(name, text) => {
+                self.export_csv(name, text.clone(), window, cx);
             }
             EditorEvent::Hierarchy(event) => self.on_hierarchy_event(editor, event, window, cx),
             EditorEvent::Api(view, event) => self.on_api_event(editor, view, event, window, cx),

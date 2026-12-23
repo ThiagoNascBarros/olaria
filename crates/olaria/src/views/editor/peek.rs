@@ -26,14 +26,19 @@ use gpui_kit::{
 };
 use olaria_core::{
     config::settings::{EditorOptions, EditorVisuals, ScrollbarMode},
+    debug::breakpoint::Breakpoint,
     editing::{document::Document, editorconfig::EditorStyle},
 };
 
-use super::{DocumentEvent, DocumentPanel, mirror};
+use super::{
+    BreakpointSettings, BreakpointSettingsEvent, DocumentEvent, DocumentPanel, breakpoint_settings,
+    mirror,
+};
 use crate::{
     actions::{ClosePeek, PromotePreview},
     assets::AppIcon,
-    theme::{editor_background, ui},
+    integrations::debugger::Debugger,
+    theme::{editor_background, ui, ui_px},
 };
 
 /// Height of a peek, in lines of the code around it.
@@ -473,18 +478,19 @@ pub(super) struct Peek {
     _events: Subscription,
 }
 
-/// The rows without text: below the line of a peek and above each member with CodeLens.
+/// The rows without text: below the line of what is shown between the lines and above each member with CodeLens.
 struct Room {
-    peek: Option<usize>,
+    /// The line and how many rows below it, for the peek and the settings of a breakpoint.
+    inlays: Vec<(usize, usize)>,
     lenses: Vec<u32>,
 }
 
 impl SpacerProvider for Room {
     fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
-        let peek = self.peek.filter(|line| lines.contains(line));
+        let inlays = self.inlays.iter().filter(|(line, _)| lines.contains(line));
         let lenses = self.lenses.iter().map(|line| *line as usize);
         let lenses = lenses.filter(|line| lines.contains(line)).map(|line| Spacer::above(line, 1));
-        peek.map(|line| Spacer::below(line, ROWS)).into_iter().chain(lenses).collect()
+        inlays.map(|(line, rows)| Spacer::below(*line, *rows)).chain(lenses).collect()
     }
 }
 
@@ -532,6 +538,7 @@ impl DocumentPanel {
     ) -> Option<Entity<PeekView>> {
         let line = self.cursor(cx).0 - 1;
         let line_height = self.editor.read(cx).line_height()?;
+        self.close_breakpoint_settings(window, cx);
         let visuals = self.visual_options().clone();
         let view = cx.new(|cx| PeekView::new(&visuals, line_height, cx));
         let events =
@@ -555,9 +562,10 @@ impl DocumentPanel {
     }
 
     pub(super) fn make_room(&self, cx: &mut Context<Self>) {
-        let peek = self.peek.as_ref().map(|peek| peek.line as usize);
+        let mut inlays: Vec<_> = self.peek.iter().map(|peek| (peek.line as usize, ROWS)).collect();
+        inlays.extend(self.strip.iter().map(|strip| (strip.line, strip.rows)));
         let lenses = self.lens.lines();
-        let room = (peek.is_some() || !lenses.is_empty()).then_some(Room { peek, lenses });
+        let room = (!inlays.is_empty() || !lenses.is_empty()).then_some(Room { inlays, lenses });
         self.editor.update(cx, |editor, cx| {
             editor.set_spacer_provider(room.map(|room| Rc::new(room) as Rc<_>), cx);
         });
@@ -584,19 +592,76 @@ impl DocumentPanel {
                 .absolute()
                 .size_full(),
         );
-        let place = self.peek.as_ref().and_then(|peek| {
+        let peek = self
+            .peek
+            .as_ref()
+            .map(|peek| (peek.line as usize, ROWS, gpui_kit::AnyView::from(peek.view.clone())));
+        let strip =
+            self.strip.as_ref().map(|strip| (strip.line, strip.rows, strip.view.clone().into()));
+        let place = |(line, rows, view): (usize, usize, gpui_kit::AnyView)| {
             let editor = self.editor.read(cx);
-            let (line, height) = (peek.line as usize, editor.line_height()?);
+            let height = editor.line_height()?;
             let map = editor.display_map();
-            let rows = map.buffer_line_to_display_row(line)
+            let row = map.buffer_line_to_display_row(line)
                 + map.visible_wrap_row_count_for_buffer_line(line);
             let padding = editor.input_bounds().top() - self.code_top.get()?.y;
-            let top = padding + height * rows as f32 + editor.scroll_offset().y;
-            Some((top, height * ROWS as f32, peek.view.clone()))
-        });
-        layer.children(place.map(|(top, height, view)| {
+            let top = padding + height * row as f32 + editor.scroll_offset().y;
+            Some((top, height * rows as f32, view))
+        };
+        let places = [peek, strip].into_iter().flatten().filter_map(place);
+        layer.children(places.map(|(top, height, view)| {
             // Clear of the scrollbar.
             div().absolute().top(top).h(height).left_0().right(ui(SCROLLBAR)).child(view)
         }))
+    }
+}
+
+/// The settings of a breakpoint, below its line.
+pub(super) struct Strip {
+    view: Entity<BreakpointSettings>,
+    line: usize,
+    rows: usize,
+    _events: Subscription,
+}
+
+impl DocumentPanel {
+    /// Shows the settings of a breakpoint below its line, in place of what was open there.
+    pub fn show_breakpoint_settings(
+        &mut self,
+        debugger: &Entity<Debugger>,
+        point: &Breakpoint,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(line_height) = self.editor.read(cx).line_height() else { return };
+        self.close_peek(window, cx);
+        let rows = (ui_px(breakpoint_settings::HEIGHT, cx) / line_height).ceil() as usize;
+        let view = cx.new(|cx| BreakpointSettings::new(debugger.clone(), point, window, cx));
+        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+            BreakpointSettingsEvent::Close => this.close_breakpoint_settings(window, cx),
+            BreakpointSettingsEvent::Moved(line) => {
+                if let Some(strip) = &mut this.strip {
+                    strip.line = *line;
+                    this.make_room(cx);
+                    cx.notify();
+                }
+            }
+        });
+        self.strip = Some(Strip { view: view.clone(), line: point.line, rows, _events: events });
+        self.make_room(cx);
+        window.defer(cx, move |window, cx| {
+            view.update(cx, |view, cx| view.focus_first(window, cx));
+        });
+        cx.notify();
+    }
+
+    pub fn close_breakpoint_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(strip) = self.strip.take() else { return };
+        self.make_room(cx);
+        if strip.view.focus_handle(cx).contains_focused(window, cx) || window.focused(cx).is_none()
+        {
+            self.focus(window, cx);
+        }
+        cx.notify();
     }
 }

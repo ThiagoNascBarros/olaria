@@ -9,6 +9,8 @@ use olaria_core::{
     language::refactoring::Refactoring,
 };
 
+use crate::views::editor::DebugPanelKind;
+
 actions!([
     NewProject,
     OpenProject,
@@ -328,6 +330,10 @@ pub enum Chord {
     QuickInfo,
     CallHierarchy,
     Cleanup,
+    BreakpointCondition,
+    FunctionBreakpoint,
+    DebugWindow(DebugPanelKind),
+    ParallelStacks,
     Refactor(Refactoring),
 }
 
@@ -360,6 +366,10 @@ impl Chord {
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
             Self::CallHierarchy => Box::new(ShowCallHierarchy),
+            Self::ParallelStacks => Box::new(ShowParallelStacks),
+            Self::BreakpointCondition => Box::new(EditCondition),
+            Self::FunctionBreakpoint => Box::new(NewFunctionBreakpoint),
+            Self::DebugWindow(kind) => Box::new(ShowDebugWindow(kind)),
             Self::Refactor(refactoring) => Box::new(Refactor(refactoring)),
             Self::QuickInfo => Box::new(input::ShowHover),
         }
@@ -368,6 +378,60 @@ impl Chord {
 
 /// Where the Edit › Advanced shortcuts act: the code editor, not one-line fields.
 pub const CODE_EDITOR: &str = "Input && mode == editor";
+
+/// Shows a window of the debugger ("Depurar › Janelas").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct ShowDebugWindow(pub DebugPanelKind);
+
+// "Inspeção Rápida": watches the expression at the cursor (OLARIA-049).
+actions!([QuickWatch]);
+
+// Where the program goes (OLARIA-051).
+actions!([
+    RunToCursor,
+    ForceRunToCursor,
+    ToggleJustMyCode,
+    ToggleStepOverProperties,
+    ToggleExternalCode,
+]);
+
+/// "Executar até o Cursor" at a line, 0-based, of the active tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct RunToLine(pub usize);
+
+/// "Entrar em Específico": which one of the calls of the current line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct StepIntoCall(pub usize);
+
+// The breakpoint of the cursor's line, and the ones of functions (OLARIA-050).
+// "Pilhas Paralelas".
+actions!([ShowParallelStacks]);
+actions!([ToggleBreakpointEnabled, NewFunctionBreakpoint, DeleteAllBreakpoints]);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BreakpointCommand {
+    Toggle,
+    Enable,
+    Settings,
+    Labels,
+}
+
+/// The menu of the margin: the line, 0-based, and what to do with its breakpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct ChangeBreakpoint {
+    pub line: usize,
+    pub command: BreakpointCommand,
+}
+
+// Running programs and several at once (OLARIA-052). `StopProcess` ends only the one in the bar.
+actions!([AttachToProcess, ReattachToProcess, DetachAll, StopProcess]);
+
+/// The bar with the program and the call being looked at.
+pub const DEBUG_LOCATION: &str = "DebugLocation";
 
 /// The code editor of a tab with a snippet being filled.
 /// The code editor while "Informações de Parâmetro" is open, and with overloads to choose from.
@@ -446,8 +510,27 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-f10", Watch, None),
         KeyBinding::new("ctrl-alt-r", SendRequest, None),
         KeyBinding::new("shift-f5", Stop, None),
+        KeyBinding::new("shift-f5", StopProcess, Some(DEBUG_LOCATION)),
+        KeyBinding::new("ctrl-alt-pause", Pause, None),
+        KeyBinding::new("ctrl-alt-p", AttachToProcess, None),
+        KeyBinding::new("shift-alt-p", ReattachToProcess, None),
         KeyBinding::new("f9", ToggleBreakpoint, None),
-        KeyBinding::new("shift-f9", EditCondition, None),
+        KeyBinding::new("alt-f9 c", EditCondition, None),
+        KeyBinding::new("ctrl-f10", RunToCursor, None),
+        KeyBinding::new("ctrl-shift-alt-f10", ForceRunToCursor, None),
+        KeyBinding::new("ctrl-f9", ToggleBreakpointEnabled, None),
+        KeyBinding::new("ctrl-shift-f9", DeleteAllBreakpoints, None),
+        KeyBinding::new("ctrl-k b", NewFunctionBreakpoint, None),
+        KeyBinding::new("shift-f9", QuickWatch, None),
+        KeyBinding::new("ctrl-alt-i", ShowDebugWindow(DebugPanelKind::Immediate), None),
+        KeyBinding::new("ctrl-alt-v a", ShowDebugWindow(DebugPanelKind::Autos), None),
+        KeyBinding::new("ctrl-alt-v l", ShowDebugWindow(DebugPanelKind::Locals), None),
+        KeyBinding::new("ctrl-alt-w 1", ShowDebugWindow(DebugPanelKind::Watch), None),
+        KeyBinding::new("ctrl-alt-c", ShowDebugWindow(DebugPanelKind::CallStack), None),
+        KeyBinding::new("ctrl-alt-b", ShowDebugWindow(DebugPanelKind::Breakpoints), None),
+        KeyBinding::new("ctrl-alt-h", ShowDebugWindow(DebugPanelKind::Threads), None),
+        KeyBinding::new("ctrl-alt-u", ShowDebugWindow(DebugPanelKind::Modules), None),
+        KeyBinding::new("ctrl-shift-d s", ShowParallelStacks, None),
         KeyBinding::new("ctrl-shift-t", RunTests, None),
         KeyBinding::new("ctrl-shift-g", ShowGit, None),
         KeyBinding::new("f10", StepOver, None),
