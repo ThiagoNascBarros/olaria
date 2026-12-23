@@ -2,8 +2,9 @@
 //! scroll position, with a divider that can be dragged.
 
 use gpui_kit::{
-    AppContext as _, Context, DragMoveEvent, Empty, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    AppContext as _, Context, Div, DragMoveEvent, Empty, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window,
     component::{
         ActiveTheme as _,
         input::{EditorState, InputEvent},
@@ -39,6 +40,7 @@ impl Split {
     pub(super) fn render(
         &self,
         top: &Entity<EditorState>,
+        over_top: Div,
         cx: &mut Context<DocumentPanel>,
     ) -> impl IntoElement + use<> {
         let ratio = self.ratio;
@@ -54,7 +56,14 @@ impl Split {
                     this.set_split_ratio(y / height, cx);
                 }
             }))
-            .child(div().h(relative(ratio)).min_h_0().child(code_editor(top, cx)))
+            .child(
+                div()
+                    .relative()
+                    .h(relative(ratio))
+                    .min_h_0()
+                    .child(code_editor(top, cx))
+                    .child(over_top),
+            )
             .child(
                 div()
                     .id("split-divider")

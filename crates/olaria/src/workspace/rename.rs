@@ -1,4 +1,5 @@
-//! "Renomear" (F2) in the tree: the file or folder, and in C# the type with the file's name.
+//! "Renomear" (F2) in the tree: the file or folder, in C# the type with the file's name, and with a
+//! Razor page the files that go along with it.
 
 use std::{
     cell::RefCell,
@@ -14,7 +15,8 @@ use gpui_kit::{
 };
 use olaria_core::{
     dotnet::types::{is_identifier, primary_type_matches},
-    files::{child_names, remap, rename, validate_file_name},
+    files::{FileOpError, child_names, companions, remap, rename, validate_file_name},
+    language::razor::is_razor,
 };
 
 use super::{Workspace, notify_error};
@@ -106,11 +108,11 @@ impl Workspace {
         };
         let renaming = cx.background_spawn({
             let from = from.clone();
-            async move { rename(&from, &name) }
+            async move { rename_all(&from, &name) }
         });
         // Nothing else changes if the disk refused: no tab or path points to a missing file.
-        let to = match renaming.await {
-            Ok(to) => to,
+        let moves = match renaming.await {
+            Ok(moves) => moves,
             Err(error) => {
                 cx.update(|window, cx| notify_error(error.to_string(), window, cx)).ok();
                 return;
@@ -118,7 +120,7 @@ impl Workspace {
         };
         this.update_in(cx, |this, window, cx| {
             let Some(editor) = editor.upgrade() else { return };
-            this.on_renamed(&editor, &from, &to, plan, window, cx);
+            this.on_renamed(&editor, &moves, plan, window, cx);
         })
         .ok();
     }
@@ -132,7 +134,9 @@ impl Workspace {
         to: &Path,
         cx: &mut AsyncWindowContext,
     ) -> Option<Plan> {
-        if from.extension().is_none_or(|extension| extension != "cs") || from.is_dir() {
+        let is_page = is_razor(from) && is_razor(to);
+        let is_code = from.extension().is_some_and(|extension| extension == "cs");
+        if !(is_page || is_code) || from.is_dir() {
             return Some(Plan::default());
         }
         // The new name is not a C# identifier, so there is no type to rename to it.
@@ -151,7 +155,7 @@ impl Workspace {
                 cx.background_spawn(async move { read_text(&path) }).await
             }
         };
-        if !primary_type_matches(from, &text) {
+        if !is_page && !primary_type_matches(from, &text) {
             return Some(Plan::default());
         }
         let request = this
@@ -172,6 +176,10 @@ impl Workspace {
         if edits.is_empty() {
             return Some(Plan::default());
         }
+        // The file is the component: without its new name, the pages that use it would break.
+        if is_page {
+            return Some(Plan { edits: Some((edits, before)), warn: false });
+        }
         let type_name = from.file_stem().map(|stem| stem.to_string_lossy().into_owned());
         // The declaration itself is one of the edits; the rest are the references.
         let references =
@@ -185,23 +193,28 @@ impl Workspace {
     fn on_renamed(
         &mut self,
         editor: &Entity<EditorView>,
-        from: &Path,
-        to: &Path,
+        moves: &[(PathBuf, PathBuf)],
         plan: Plan,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        editor.update(cx, |editor, cx| editor.remap_paths(from, to, cx));
-        self.navigation.remap(from, to);
+        for (from, to) in moves {
+            editor.update(cx, |editor, cx| editor.remap_paths(from, to, cx));
+            self.navigation.remap(from, to);
+        }
         if let Some((language, _)) = &self.language {
             language.update(cx, |language, cx| {
-                language.did_rename_files(&[(from.to_path_buf(), to.to_path_buf())]);
-                language.follow_rename(from, to, cx);
+                language.did_rename_files(moves);
+                for (from, to) in moves {
+                    language.follow_rename(from, to, cx);
+                }
             });
         }
         if let Some((edits, before)) = plan.edits {
             // The server answered about the old paths; the files are already at the new ones.
-            let moved = |path: PathBuf| remap(&path, from, to).unwrap_or(path);
+            let moved = |path: PathBuf| {
+                moves.iter().find_map(|(from, to)| remap(&path, from, to)).unwrap_or(path)
+            };
             let edits = edits.into_iter().map(|(path, edits)| (moved(path), edits)).collect();
             let before = before.into_iter().map(|(path, text)| (moved(path), text)).collect();
             self.apply_file_edits(edits, &before, window, cx);
@@ -209,6 +222,7 @@ impl Workspace {
         if plan.warn {
             window.push_notification(Notification::warning(NOT_UPDATED), cx);
         }
+        let Some((from, to)) = moves.first() else { return };
         editor.update(cx, |editor, cx| {
             editor.explorer().update(cx, |explorer, cx| {
                 explorer.remap_expanded(from, to, cx);
@@ -220,6 +234,22 @@ impl Workspace {
         });
         self.schedule_session_save(cx);
     }
+}
+
+/// Renames the item, and with a page the files that go along with it: what moved, the item first.
+/// A file whose new name is taken stays where it is.
+fn rename_all(from: &Path, name: &str) -> Result<Vec<(PathBuf, PathBuf)>, FileOpError> {
+    let to = rename(from, name)?;
+    let mut moves = vec![(from.to_path_buf(), to.clone())];
+    if is_razor(from) && is_razor(&to) {
+        let siblings = child_names(from.parent().unwrap_or(from));
+        for (from, to) in companions(from, &to, siblings) {
+            if rename(&from, &name_of(&to)).is_ok() {
+                moves.push((from, to));
+            }
+        }
+    }
+    Ok(moves)
 }
 
 /// The file's text, or nothing if it cannot be read. Runs on a background thread.
@@ -243,6 +273,18 @@ fn stem_range(name: &str) -> Range<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_is_renamed_with_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["Menu.razor", "Menu.razor.css", "Menu.razor.cs", "Topo.razor.cs"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let moves = rename_all(&dir.path().join("Menu.razor"), "Topo.razor").unwrap();
+        let names: Vec<_> = moves.iter().map(|(_, to)| name_of(to)).collect();
+        assert_eq!(names, ["Topo.razor", "Topo.razor.css"]);
+        assert!(dir.path().join("Menu.razor.cs").exists());
+    }
 
     #[test]
     fn only_the_stem_is_selected() {

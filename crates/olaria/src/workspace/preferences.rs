@@ -35,6 +35,10 @@ impl Workspace {
             return;
         }
         theme::apply(&self.settings, window, cx);
+        if let Some((language, _)) = &self.language {
+            let options = self.settings.language.clone();
+            language.update(cx, |language, cx| language.set_options(options, cx));
+        }
         if let Some(editor) = self.editor().cloned() {
             let settings = self.settings.clone();
             let ratio = f32::from(settings.app_scale) / f32::from(before.app_scale.max(1));
@@ -86,6 +90,11 @@ impl Workspace {
         MenuState {
             has_editor: self.screen == Screen::Editor,
             settings: self.settings.clone(),
+            refactorings: self
+                .editor()
+                .and_then(|editor| editor.read(cx).active())
+                .map(|panel| panel.read(cx).refactorings())
+                .unwrap_or_default(),
             runs_outside: self.editor().is_some_and(|editor| editor.read(cx).run_choice().outside),
             word_wrap: self
                 .editor()

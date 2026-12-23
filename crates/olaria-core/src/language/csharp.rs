@@ -67,8 +67,11 @@ pub fn initialize_params(root: &Path) -> Value {
         "capabilities": {
             "workspace": {
                 "configuration": true,
+                "didChangeConfiguration": {"dynamicRegistration": true},
+                "inlayHint": {"refreshSupport": true},
+                "semanticTokens": {"refreshSupport": true},
                 "diagnostics": {"refreshSupport": true},
-                "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]},
+                "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create", "rename"]},
                 // Without dynamic registration, the server itself watches the project files.
                 "didChangeWatchedFiles": {"dynamicRegistration": false},
                 "symbol": {"dynamicRegistration": false},
@@ -88,7 +91,29 @@ pub fn initialize_params(root: &Path) -> Value {
                     "resolveSupport": {"properties": ["documentation", "detail", "textEdit"]},
                 }},
                 "hover": {"contentFormat": ["markdown", "plaintext"]},
+                "signatureHelp": {
+                    "contextSupport": true,
+                    "signatureInformation": {
+                        "documentationFormat": ["markdown", "plaintext"],
+                        "parameterInformation": {"labelOffsetSupport": true},
+                        "activeParameterSupport": true,
+                    },
+                },
+                "inlayHint": {"dynamicRegistration": false},
+                "semanticTokens": {
+                    // The names of the Razor colors come in the registration.
+                    "dynamicRegistration": true,
+                    "requests": {"range": true, "full": false},
+                    "tokenTypes": [],
+                    "tokenModifiers": ["static", "deprecated", "ReassignedVariable"],
+                    "formats": ["relative"],
+                    "augmentsSyntaxTokens": true,
+                },
                 "definition": {"linkSupport": false},
+                "implementation": {"linkSupport": false},
+                "typeDefinition": {"linkSupport": false},
+                "callHierarchy": {"dynamicRegistration": false},
+                "typeHierarchy": {"dynamicRegistration": false},
                 "rename": {"prepareSupport": false},
                 "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
                 "codeAction": {

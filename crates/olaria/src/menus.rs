@@ -1,10 +1,15 @@
 //! What each menu shows.
 
+mod language;
+
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
-use olaria_core::config::settings::{
-    AutoSave, CloseButton, MapWidth, ScrollbarMode, Settings, TabPlacement, ThemeChoice,
+use olaria_core::{
+    config::settings::{
+        AutoSave, CloseButton, MapWidth, ScrollbarMode, Settings, TabPlacement, ThemeChoice,
+    },
+    language::refactoring::Refactoring,
 };
 
 use crate::{
@@ -32,6 +37,8 @@ pub struct MenuState {
     /// Whether the editor is on screen. Without it, anything acting on a solution is disabled.
     pub has_editor: bool,
     pub settings: Settings,
+    /// What Editar › Refatorar can do at the selection.
+    pub refactorings: Vec<Refactoring>,
     pub runs_outside: bool,
     /// Whether the tab with the focus wraps lines.
     pub word_wrap: bool,
@@ -199,7 +206,70 @@ fn bookmarks(enabled: bool, blue: Hsla) -> Vec<Entry> {
     ]
 }
 
-/// Editar › IntelliSense: the snippet commands, whose shortcuts are chords.
+/// Editar › Navegar pelo código: from a symbol to the ones it is related to.
+fn code_navigation(enabled: bool, teal: Hsla) -> Vec<Entry> {
+    let item = |icon, label: &str, action| entry(icon, teal, label, action, !enabled, false);
+    vec![
+        item(AppIcon::PlugConnected, "Ir para Implementação", Box::new(GoToImplementation)),
+        item(AppIcon::ArrowUp, "Ir para Base", Box::new(GoToBase)),
+        item(AppIcon::Box, "Ir para Definição de Tipo", Box::new(GoToTypeDefinition)),
+        Entry::Separator,
+        Entry::Chord {
+            icon: AppIcon::Branches,
+            color: teal,
+            label: "Exibir Hierarquia de Chamadas".into(),
+            keys: "Ctrl+K, Ctrl+T".into(),
+            action: Box::new(MenuChord(Chord::CallHierarchy)),
+            disabled: !enabled,
+        },
+        item(AppIcon::Branch, "Exibir Hierarquia de Tipos", Box::new(ShowTypeHierarchy)),
+    ]
+}
+
+/// Editar › Refatorar. What the server does not offer for the selection is disabled.
+fn refactor(enabled: &[Refactoring], teal: Hsla) -> Vec<Entry> {
+    use Refactoring::*;
+    let item = |refactoring: Refactoring| {
+        let disabled = !enabled.contains(&refactoring);
+        let keys = match refactoring {
+            ExtractMethod => "Ctrl+R, Ctrl+M",
+            ExtractInterface => "Ctrl+R, Ctrl+I",
+            EncapsulateField => "Ctrl+R, Ctrl+E",
+            _ => {
+                let action = Box::new(Refactor(refactoring));
+                return entry(
+                    AppIcon::Lightbulb,
+                    teal,
+                    refactoring.label(),
+                    action,
+                    disabled,
+                    false,
+                );
+            }
+        };
+        Entry::Chord {
+            icon: AppIcon::Lightbulb,
+            color: teal,
+            label: refactoring.label().into(),
+            keys: keys.into(),
+            action: Box::new(MenuChord(Chord::Refactor(refactoring))),
+            disabled,
+        }
+    };
+    vec![
+        item(ExtractMethod),
+        item(ExtractInterface),
+        item(EncapsulateField),
+        Entry::Separator,
+        item(IntroduceLocal),
+        item(IntroduceConstant),
+        Entry::Separator,
+        item(MoveType),
+        item(SyncNamespace),
+    ]
+}
+
+/// Editar › IntelliSense: what the server knows, and the snippet commands with chord shortcuts.
 fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
     let chord = |label: &str, keys: &str, chord| Entry::Chord {
         icon: AppIcon::Snippet,
@@ -210,6 +280,23 @@ fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
         disabled: !enabled,
     };
     vec![
+        Entry::Chord {
+            icon: AppIcon::Info,
+            color: teal,
+            label: "Informações Rápidas".into(),
+            keys: "Ctrl+K, Ctrl+I".into(),
+            action: Box::new(MenuChord(Chord::QuickInfo)),
+            disabled: !enabled,
+        },
+        Entry::Item {
+            icon: AppIcon::Info,
+            color: teal,
+            label: "Informações de Parâmetro".into(),
+            action: Box::new(ShowParameterInfo),
+            checked: false,
+            disabled: !enabled,
+        },
+        Entry::Separator,
         chord("Inserir trecho...", "Ctrl+K, Ctrl+X", Chord::InsertSnippet),
         chord("Envolver com...", "Ctrl+K, Ctrl+S", Chord::SurroundWith),
     ]
@@ -325,6 +412,41 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
     ];
     // Until the Options screen exists, the editor options live in Ferramentas.
     let editor_options = vec![
+        submenu(
+            AppIcon::Info,
+            teal,
+            "C#: dicas embutidas".into(),
+            language::inlay_hint_entries(&state.settings.language.inlay_hints, gray),
+        ),
+        option(
+            AppIcon::Braces,
+            teal,
+            "C#: cores semânticas",
+            Box::new(SetLanguageOption(LanguageOption::SemanticColors)),
+            state.settings.language.semantic_colors,
+        ),
+        option(
+            AppIcon::Lightbulb,
+            teal,
+            "C#: sempre visualizar refatorações em vários arquivos",
+            Box::new(SetLanguageOption(LanguageOption::PreviewRefactorings)),
+            state.settings.language.preview_refactorings,
+        ),
+        option(
+            AppIcon::Library,
+            teal,
+            "C#: habilitar navegação para fontes descompiladas",
+            Box::new(SetLanguageOption(LanguageOption::DecompiledSources)),
+            state.settings.language.decompiled_sources,
+        ),
+        option(
+            AppIcon::Library,
+            teal,
+            "C#: habilitar navegação para Source Link e fontes embutidas",
+            Box::new(SetLanguageOption(LanguageOption::PackageSources)),
+            state.settings.language.package_sources,
+        ),
+        line(),
         option(
             AppIcon::TextWrap,
             blue,
@@ -494,8 +616,21 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             ),
             line(),
             item(AppIcon::Enter, teal, "Ir para definição", Box::new(input::GoToDefinition)),
+            item(AppIcon::Eye, teal, "Espiar definição", Box::new(PeekDefinition)),
+            submenu(
+                AppIcon::Enter,
+                teal,
+                "Navegar pelo código".into(),
+                code_navigation(state.has_editor, teal),
+            ),
             item(AppIcon::Link, teal, "Localizar referências", Box::new(FindReferences)),
-            item(AppIcon::Rename, teal, "Renomear símbolo...", Box::new(RenameSymbol)),
+            item(AppIcon::Rename, teal, "Renomear símbolo", Box::new(RenameSymbol)),
+            submenu(
+                AppIcon::Lightbulb,
+                teal,
+                "Refatorar".into(),
+                refactor(&state.refactorings, teal),
+            ),
             item(AppIcon::Lightbulb, amber, "Ações rápidas", Box::new(input::ToggleCodeActions)),
             item(AppIcon::Format, teal, "Formatar documento", Box::new(FormatDocument)),
             line(),
@@ -528,6 +663,8 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 false,
                 settings.track_active,
             ),
+            item(AppIcon::Box, teal, "Exibição de Classes", Box::new(ShowClassView)),
+            item(AppIcon::Library, clay, "Pesquisador de Objetos", Box::new(ShowObjectBrowser)),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             Entry::Chord {
@@ -727,4 +864,26 @@ fn scrollbar_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
         ),
         check("Mostrar posição do cursor", Box::new(ToggleScrollbarCursor), scrollbar.show_cursor),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refactor_disables_what_is_not_offered() {
+        let entries =
+            refactor(&[Refactoring::ExtractMethod, Refactoring::MoveType], Hsla::default());
+        let shown: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Item { label, disabled, .. } => Some((label.to_string(), !disabled)),
+                Entry::Chord { label, disabled, .. } => Some((label.to_string(), !disabled)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown.len(), Refactoring::ALL.len());
+        let enabled: Vec<_> = shown.iter().filter(|it| it.1).map(|it| it.0.as_str()).collect();
+        assert_eq!(enabled, ["Extrair Método", "Mover Tipo para Arquivo Próprio"]);
+    }
 }

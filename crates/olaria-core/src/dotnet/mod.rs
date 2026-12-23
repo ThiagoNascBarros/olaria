@@ -4,6 +4,7 @@ pub mod csproj;
 pub mod dependencies;
 pub mod global_json;
 pub mod items;
+pub mod metadata;
 pub mod msbuild;
 pub mod namespaces;
 pub mod nuget;

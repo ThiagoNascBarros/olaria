@@ -1,6 +1,7 @@
 //! An editor tab.
 
 mod data;
+mod metadata;
 mod minimap;
 mod overview;
 mod quick;
@@ -11,11 +12,11 @@ use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     App, AppContext as _, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement as _, Pixels, Point, Render, ScrollEvent, SharedString, Styled as _,
-    Subscription, Window, canvas,
+    InteractiveElement as _, IntoElement, KeyUpEvent, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
+    SharedString, Styled as _, Subscription, Window, canvas,
     component::{
-        ActiveTheme as _, Icon, Sizable as _,
+        ActiveTheme as _, Icon, Sizable as _, Theme,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
@@ -40,6 +41,10 @@ use olaria_core::{
         line_ops::Sel,
     },
     http,
+    language::{
+        metadata_source::{self, MetadataSource},
+        refactoring::Refactoring,
+    },
 };
 
 pub use minimap::{Geometry, geometry, scroll_for};
@@ -49,19 +54,24 @@ pub use quick::FindElsewhere;
 use super::{
     QuickScope, guides,
     multi_edit::CursorMemory,
+    peek::{CodeTop, Peek},
+    refactoring::{RefactorRequest, RefactoringState},
     response::SendMarks,
+    semantic::SemanticState,
+    signature_help::SignatureState,
     split::Split,
     visuals::{SCAN_DELAY, Visuals},
 };
 use crate::{
     actions::{
-        CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext, FindPrevious,
-        GoToMatchingBrace, HideSelection, NextReference, PreviousReference, StopHidingCurrent,
+        Chord, CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext,
+        FindPrevious, FindReferences, GoToBase, GoToImplementation, GoToMatchingBrace,
+        GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord, NextReference,
+        PeekDefinition, PreviousReference, RenameSymbol, ShowTypeHierarchy, StopHidingCurrent,
         StopOutlining, ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion,
         ToggleWordWrap,
     },
     assets::AppIcon,
-    integrations::language::{FileEdits, OpenTexts},
     theme::{code_size, ui},
 };
 
@@ -75,10 +85,16 @@ pub enum DocumentEvent {
     Edited,
     /// Show another place in the code, like a symbol's definition.
     Open(PathBuf, (u32, u32)),
-    /// Edits, possibly across several files, requested by a refactoring.
-    ApplyEdits(FileEdits, OpenTexts),
+    /// A refactoring, which may go beyond this file.
+    Refactor(RefactorRequest),
     /// Click in the gutter, next to this line, starting at 0.
     GutterClicked(usize),
+    /// A peek inside this tab shows this code.
+    PeekShown(Entity<DocumentPanel>),
+    /// The peeked file, without a tab, was edited in the peek.
+    PeekEdited,
+    /// "Promover para documento": the peek becomes a tab at this place.
+    PeekPromoted(PathBuf, (u32, u32)),
     /// How to resolve what stopped autosave.
     Resolve(ConflictChoice),
     /// Zoom the code in or out with the mouse wheel.
@@ -91,6 +107,8 @@ pub enum DocumentEvent {
     FindElsewhere(FindElsewhere),
     /// The cursor moved, by typing, a click or a command.
     CursorMoved,
+    /// `Alt+F1` was pressed or released: the inlay hints show while it is held.
+    HoldHints(bool),
     /// "Prévia lado a lado" of a Markdown file.
     MarkdownPreview,
     /// An edit replaced `removed` lines from `line` (starting at 0) with `added` lines.
@@ -155,8 +173,22 @@ pub struct DocumentPanel {
     snippet_popup: Option<snippets::SnippetPopup>,
     /// The JSON, YAML, XML or Markdown editor of the file and the bar above the text.
     data: Option<data::DataParts>,
-    _subscriptions: [Subscription; 2],
+    pub(super) semantic: SemanticState,
+    pub(super) signature: SignatureState,
+    pub(super) refactoring: RefactoringState,
+    pub(super) peek: Option<Peek>,
+    /// Whether the C# server can take the commands that go through the code.
+    navigable: Option<Navigable>,
+    pub(super) code_top: CodeTop,
+    /// `Alt+F1` is down in this tab.
+    holding_hints: bool,
+    /// Set when the C# server wrote the file to show code that is not in the solution. It cannot
+    /// be edited.
+    metadata: Option<MetadataSource>,
+    _subscriptions: [Subscription; 3],
 }
+
+type Navigable = Rc<dyn Fn(&App) -> bool>;
 
 /// How the document's tab looks and behaves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -182,6 +214,7 @@ impl DocumentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let metadata = metadata_source::describe(document.path(), &text);
         let saved = SharedString::from(text);
         let language = language_of(&document);
         let editor = cx.new(|cx| {
@@ -194,34 +227,48 @@ impl DocumentPanel {
                 .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
                 .default_value(saved.clone())
         });
-        let subscriptions = [
-            cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
-                InputEvent::Change => {
-                    if this.tab.preview {
-                        this.tab.preview = false;
-                        cx.emit(DocumentEvent::Promoted);
+        let subscriptions =
+            [
+                cx.subscribe_in(&editor, window, |this, _, event: &InputEvent, window, cx| {
+                    match event {
+                        InputEvent::Change if this.undo_metadata_edit(window, cx) => {}
+                        InputEvent::Change => {
+                            if this.tab.preview {
+                                this.tab.preview = false;
+                                cx.emit(DocumentEvent::Promoted);
+                            }
+                            this.schedule_scan(SCAN_DELAY, cx);
+                            this.semantic_after_edit(cx);
+                            this.signature_after_edit(cx);
+                            this.refactorings_after_change(true, cx);
+                            this.schedule_outline(cx);
+                            this.report_lines_changed(cx);
+                            this.update_dirty(cx);
+                            this.update_send_marks(cx);
+                            this.schedule_overview(cx);
+                            this.schedule_minimap_after_edit(cx);
+                            cx.emit(DocumentEvent::Edited);
+                        }
+                        InputEvent::Focus => cx.emit(DocumentEvent::Activated),
+                        InputEvent::Blur => {
+                            this.close_signature(cx);
+                            this.hold_hints(false, cx);
+                        }
+                        InputEvent::PressEnter { .. } => {}
                     }
-                    this.schedule_scan(SCAN_DELAY, cx);
-                    this.schedule_outline(cx);
-                    this.report_lines_changed(cx);
-                    this.update_dirty(cx);
-                    this.update_send_marks(cx);
-                    this.schedule_overview(cx);
-                    this.schedule_minimap_after_edit(cx);
-                    cx.emit(DocumentEvent::Edited);
-                }
-                InputEvent::Focus => cx.emit(DocumentEvent::Activated),
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {}
-            }),
-            // There is no cursor event; the editor only reports that something changed.
-            cx.observe(&editor, |this, _, cx| {
-                this.on_editor_notified(cx);
-                this.update_cursor_mark(cx);
-                this.sync_fold_candidates(cx);
-                this.report_folds(cx);
-                cx.notify();
-            }),
-        ];
+                }),
+                // There is no cursor event; the editor only reports that something changed.
+                cx.observe(&editor, |this, _, cx| {
+                    this.on_editor_notified(cx);
+                    this.refactorings_after_change(false, cx);
+                    this.semantic_after_scroll(cx);
+                    this.update_cursor_mark(cx);
+                    this.sync_fold_candidates(cx);
+                    this.report_folds(cx);
+                    cx.notify();
+                }),
+                cx.observe_global::<Theme>(|this, cx| this.refresh_semantic(cx)),
+            ];
         let overview = overview::Overview::new(&editor, cx);
         let mut this = Self {
             overview,
@@ -240,6 +287,14 @@ impl DocumentPanel {
             snippet: None,
             snippet_popup: None,
             data: None,
+            semantic: SemanticState::new(),
+            signature: SignatureState::new(saved.len()),
+            refactoring: RefactoringState::default(),
+            peek: None,
+            navigable: None,
+            code_top: CodeTop::default(),
+            holding_hints: false,
+            metadata,
             document,
             editor,
             saved,
@@ -345,6 +400,19 @@ impl DocumentPanel {
         self.saved_at.as_ref()
     }
 
+    /// The text on disk, as last read or saved.
+    pub(super) fn saved_text(&self) -> SharedString {
+        self.saved.clone()
+    }
+
+    pub(super) fn style(&self) -> &EditorStyle {
+        &self.style
+    }
+
+    pub fn set_navigable(&mut self, navigable: Navigable) {
+        self.navigable = Some(navigable);
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }
@@ -356,7 +424,8 @@ impl DocumentPanel {
 
     /// The tab's title: the name, numbered when "Nova Janela" opened more tabs of it.
     pub fn title(&self) -> SharedString {
-        olaria_core::editing::tab_order::view_title(&self.name(), 1, self.tab.views).into()
+        let title = || olaria_core::editing::tab_order::view_title(&self.name(), 1, self.tab.views);
+        self.metadata_title().unwrap_or_else(|| title().into())
     }
 
     /// Replaces the text without marking it as saved. Used to restore what was being edited.
@@ -492,6 +561,9 @@ impl DocumentPanel {
                 DocumentEvent::LinesChanged { line: cursor, removed: before - lines, added: 0 }
             }
         };
+        if let DocumentEvent::LinesChanged { line, removed, added } = event {
+            self.move_peek(line, removed, added, cx);
+        }
         cx.emit(event);
     }
 
@@ -606,6 +678,13 @@ impl DocumentPanel {
             })
     }
 
+    /// `Alt+F1` shows the inlay hints while held.
+    fn hold_hints(&mut self, holding: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.holding_hints, holding) != holding {
+            cx.emit(DocumentEvent::HoldHints(holding));
+        }
+    }
+
     fn update_dirty(&mut self, cx: &mut Context<Self>) {
         let rope = self.editor.read(cx).text();
         self.dirty = rope.len() != self.saved.len() || *rope != *self.saved;
@@ -656,7 +735,7 @@ impl BasePanel for DocumentPanel {
 
 impl Panel for DocumentPanel {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = self.name();
+        let name = self.metadata_title().unwrap_or_else(|| self.name());
         h_flex()
             .gap_1p5()
             .child(name.clone())
@@ -707,10 +786,27 @@ impl Render for DocumentPanel {
         let root = self.on_advanced_actions(v_flex(), cx);
         let root = self.on_snippet_actions(root, cx);
         let root = self.on_data_actions(root, cx);
+        let root = self.on_signature_actions(root, cx);
         let popup = self.render_snippet_popup(cx);
+        let signature = self.render_signature(cx);
+        let rename = self.render_rename(cx);
+        let context = format!("{} {}", self.snippet_key_context(), self.signature_key_context(cx));
         root.size_full()
-            .key_context(self.snippet_key_context())
+            .key_context(context.trim_end())
             .children(popup)
+            .children(signature)
+            .children(rename)
+            .on_action(cx.listener(|this, _: &HoldInlayHints, _, cx| this.hold_hints(true, cx)))
+            .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
+                if event.keystroke.key == "f1" {
+                    this.hold_hints(false, cx);
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                if !event.modifiers.alt {
+                    this.hold_hints(false, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &input::Search, window, cx| {
                 this.open_quick_find(false, window, cx);
             }))
@@ -724,6 +820,7 @@ impl Render for DocumentPanel {
                 this.find_next(false, window, cx);
             }))
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
+            .children(self.render_metadata_strip(cx))
             .children(self.data_header())
             .on_action(cx.listener(|this, _: &GoToMatchingBrace, window, cx| {
                 this.go_to_pair(window, cx);
@@ -778,6 +875,8 @@ impl Render for DocumentPanel {
                     && let InputHitArea::Gutter { column, .. } = hit.area
                     // The code folding column has its own click.
                     && column != Some(GutterColumn::FoldIcons)
+                    // Nor the lines left for a peek.
+                    && !hit.spacer
                     && let Some(row) = hit.row
                 {
                     cx.stop_propagation();
@@ -814,7 +913,7 @@ impl Render for DocumentPanel {
                 .size_full(),
             )
             .map(|panel| match &self.split {
-                Some(split) => panel.child(split.render(&self.editor, cx)),
+                Some(split) => panel.child(split.render(&self.editor, self.render_peek(cx), cx)),
                 None => panel.child(
                     div()
                         .relative()
@@ -824,6 +923,7 @@ impl Render for DocumentPanel {
                             // Without this, the editor would use the input fields' border, too strong for a panel.
                             Editor::new(&self.editor)
                                 .h_full()
+                                .readonly(self.metadata.is_some())
                                 .text_size(code_size(cx))
                                 .border_color(cx.theme().border)
                                 .context_menu({
@@ -855,6 +955,7 @@ impl Render for DocumentPanel {
                             .absolute()
                             .size_full(),
                         )
+                        .child(self.render_peek(cx))
                         .children(sticky)
                         // Clear of the scrollbar, with its marks.
                         .children(
@@ -871,6 +972,44 @@ pub(super) fn code_editor(editor: &Entity<EditorState>, cx: &App) -> Editor {
     Editor::new(editor).h_full().text_size(code_size(cx)).border_color(cx.theme().border)
 }
 
+/// The menu of C# code, in the order of Visual Studio's.
+fn code_context_menu(
+    menu: NativeMenu,
+    capabilities: gpui_kit::base::input::InputContextMenuCapabilities,
+    refactorings: &[Refactoring],
+) -> NativeMenu {
+    let editable = !capabilities.is_disabled() && !capabilities.is_readonly();
+    let mut menu = menu
+        .menu("Ações Rápidas", Box::new(input::ToggleCodeActions))
+        .menu("Renomear Símbolo", Box::new(RenameSymbol));
+    // This menu has no submenus, so it shows only what the server offers here; Editar › Refatorar
+    // has them all.
+    for refactoring in refactorings {
+        let action = MenuChord(Chord::Refactor(*refactoring));
+        menu = menu.menu(refactoring.label(), Box::new(action));
+    }
+    menu.separator()
+        .menu("Ir para Definição", Box::new(input::GoToDefinition))
+        .menu("Espiar Definição", Box::new(PeekDefinition))
+        .menu("Ir para Implementação", Box::new(GoToImplementation))
+        .menu("Ir para Base", Box::new(GoToBase))
+        .menu("Ir para Definição de Tipo", Box::new(GoToTypeDefinition))
+        .menu("Localizar Todas as Referências", Box::new(FindReferences))
+        // The menu would show only the first key of the chord.
+        .menu("Exibir Hierarquia de Chamadas", Box::new(MenuChord(Chord::CallHierarchy)))
+        .menu("Exibir Hierarquia de Tipos", Box::new(ShowTypeHierarchy))
+        .separator()
+        .menu_with_disabled(
+            "Recortar",
+            !(editable && capabilities.is_copyable()),
+            Box::new(input::Cut),
+        )
+        .menu_with_disabled("Copiar", !capabilities.is_copyable(), Box::new(input::Copy))
+        .menu_with_disabled("Colar", !editable, Box::new(input::Paste))
+        .separator()
+        .menu("Selecionar tudo", Box::new(input::SelectAll))
+}
+
 pub(super) struct ViewParts {
     source: Entity<EditorState>,
     text: SharedString,
@@ -882,7 +1021,14 @@ impl DocumentPanel {
     /// The editor's usual menu and, in the empty area after a line, the column guide items.
     fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
         let editor = self.editor.read(cx);
-        let mut menu = default_context_menu(menu, editor.context_menu_capabilities());
+        let mut menu = match self.navigable.as_ref().is_some_and(|ready| ready(cx)) {
+            true => code_context_menu(
+                menu,
+                editor.context_menu_capabilities(),
+                self.offered_refactorings(),
+            ),
+            false => default_context_menu(menu, editor.context_menu_capabilities()),
+        };
         if self.is_dirty() {
             menu = menu
                 .separator()

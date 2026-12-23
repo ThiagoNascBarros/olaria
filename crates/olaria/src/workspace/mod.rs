@@ -1,11 +1,13 @@
 //! The Olaria window: wires the screens' events to the backend.
 
+mod apis;
 mod autosave;
 mod clipboard;
 mod closing;
 mod compare;
 mod configs;
 mod debug;
+mod definitions;
 mod delete;
 mod dependencies;
 mod documents;
@@ -14,6 +16,7 @@ mod files;
 mod git;
 mod go_to_all;
 mod language;
+mod language_options;
 mod marks;
 mod moving;
 mod navigation;
@@ -24,6 +27,7 @@ mod packages;
 mod preferences;
 mod project_actions;
 mod project_properties;
+mod refactor;
 mod rename;
 mod render;
 mod replace;
@@ -135,6 +139,8 @@ pub struct Workspace {
     replace: replace::ReplaceState,
     /// The solution tree's search and filters.
     tree_search: explorer_filter::TreeSearch,
+    /// Class View and the Object Browser.
+    apis: apis::ApiState,
     templates: new_project::Templates,
     dependencies: dependencies::DependencyState,
     configs: configs::ConfigState,
@@ -211,6 +217,7 @@ impl Workspace {
         let mut this = Self {
             sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
+            apis: apis::ApiState::default(),
             templates: new_project::Templates::new(dirs.recent_templates_file()),
             dependencies: Default::default(),
             configs: Default::default(),
@@ -325,6 +332,15 @@ impl Workspace {
             EditorEvent::MarkdownPreview(panel) => editor.update(cx, |editor, cx| {
                 editor.show_markdown_preview(panel, window, cx);
             }),
+            EditorEvent::PeekShown(code) => self.attach_language_to_peek(code, cx),
+            EditorEvent::PeekEdited(around) => {
+                let tab = editor.update(cx, |editor, cx| editor.open_peeked(around, window, cx));
+                if let Some(tab) = tab {
+                    self.attach_language(&tab, cx);
+                }
+            }
+            EditorEvent::Hierarchy(event) => self.on_hierarchy_event(editor, event, window, cx),
+            EditorEvent::Api(view, event) => self.on_api_event(editor, view, event, window, cx),
             EditorEvent::Bookmarks(event) => self.on_bookmarks_event(event, window, cx),
             EditorEvent::Tasks(event) => self.on_tasks_event(event, window, cx),
             EditorEvent::CursorMoved(panel) => self.on_cursor_moved(panel, cx),
@@ -348,9 +364,8 @@ impl Workspace {
             }
             EditorEvent::ConfigChosen => self.on_config_chosen(cx),
             EditorEvent::ConfigManager => self.show_config_manager(window, cx),
-            EditorEvent::ApplyEdits(edits, before) => {
-                self.apply_file_edits(edits.clone(), before, window, cx);
-            }
+            EditorEvent::Refactor(request) => self.on_refactor_request(request, window, cx),
+            EditorEvent::RefactorPreview(event) => self.on_refactor_preview(event, window, cx),
             EditorEvent::Search(query, scope) => self.search(editor, query.clone(), *scope, cx),
             EditorEvent::PreviewReplace { query, replacement, scope } => {
                 self.preview_replace(editor, query.clone(), replacement.clone(), *scope, cx);

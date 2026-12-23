@@ -77,6 +77,11 @@ fn tag_end(rest: &str) -> Option<usize> {
     None
 }
 
+/// Whether `text` is one tag, from its `<` to its `>`.
+pub fn is_whole_tag(text: &str) -> bool {
+    tag_end(text).is_some_and(|end| end + 1 == text.len())
+}
+
 /// The elements open at the end of `before`, from the root.
 pub fn open_elements(before: &str) -> Vec<String> {
     let mut stack: Vec<String> = Vec::new();
@@ -97,8 +102,11 @@ pub fn open_elements(before: &str) -> Vec<String> {
 /// After typing `>`: the name of the tag just opened, whose `</name>` goes after the cursor.
 /// `None` when it was not an opening tag or the tag is already closed right after.
 pub fn tag_to_close(before: &str, after: &str) -> Option<String> {
-    let start = before.rfind('<')?;
-    let tag = &before[start..];
+    opened_by(&before[before.rfind('<')?..], after)
+}
+
+/// The same, for a whole `tag`.
+pub fn opened_by(tag: &str, after: &str) -> Option<String> {
     if !tag.ends_with('>')
         || tag.ends_with("/>")
         || tag.starts_with("</")

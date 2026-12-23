@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+pub mod api_browser;
 mod bookmarks_panel;
 mod configs;
 pub mod context_menu;
@@ -11,6 +12,7 @@ mod find;
 mod git;
 mod groups;
 pub mod guides;
+pub mod hierarchy;
 mod layout;
 mod layout_state;
 mod markdown_preview;
@@ -21,12 +23,17 @@ mod outline;
 mod output;
 mod packages;
 mod panels;
+mod peek;
 mod problems;
 mod quick_find;
+pub mod refactor_preview;
+pub mod refactoring;
 mod replace_preview;
 mod response;
 mod run_options;
 mod sdk_picker;
+pub mod semantic;
+pub mod signature_help;
 mod snippet_list;
 pub mod snippet_manager;
 pub mod solution_packages;
@@ -59,6 +66,7 @@ use olaria_core::{
 };
 
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
+pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use data_bars::{MarkdownBar, SchemaBar};
@@ -73,11 +81,15 @@ pub use explorer::{
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
+pub use hierarchy::{HierarchyEvent, HierarchyPanel};
 pub use markdown_preview::MarkdownPreview;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
+pub use peek::{PeekEvent, PeekSource, PeekView};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
+pub use refactor_preview::{RefactorPreview, RefactorPreviewEvent, RefactorRow};
+pub use refactoring::RefactorRequest;
 pub use response::ResponsePanel;
 pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 pub use tab_menu::TabCommand;
@@ -86,11 +98,7 @@ pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 pub use view_panel::DocumentViewPanel;
 
-use crate::{
-    integrations::debugger::Debugger,
-    integrations::language::{FileEdits, OpenTexts},
-    theme::ui_px,
-};
+use crate::{integrations::debugger::Debugger, theme::ui_px};
 
 #[derive(Debug, Clone)]
 pub enum EditorEvent {
@@ -129,7 +137,10 @@ pub enum EditorEvent {
     CloseRequested(Entity<DocumentPanel>),
     /// "Fechar todos…": asks once about the unsaved ones.
     CloseMany(Vec<Entity<DocumentPanel>>),
-    ApplyEdits(FileEdits, OpenTexts),
+    /// Asked from the code in use.
+    Refactor(RefactorRequest),
+    /// "Aplicar" or "Cancelar" in the preview of a refactoring.
+    RefactorPreview(RefactorPreviewEvent),
     Terminal(Entity<TerminalPanel>, TerminalEvent),
     Log(String),
     Tests(TestsEvent),
@@ -157,10 +168,18 @@ pub enum EditorEvent {
     ExplorerFilter(Option<FilterRequest>),
     /// "Mostrar todos os arquivos" changed: it is kept in the session.
     ExplorerShowAll,
+    /// A peek inside a tab shows this code.
+    PeekShown(Entity<DocumentPanel>),
+    /// The code peeked in this tab was edited, and its file has no tab.
+    PeekEdited(Entity<DocumentPanel>),
+    /// Something to do from the "Hierarquia" window.
+    Hierarchy(HierarchyEvent),
     /// Something to do from the Bookmarks window.
     Bookmarks(BookmarksEvent),
     /// Something to do from the Task List.
     Tasks(TasksEvent),
+    /// Something to do from Class View or the Object Browser.
+    Api(Entity<ApiBrowser>, ApiEvent),
 }
 
 /// What can be started in the solution.
@@ -224,6 +243,8 @@ pub struct EditorView {
     navigation: (Vec<SharedString>, Vec<SharedString>),
     /// Bookmarks and the Task List.
     marks: marks::Marks,
+    /// "Exibição de Classes" and "Pesquisador de Objetos".
+    apis: api_browser::ApiPanels,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
     _subscriptions: [Subscription; 8],
@@ -392,6 +413,7 @@ impl EditorView {
             replace_undo: None,
             navigation: Default::default(),
             marks,
+            apis: Default::default(),
             previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }

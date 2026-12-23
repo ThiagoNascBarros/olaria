@@ -6,7 +6,7 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Window,
+    App, AppContext as _, Context, Entity, Focusable as _, Window,
     component::dock::{DockPlacement, PanelId, panel_handle},
 };
 use olaria_core::{
@@ -102,6 +102,44 @@ impl EditorView {
         panel
     }
 
+    /// Gives the file peeked in `around` a tab of its own, behind the ones in use, with what was
+    /// typed in the peek. Returns the tab if it is new.
+    pub fn open_peeked(
+        &mut self,
+        around: &Entity<DocumentPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<DocumentPanel>> {
+        let view = around.read(cx).peek()?.clone();
+        let (document, saved, style) = {
+            let code = view.read(cx).panel()?.read(cx);
+            (code.document().clone(), code.saved_text(), code.style().clone())
+        };
+        let open = self.find(document.path(), cx);
+        let is_new = open.is_none();
+        let tab = open.unwrap_or_else(|| {
+            let (group, active) = (self.active_group(cx), self.active_tab());
+            let panel = self.create_document(document, saved.into(), style, window, cx);
+            let id = PanelId::from(panel.entity_id());
+            self.dock.update(cx, |dock, cx| {
+                let handle = panel_handle(panel.clone());
+                dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+            });
+            self.place_new_tab(id, false, group, window, cx);
+            if let Some(active) = active {
+                let id = active.id();
+                self.dock.update(cx, |dock, cx| dock.select_panel(id, window, cx));
+                self.set_active_tab(active, cx);
+            }
+            panel
+        });
+        view.update(cx, |view, cx| {
+            view.follow(&tab, window, cx);
+            window.focus(&view.focus_handle(cx), cx);
+        });
+        is_new.then_some(tab)
+    }
+
     /// Makes the document panel and follows its events, without putting it in a group.
     pub fn create_document(
         &mut self,
@@ -131,8 +169,13 @@ impl EditorView {
                 DocumentEvent::Open(path, position) => {
                     cx.emit(EditorEvent::Preview(path.clone(), Some(*position), OpenSource::GoTo));
                 }
-                DocumentEvent::ApplyEdits(edits, before) => {
-                    cx.emit(EditorEvent::ApplyEdits(edits.clone(), before.clone()));
+                DocumentEvent::PeekShown(code) => cx.emit(EditorEvent::PeekShown(code.clone())),
+                DocumentEvent::PeekEdited => cx.emit(EditorEvent::PeekEdited(panel)),
+                DocumentEvent::PeekPromoted(path, position) => {
+                    cx.emit(EditorEvent::OpenAt(path.clone(), *position));
+                }
+                DocumentEvent::Refactor(request) => {
+                    cx.emit(EditorEvent::Refactor(request.clone()));
                 }
                 DocumentEvent::GutterClicked(line) if panel.read(cx).is_http() => {
                     cx.emit(EditorEvent::SendRequest(panel, *line));
@@ -153,6 +196,8 @@ impl EditorView {
                 }
                 DocumentEvent::Zoom(larger) => cx.emit(EditorEvent::Zoom(*larger)),
                 DocumentEvent::Promoted | DocumentEvent::FoldsChanged => cx.notify(),
+                // The C# service listens to it.
+                DocumentEvent::HoldHints(_) => {}
                 DocumentEvent::FindElsewhere(next) => {
                     cx.emit(EditorEvent::FindElsewhere(panel, next.clone()));
                 }

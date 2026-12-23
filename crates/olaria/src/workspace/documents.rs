@@ -75,6 +75,7 @@ impl Workspace {
         let path = panel.read_with(cx, |panel, _| panel.document().path().to_path_buf());
         this.update_in(cx, |this, window, cx| {
             this.refresh(cx);
+            this.refresh_apis(cx);
             // A comparison that uses the file shows what was saved.
             this.recompare(&path, window, cx);
         })

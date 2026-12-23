@@ -18,7 +18,7 @@ use crate::{
     views::editor::EditorView,
 };
 
-const LISTED_BY_HAND: &str = "Este projeto lista os arquivos à mão; confira o .csproj.";
+pub(super) const LISTED_BY_HAND: &str = "Este projeto lista os arquivos à mão; confira o .csproj.";
 
 impl Workspace {
     /// Moves `source` into `dest`, asking first if the name is taken there.
@@ -136,7 +136,7 @@ impl Workspace {
 }
 
 /// Whether the project around `path` lists its files by hand. Runs on a background thread.
-fn listed_by_hand(path: &Path) -> bool {
+pub(super) fn listed_by_hand(path: &Path) -> bool {
     let Some(project) = project_around(path) else { return false };
     lists_compile_items(&project)
 }

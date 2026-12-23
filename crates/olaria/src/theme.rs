@@ -5,7 +5,10 @@ use gpui_kit::{
     component::{ActiveTheme as _, Theme, ThemeMode, ThemeRegistry},
     px, rems,
 };
-use olaria_core::config::settings::{Settings, ThemeChoice};
+use olaria_core::{
+    config::settings::{Settings, ThemeChoice},
+    language::semantic::TokenClass,
+};
 
 const THEMES: &str = include_str!("../assets/themes/olaria.json");
 
@@ -215,6 +218,48 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
     }
 }
 
+pub fn is_dark(cx: &App) -> bool {
+    cx.theme().mode.is_dark()
+}
+
+/// Color of a name in C# by what it is, copied from "Visual Studio Claro" and "Escuro".
+///
+/// The ones that are not names follow the syntax colors of `olaria.json`.
+pub fn semantic_color(class: TokenClass, dark: bool) -> Hsla {
+    use TokenClass::*;
+    let color = match (class, dark) {
+        (Class | Delegate, true) => 0x4EC9B0FF,
+        (Struct, true) => 0x86C691FF,
+        (Interface | Enum | TypeParameter, true) => 0xB8D7A3FF,
+        (Class | Delegate | Struct | Interface | Enum | TypeParameter, false) => 0x2B91AFFF,
+        (Method, true) => 0xDCDCAAFF,
+        (Method, false) => 0x74531FFF,
+        (Parameter | Local, true) => 0x9CDCFEFF,
+        (Parameter | Local, false) => 0x1F377FFF,
+        (StringEscape, true) => 0xFFD68FFF,
+        (StringEscape, false) => 0x9A4FE0FF,
+        (Excluded, _) => 0x808080FF,
+        (Keyword | Tag | Directive, true) => 0xE58E6FFF,
+        (Keyword | Tag | Directive, false) => 0xA8482AFF,
+        (String, true) => 0xB3C27AFF,
+        (String, false) => 0x556318FF,
+        (Number, true) => 0xD6A36AFF,
+        (Number, false) => 0x8F4E12FF,
+        (Comment, true) => 0x8F8C82FF,
+        (Comment, false) => 0x716E64FF,
+        (Punctuation, true) => 0xB0AEA5FF,
+        (Punctuation, false) => 0x5F5D55FF,
+        (Attribute, true) => 0x86C5B0FF,
+        (Attribute, false) => 0x1F6F5CFF,
+        // Visual Studio sets components apart from the tags of HTML with this purple.
+        (Component | ComponentAttribute, true) => 0xC9A0F2FF,
+        (Component | ComponentAttribute, false) => 0x7A35B8FF,
+        (Namespace | Property | Field | Event | EnumMember | Constant, true) => 0xDCDCDCFF,
+        (Namespace | Property | Field | Event | EnumMember | Constant, false) => 0x1F1E1DFF,
+    };
+    hex(color)
+}
+
 /// Editor background, also used in "sunken" fields and frames.
 pub fn editor_background(cx: &App) -> Hsla {
     cx.theme().highlight_theme.style.editor_background.unwrap_or(cx.theme().background)
@@ -265,6 +310,19 @@ mod tests {
             for color in super::editor_colors_for(dark).brackets {
                 let ratio = contrast(color, background);
                 assert!(ratio >= 3., "contraste {ratio:.2} abaixo de 3:1 (escuro: {dark})");
+            }
+        }
+    }
+
+    #[test]
+    fn kinds_of_names_have_different_readable_colors() {
+        use olaria_core::language::semantic::TokenClass::*;
+        for (dark, background) in [(false, 0xFAF9F5FF), (true, 0x1F1E1DFF)] {
+            let colors = [Class, Method, Field, Parameter, Tag, Attribute, String, Component]
+                .map(|c| super::semantic_color(c, dark));
+            for (ix, color) in colors.iter().enumerate() {
+                assert!(!colors[..ix].contains(color), "cor repetida (escuro: {dark})");
+                assert!(contrast(*color, super::hex(background)) >= 3.);
             }
         }
     }

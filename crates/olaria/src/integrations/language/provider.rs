@@ -16,31 +16,38 @@ use lsp_types::{
     Documentation, Hover, Location, LocationLink,
 };
 use olaria_core::{
-    language::csharp::path_to_uri,
+    language::{
+        edit_plan::{Operation, operations},
+        razor::{is_razor, name_start},
+        refactoring::Refactoring,
+    },
     protocol::rpc::{LspClient, RpcError},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::convert::{
-    file_edits, position_params, prepare_completions, request, utf16_offset, utf16_position,
-    word_start,
+use super::convert::{position_params, prepare_completions, request, utf16_offset, word_start};
+use super::{
+    CSharp, cancellable,
+    razor::{self, Holes},
+    refactor::code_action_params,
 };
-use super::{CSharp, FileEdits};
 use crate::integrations::snippets::Snippets;
 use crate::views::editor::{
-    DocumentEvent,
+    DocumentEvent, RefactorRequest,
     visuals::{Reference, ReferenceSource},
 };
 
 pub(super) struct Provider {
     pub(super) service: WeakEntity<CSharp>,
     pub(super) path: PathBuf,
+    /// Only used in Razor.
+    pub(super) holes: Holes,
 }
 
 impl Provider {
     /// The server, already holding the file's current text. The editor makes requests before announcing
     /// that the text changed, and the response would be about the previous text.
-    fn client(&self, text: &Rope, cx: &mut App) -> Option<Arc<LspClient>> {
+    pub(super) fn client(&self, text: &Rope, cx: &mut App) -> Option<Arc<LspClient>> {
         let text = text.to_string();
         self.service
             .update(cx, |service, _| {
@@ -50,7 +57,15 @@ impl Provider {
             .ok()?
     }
 
-    fn ask(
+    /// The editor of the tab of this file.
+    fn editor(&self, cx: &App) -> Option<Entity<EditorState>> {
+        let service = self.service.upgrade()?;
+        let panel = service.read(cx).documents.get(&self.path)?.panel.upgrade()?;
+        Some(panel.read(cx).editor().clone())
+    }
+
+    /// Dropping the future before the answer cancels the request.
+    pub(super) fn ask(
         &self,
         method: &str,
         text: &Rope,
@@ -58,7 +73,7 @@ impl Provider {
         cx: &mut App,
     ) -> Option<impl Future<Output = Result<Value, RpcError>> + use<>> {
         let params = position_params(&self.path, text, offset);
-        Some(request(&*self.client(text, cx)?, method, params))
+        Some(cancellable(self.client(text, cx)?, method, params))
     }
 }
 
@@ -97,12 +112,17 @@ impl CompletionProvider for Provider {
         cx: &mut App,
     ) -> Task<Result<CompletionResponse>> {
         let (source, end) = (text.to_string(), offset);
-        let start = word_start(&source, end);
+        let is_page = is_razor(&self.path);
+        if is_page && !razor::wants_completion(&source, end) {
+            return Task::ready(Ok(CompletionResponse::Array(Vec::new())));
+        }
+        let name = is_page.then(|| name_start(&source, end)).flatten();
+        let start = name.unwrap_or_else(|| word_start(&source, end));
         let typed = source[start..end].to_owned();
         let range =
             lsp_types::Range::new(text.offset_to_position(start), text.offset_to_position(end));
-        // After a dot come members, not statements.
-        let snippets = match typed.is_empty() || source[..start].ends_with('.') {
+        // After a dot come members, not statements. Pages do not expand snippets.
+        let snippets = match is_page || typed.is_empty() || source[..start].ends_with('.') {
             true => Vec::new(),
             false => snippet_completions(cx),
         };
@@ -111,7 +131,12 @@ impl CompletionProvider for Provider {
             return Task::ready(Ok(CompletionResponse::Array(items)));
         };
         let empty = || Ok(CompletionResponse::Array(Vec::new()));
-        let params = position_params(&self.path, text, end);
+        let mut params = position_params(&self.path, text, end);
+        if is_page {
+            // Razor answers nothing without it. 1 is "invoked".
+            params["context"] = serde_json::json!({"triggerKind": 1});
+        }
+        let holes = self.holes.clone();
         cx.spawn(async move |cx| {
             // Right after loading, the server responds empty until it finishes the first analysis.
             // Typing another letter discards this task, so retrying does not pile up requests.
@@ -133,6 +158,7 @@ impl CompletionProvider for Provider {
             items.retain(|item| item.kind != Some(CompletionItemKind::SNIPPET));
             items.extend(snippets);
             let mut items = prepare_completions(items, &typed, range);
+            holes.take_from(&mut items);
             // Documentation comes only on demand; the first item's is the one shown on opening.
             if let Some(first) = items.first_mut()
                 && first.data.is_some()
@@ -149,9 +175,18 @@ impl CompletionProvider for Provider {
         })
     }
 
-    fn is_completion_trigger(&self, _: usize, new_text: &str, _: &mut App) -> bool {
+    fn is_completion_trigger(&self, _: usize, new_text: &str, cx: &mut App) -> bool {
         // Pasting a snippet does not open completions; typing does.
         let mut chars = new_text.chars();
+        if is_razor(&self.path) {
+            let (Some(c), None) = (chars.next(), chars.next()) else { return false };
+            if matches!(c, '>' | '/')
+                && let Some(editor) = self.editor(cx)
+            {
+                razor::close_tag(editor, cx);
+            }
+            return razor::is_trigger(c);
+        }
         matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic() || c == '_' || c == '.')
     }
 }
@@ -232,14 +267,7 @@ impl CodeActionProvider for Provider {
     ) -> Task<Result<Vec<CodeAction>>> {
         let text = &state.read(cx).text().clone();
         let Some(client) = self.client(text, cx) else { return Task::ready(Ok(Vec::new())) };
-        let params = json!({
-            "textDocument": {"uri": path_to_uri(&self.path)},
-            "range": {
-                "start": utf16_position(text, range.start),
-                "end": utf16_position(text, range.end),
-            },
-            "context": {"diagnostics": []},
-        });
+        let params = code_action_params(&self.path, text, range);
         cx.spawn(async move |_| {
             let actions = request(&client, "textDocument/codeAction", params).await?;
             let mut actions: Vec<CodeAction> =
@@ -258,26 +286,49 @@ impl CodeActionProvider for Provider {
         window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<()>> {
+        // These do more than the server's edits: a new name to choose, a file for the interface.
+        let known = serde_json::to_value(&action)
+            .ok()
+            .and_then(|action| Refactoring::ALL.into_iter().find(|it| it.matches(&action)));
+        if let Some(refactoring) = known {
+            let open = self.service.read_with(cx, |service, _| {
+                service.documents.get(&self.path).map(|open| open.panel.clone())
+            });
+            let Some(panel) = open.ok().flatten() else { return Task::ready(Ok(())) };
+            return cx.spawn(async move |cx| {
+                panel.update(cx, |_, cx| {
+                    cx.emit(DocumentEvent::Refactor(RefactorRequest::Run(refactoring)));
+                })
+            });
+        }
         let window = window.window_handle();
-        let provider = Self { service: self.service.clone(), path: self.path.clone() };
+        let provider = Self {
+            service: self.service.clone(),
+            path: self.path.clone(),
+            holes: self.holes.clone(),
+        };
         // The kit calls this from inside an editor update, and reading it here would crash the
         // app. Inside the task, the update has already finished.
         cx.spawn(async move |cx| {
-            let Self { service, path } = &provider;
+            let Self { service, path, .. } = &provider;
             let (client, before) = cx.update(|cx| {
                 let text = state.read(cx).text().clone();
                 let before = service.read_with(cx, |service, cx| service.open_texts(cx));
                 (provider.client(&text, cx), before.unwrap_or_default())
             });
             let Some(client) = client else { return Ok(()) };
+            let title = SharedString::from(action.title.clone());
             let result = resolve(&client, action).await;
             let problem = match result {
-                Ok(edits) if edits.is_empty() => "Esta ação não tem o que mudar aqui.".to_owned(),
-                Ok(edits) => {
+                Ok(operations) if operations.is_empty() => {
+                    "Esta ação não tem o que mudar aqui.".to_owned()
+                }
+                Ok(operations) => {
                     service.update(cx, |service, cx| {
                         let open = service.documents.get(path);
                         if let Some(panel) = open.and_then(|open| open.panel.upgrade()) {
-                            let event = DocumentEvent::ApplyEdits(edits, before);
+                            let event = RefactorRequest::Apply(title, operations, before);
+                            let event = DocumentEvent::Refactor(event);
                             panel.update(cx, |_, cx| cx.emit(event));
                         }
                     })?;
@@ -295,8 +346,8 @@ impl CodeActionProvider for Provider {
     }
 }
 
-/// Asks the server for the edits of a chosen action.
-pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<FileEdits> {
+/// Asks the server for what a chosen action changes.
+pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<Vec<Operation>> {
     let edit = match action.edit {
         Some(edit) => Some(edit),
         None => {
@@ -316,7 +367,8 @@ pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<Fi
             serde_json::from_value::<CodeAction>(resolved)?.edit
         }
     };
-    edit.map(file_edits).transpose().map(Option::unwrap_or_default)
+    let Some(edit) = edit else { return Ok(Vec::new()) };
+    Ok(operations(&serde_json::to_value(edit)?)?)
 }
 
 pub(super) fn has_nested(action: &CodeAction) -> bool {

@@ -64,7 +64,7 @@ impl EditorView {
             DocumentTab::Document(document) => {
                 let document = document.read(cx);
                 let tab = document.tab();
-                (!tab.preview).then(|| TabEntry {
+                (!tab.preview && document.metadata().is_none()).then(|| TabEntry {
                     path: document.document().path().to_path_buf(),
                     pinned: tab.pinned,
                     view: 0,

@@ -268,6 +268,7 @@ impl DocumentPanel {
         if Some(cursor) != self.visuals.cursor {
             self.visuals.cursor = Some(cursor);
             cx.emit(super::DocumentEvent::CursorMoved);
+            self.signature_after_move(cx);
             self.schedule_references(cursor, cx);
             self.redecorate(cx);
         } else if scrolled_out {
@@ -406,7 +407,7 @@ impl DocumentPanel {
 }
 
 /// The symbol at the cursor, reading only its line.
-fn word_around(text: &Rope, cursor: usize) -> Option<Range<usize>> {
+pub(super) fn word_around(text: &Rope, cursor: usize) -> Option<Range<usize>> {
     let row = text.offset_to_point(cursor).row;
     let start = text.line_start_offset(row);
     let line = text.slice_line(row).to_string();

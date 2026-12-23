@@ -4,7 +4,10 @@ use gpui_kit::{
     Action, App, KeyBinding, NoAction, actions, base,
     component::{input, menu},
 };
-use olaria_core::config::settings::{AutoSave, MapWidth, ScrollbarMode};
+use olaria_core::{
+    config::settings::{AutoSave, MapWidth, ScrollbarMode},
+    language::refactoring::Refactoring,
+};
 
 actions!([
     NewProject,
@@ -18,6 +21,8 @@ actions!([
     ToggleExplorer,
     ToggleOutput,
     ShowProblems,
+    ShowClassView,
+    ShowObjectBrowser,
     FindInFiles,
     GoToFile,
     RenameSymbol,
@@ -78,6 +83,22 @@ actions!([
     PreviousTab,
     PreviousUsedTab,
 ]);
+
+// "Espiar Definição" and the hierarchies (OLARIA-042).
+actions!([
+    PeekDefinition,
+    ClosePeek,
+    GoToImplementation,
+    GoToBase,
+    GoToTypeDefinition,
+    ShowCallHierarchy,
+    ShowTypeHierarchy,
+]);
+
+/// Editar › Refatorar (OLARIA-043), on the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct Refactor(pub Refactoring);
 
 /// One of the "Abas e Janelas" options, from the "Janela" menu until the Options screen exists.
 #[derive(Debug, Clone, PartialEq, Action)]
@@ -236,6 +257,25 @@ actions!([
 // Comparing files (OLARIA-040): the editor's menu, on the active document.
 actions!([CompareWithSaved]);
 
+// Editar › IntelliSense: "Informações de Parâmetro" and its popup, and the inlay hints that show
+// while the keys are held.
+actions!([ShowParameterInfo, CloseParameterInfo, NextOverload, PreviousOverload, HoldInlayHints,]);
+
+/// An option of C# to turn on or off (Options › Editor de Texto › C#).
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetLanguageOption(pub LanguageOption);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanguageOption {
+    SemanticColors,
+    PreviewRefactorings,
+    DecompiledSources,
+    PackageSources,
+    Hints(olaria_core::language::options::HintDisplay),
+    Hint(olaria_core::language::options::HintKind),
+}
+
 // The Markdown editor (OLARIA-039): preview and formatting.
 actions!([ShowMarkdownPreview, MarkdownBold, MarkdownItalic]);
 
@@ -272,6 +312,9 @@ pub enum Chord {
     ClearBookmarks,
     ShowBookmarks,
     ShowTaskList,
+    QuickInfo,
+    CallHierarchy,
+    Refactor(Refactoring),
 }
 
 impl Chord {
@@ -301,6 +344,9 @@ impl Chord {
             Self::ClearBookmarks => Box::new(ClearBookmarks),
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
+            Self::CallHierarchy => Box::new(ShowCallHierarchy),
+            Self::Refactor(refactoring) => Box::new(Refactor(refactoring)),
+            Self::QuickInfo => Box::new(input::ShowHover),
         }
     }
 }
@@ -309,6 +355,12 @@ impl Chord {
 pub const CODE_EDITOR: &str = "Input && mode == editor";
 
 /// The code editor of a tab with a snippet being filled.
+/// The code editor while "Informações de Parâmetro" is open, and with overloads to choose from.
+pub const SIGNATURE: &str = "SignatureHelp > Input && mode == editor";
+/// The code inside "Espiar Definição".
+pub const PEEK: &str = "Peek > Input && mode == editor";
+pub const OVERLOADS: &str = "Overloads > Input && mode == editor";
+
 pub const SNIPPET: &str = "Snippet > Input && mode == editor";
 
 /// Interface size, as a percentage.
@@ -352,6 +404,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-l", ToggleExplorer, None),
         KeyBinding::new("ctrl-alt-o", ToggleOutput, None),
         KeyBinding::new("ctrl-alt-e", ShowProblems, None),
+        KeyBinding::new("ctrl-shift-c", ShowClassView, None),
+        KeyBinding::new("ctrl-alt-j", ShowObjectBrowser, None),
         KeyBinding::new("ctrl-shift-f", FindInFiles, None),
         KeyBinding::new("ctrl-shift-h", ReplaceInFiles, None),
         KeyBinding::new("f3", FindNext, None),
@@ -394,6 +448,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-home", PromotePreview, None),
         KeyBinding::new("ctrl-tab", PreviousUsedTab, None),
         // Only in the code: in the tree, F2 renames the file.
+        // The menus show the last one.
+        KeyBinding::new("ctrl-r ctrl-r", RenameSymbol, Some(CODE_EDITOR)),
         KeyBinding::new("f2", RenameSymbol, Some("Input")),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("shift-alt-f", FormatDocument, None),
@@ -490,6 +546,16 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-i", MarkdownItalic, code),
         KeyBinding::new("ctrl-k ctrl-s", SurroundWith, code),
         KeyBinding::new("ctrl-shift-v", PasteFromClipboardRing, code),
+        KeyBinding::new("ctrl-k ctrl-i", input::ShowHover, code),
+        KeyBinding::new("ctrl-shift-space", ShowParameterInfo, code),
+        KeyBinding::new("alt-f1", HoldInlayHints, code),
+        KeyBinding::new("alt-f12", PeekDefinition, code),
+        KeyBinding::new("ctrl-f12", GoToImplementation, code),
+        KeyBinding::new("alt-home", GoToBase, code),
+        KeyBinding::new("ctrl-k ctrl-t", ShowCallHierarchy, code),
+        KeyBinding::new("ctrl-r ctrl-m", Refactor(Refactoring::ExtractMethod), code),
+        KeyBinding::new("ctrl-r ctrl-i", Refactor(Refactoring::ExtractInterface), code),
+        KeyBinding::new("ctrl-r ctrl-e", Refactor(Refactoring::EncapsulateField), code),
         // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
         // kit uses them to select words, which Ctrl+Shift+←/→ still do).
         KeyBinding::new("shift-alt-left", base::actions::SelectLeft, code),
@@ -502,6 +568,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousSnippetField, snippet),
         KeyBinding::new("enter", FinishSnippet, snippet),
         KeyBinding::new("escape", LeaveSnippet, snippet),
+    ]);
+    // Before the parameters, which close first.
+    cx.bind_keys([KeyBinding::new("escape", ClosePeek, Some(PEEK))]);
+    // "Informações de Parâmetro" is open.
+    cx.bind_keys([
+        KeyBinding::new("escape", CloseParameterInfo, Some(SIGNATURE)),
+        KeyBinding::new("up", PreviousOverload, Some(OVERLOADS)),
+        KeyBinding::new("down", NextOverload, Some(OVERLOADS)),
     ]);
     cx.bind_keys([KeyBinding::new("ctrl-k ctrl-b", OpenSnippetManager, None)]);
     // Bookmarks and the Task List, from anywhere (VS: Ctrl+K, Ctrl+K and friends; Ctrl+\, Ctrl+T).
