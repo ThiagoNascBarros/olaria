@@ -16,7 +16,10 @@ use crate::{
     actions::*,
     assets::AppIcon,
     theme::{APP_SCALES, EDITOR_ZOOMS, accents},
-    views::menu_bar::{Entry, MenuDefinition},
+    views::{
+        editor::DebugPanelKind,
+        menu_bar::{Entry, MenuDefinition},
+    },
 };
 
 pub const NAMES: [&str; 9] = [
@@ -801,7 +804,17 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::StepOut, blue, "Sair do método", Box::new(StepOut)),
             line(),
             item(AppIcon::Record, red, "Alternar ponto de interrupção", Box::new(ToggleBreakpoint)),
-            item(AppIcon::Filter, red, "Condição do ponto...", Box::new(EditCondition)),
+            chord(
+                AppIcon::Filter,
+                red,
+                "Condição do ponto...",
+                "Alt+F9, C",
+                Chord::BreakpointCondition,
+                !state.has_editor,
+            ),
+            item(AppIcon::Eye, blue, "Inspeção Rápida", Box::new(crate::actions::QuickWatch)),
+            line(),
+            submenu(AppIcon::PanelBottom, gray, "Janelas".into(), debug_windows(state, blue, red)),
         ],
         vec![
             item(AppIcon::Beaker, blue, "Gerenciador de Testes", Box::new(ShowTests)),
@@ -879,6 +892,46 @@ fn entry(
 ) -> Entry {
     let label = SharedString::from(label.to_owned());
     Entry::Item { icon, color, label, action, disabled, checked }
+}
+
+fn chord(
+    icon: AppIcon,
+    color: Hsla,
+    label: &str,
+    keys: &str,
+    chord: Chord,
+    disabled: bool,
+) -> Entry {
+    Entry::Chord {
+        icon,
+        color,
+        label: SharedString::from(label.to_owned()),
+        keys: SharedString::from(keys.to_owned()),
+        action: Box::new(MenuChord(chord)),
+        disabled,
+    }
+}
+
+/// Depurar › Janelas.
+fn debug_windows(state: &MenuState, blue: Hsla, red: Hsla) -> Vec<Entry> {
+    use DebugPanelKind::{Autos, Breakpoints, CallStack, Immediate, Locals, Watch};
+    let disabled = !state.has_editor;
+    let window = |icon, color, kind: DebugPanelKind| {
+        let action = Box::new(crate::actions::ShowDebugWindow(kind));
+        entry(icon, color, kind.label(), action, disabled, false)
+    };
+    let by_chord = |icon, kind: DebugPanelKind, keys| {
+        chord(icon, blue, kind.label(), keys, Chord::DebugWindow(kind), disabled)
+    };
+    vec![
+        window(AppIcon::Record, red, Breakpoints),
+        window(AppIcon::Console, blue, Immediate),
+        Entry::Separator,
+        by_chord(AppIcon::Flash, Autos, "Ctrl+Alt+V, A"),
+        by_chord(AppIcon::Braces, Locals, "Ctrl+Alt+V, L"),
+        by_chord(AppIcon::Eye, Watch, "Ctrl+Alt+W, 1"),
+        window(AppIcon::Layer, blue, CallStack),
+    ]
 }
 
 /// Options › Editor de Texto › Barras de rolagem, as in Visual Studio.

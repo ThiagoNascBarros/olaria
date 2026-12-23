@@ -344,6 +344,9 @@ impl Workspace {
                     self.attach_language(&tab, cx);
                 }
             }
+            EditorEvent::ExportCsv(name, text) => {
+                self.export_csv(name, text.clone(), window, cx);
+            }
             EditorEvent::Hierarchy(event) => self.on_hierarchy_event(editor, event, window, cx),
             EditorEvent::Api(view, event) => self.on_api_event(editor, view, event, window, cx),
             EditorEvent::Bookmarks(event) => self.on_bookmarks_event(event, window, cx),

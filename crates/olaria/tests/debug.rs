@@ -92,7 +92,7 @@ fn stops_steps_shows_values_and_explains_the_exception() {
     ui.click_margin(7);
     ui.go_to_line(14);
     ui.press("f9");
-    ui.press("shift-f9");
+    ui.press("alt-f9 c");
     ui.with(|window, cx| window.input("b == 20", cx));
     ui.press("enter");
     let points = ui.debugger(|debugger| debugger.breakpoints().to_vec());

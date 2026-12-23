@@ -15,7 +15,7 @@ use olaria_core::{
 use super::{Workspace, notify_error, run::BuildKind};
 use crate::{
     dialogs::ask_text,
-    integrations::debugger::{Debugger, DebuggerEvent},
+    integrations::debugger::{Debugger, DebuggerEvent, expression_at_cursor},
     views::editor::{DebugPanelKind, TerminalCommand},
 };
 
@@ -194,6 +194,11 @@ impl Workspace {
                 }
                 window.activate_window();
             }
+            DebuggerEvent::Visualize(title, visual) => {
+                editor.update(cx, |editor, cx| {
+                    editor.show_visualizer(title.clone(), visual.clone(), window, cx);
+                });
+            }
             DebuggerEvent::Log(line) => self.log(line.clone(), cx),
             DebuggerEvent::Ended(message) => {
                 if let Some(program) = self.run.program.take() {
@@ -234,6 +239,42 @@ impl Workspace {
         }
     }
 
+    /// "Inspeção Rápida": the expression at the cursor goes to "Inspeção".
+    pub(super) fn quick_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor().cloned() else { return };
+        let active = editor.read(cx).active().cloned();
+        let Some(expression) = active.and_then(|active| expression_at_cursor(active.read(cx), cx))
+        else {
+            return;
+        };
+        editor.update(cx, |editor, cx| {
+            let debugger = editor.debugger().clone();
+            debugger.update(cx, |debugger, cx| debugger.add_watch(expression, cx));
+            editor.show_debug_panel(DebugPanelKind::Watch, window, cx);
+        });
+    }
+
+    /// "Exportar CSV" of a visualizer: asks where and writes it.
+    pub(super) fn export_csv(
+        &mut self,
+        name: &str,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.editor() else { return };
+        let picking = cx.prompt_for_new_path(&editor.read(cx).solution().root, Some(name));
+        cx.spawn_in(window, async move |_, cx| {
+            let Ok(Ok(Some(path))) = picking.await else { return };
+            let writing = cx.background_spawn(async move { write_text(&path, &text) });
+            if let Err(error) = writing.await {
+                let message = format!("Não foi possível exportar: {error}");
+                cx.update(|window, cx| notify_error(message, window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn edit_condition(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some((path, line)), Some(debugger)) = (self.cursor_line(cx), self.debugger(cx)) else {
             return;
@@ -252,4 +293,8 @@ impl Workspace {
         })
         .detach();
     }
+}
+
+fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    std::fs::write(path, text)
 }

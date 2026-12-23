@@ -372,6 +372,15 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &EditCondition, window, cx| {
             this.edit_condition(window, cx);
         }))
+        .on_action(cx.listener(|this, _: &crate::actions::QuickWatch, window, cx| {
+            this.quick_watch(window, cx);
+        }))
+        .on_action(cx.listener(|this, window_of: &crate::actions::ShowDebugWindow, window, cx| {
+            if let Some(editor) = this.editor().cloned() {
+                let kind = window_of.0;
+                editor.update(cx, |editor, cx| editor.show_debug_panel(kind, window, cx));
+            }
+        }))
         .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
             this.open_shell(window, cx);
         }))

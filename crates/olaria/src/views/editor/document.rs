@@ -185,6 +185,8 @@ pub struct DocumentPanel {
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
     pub(super) code_top: CodeTop,
+    /// Drawn over the code, as the DataTips.
+    over_code: Option<gpui_kit::AnyView>,
     /// `Alt+F1` is down in this tab.
     holding_hints: bool,
     /// Set when the C# server wrote the file to show code that is not in the solution. It cannot
@@ -301,6 +303,7 @@ impl DocumentPanel {
             lens: LensState::new(),
             navigable: None,
             code_top: CodeTop::default(),
+            over_code: None,
             holding_hints: false,
             metadata,
             document,
@@ -326,6 +329,12 @@ impl DocumentPanel {
     pub fn set_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.document.set_path(path);
         cx.emit(PanelEvent::LayoutChanged);
+        cx.notify();
+    }
+
+    /// Something to draw over the code, like what the debugger shows.
+    pub fn set_over_code(&mut self, view: impl Into<gpui_kit::AnyView>, cx: &mut Context<Self>) {
+        self.over_code = Some(view.into());
         cx.notify();
     }
 
@@ -929,7 +938,11 @@ impl Render for DocumentPanel {
             .map(|panel| match &self.split {
                 Some(split) => panel.child({
                     let over = div().absolute().size_full().children(lenses);
-                    split.render(&self.editor, over.child(self.render_peek(cx)), cx)
+                    split.render(
+                        &self.editor,
+                        over.child(self.render_peek(cx)).children(self.over_code.clone()),
+                        cx,
+                    )
                 }),
                 None => panel.child(
                     div()
@@ -974,6 +987,7 @@ impl Render for DocumentPanel {
                         )
                         .children(lenses)
                         .child(self.render_peek(cx))
+                        .children(self.over_code.clone())
                         .children(sticky)
                         // Clear of the scrollbar, with its marks.
                         .children(

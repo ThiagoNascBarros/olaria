@@ -2,10 +2,10 @@
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window,
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
+        ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
@@ -18,22 +18,46 @@ use gpui_kit::{
     px,
 };
 
+use super::{
+    immediate::Immediate,
+    variables::{VariableTree, variables_header},
+};
 use crate::{
     assets::AppIcon,
-    integrations::debugger::{Debugger, VariableRow},
+    integrations::debugger::{Debugger, Tree},
     theme::{accents, editor_background, ui},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebugPanelKind {
+    Autos,
     Locals,
     Watch,
     CallStack,
     Breakpoints,
+    Immediate,
 }
 
 impl DebugPanelKind {
-    pub const ALL: [Self; 4] = [Self::Locals, Self::Watch, Self::CallStack, Self::Breakpoints];
+    pub const ALL: [Self; 6] = [
+        Self::Autos,
+        Self::Locals,
+        Self::Watch,
+        Self::CallStack,
+        Self::Breakpoints,
+        Self::Immediate,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Autos => "Automáticos",
+            Self::Locals => "Locais",
+            Self::Watch => "Inspeção",
+            Self::CallStack => "Pilha de chamadas",
+            Self::Breakpoints => "Pontos de interrupção",
+            Self::Immediate => "Imediata",
+        }
+    }
 }
 
 /// Request to show the line of a breakpoint.
@@ -42,7 +66,12 @@ pub struct OpenBreakpoint(pub std::path::PathBuf, pub usize);
 
 pub struct DebugPanel {
     kind: DebugPanelKind,
+    /// Opened by the user, it stays when the program ends.
+    kept: bool,
     debugger: Entity<Debugger>,
+    /// The variables, in the panels that show them.
+    tree: Option<Entity<VariableTree>>,
+    immediate: Option<Entity<Immediate>>,
     expression: Entity<InputState>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 2],
@@ -54,6 +83,7 @@ impl EventEmitter<PanelEvent> for DebugPanel {}
 impl DebugPanel {
     pub fn new(
         kind: DebugPanelKind,
+        kept: bool,
         debugger: Entity<Debugger>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -70,9 +100,21 @@ impl DebugPanel {
                 }
             }),
         ];
+        let tree = match kind {
+            DebugPanelKind::Autos => Some(Tree::Autos),
+            DebugPanelKind::Locals => Some(Tree::Locals),
+            DebugPanelKind::Watch => Some(Tree::Watch),
+            _ => None,
+        };
+        let tree = tree.map(|tree| cx.new(|cx| VariableTree::new(tree, debugger.clone(), cx)));
+        let immediate = (kind == DebugPanelKind::Immediate)
+            .then(|| cx.new(|cx| Immediate::new(debugger.clone(), window, cx)));
         Self {
             kind,
+            kept,
             debugger,
+            tree,
+            immediate,
             expression,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -83,78 +125,9 @@ impl DebugPanel {
         self.kind
     }
 
-    fn render_variables(&self, rows: Vec<VariableRow>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let removable = self.kind == DebugPanelKind::Watch;
-        let mono = cx.theme().mono_font_family.clone();
-        let render = |(index, row): (usize, VariableRow)| {
-            let VariableRow { variable, depth, path, expanded } = row;
-            let toggle = path.clone();
-            let chevron = Button::new(("expand", index))
-                .ghost()
-                .xsmall()
-                .icon(if expanded { IconName::ChevronDown } else { IconName::ChevronRight })
-                .accessibility_label(match expanded {
-                    true => format!("Recolher {path}"),
-                    false => format!("Expandir {path}"),
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.debugger.update(cx, |debugger, cx| debugger.toggle_variable(&toggle, cx));
-                }));
-            h_flex()
-                .h(ui(24.))
-                .px_2()
-                .gap_2()
-                .border_b_1()
-                .border_color(cx.theme().border.opacity(0.4))
-                .child(
-                    h_flex()
-                        .w(ui(260.))
-                        .flex_none()
-                        .pl(ui(16. * depth as f32))
-                        .child(
-                            div()
-                                .w(ui(22.))
-                                .flex_none()
-                                .when(variable.reference != 0, |slot| slot.child(chevron)),
-                        )
-                        .child(div().truncate().child(variable.name.clone())),
-                )
-                .child(
-                    div()
-                        .id(("value", index))
-                        .aria_label(format!("{path}: {}", variable.value))
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(mono.clone())
-                        .child(variable.value.replace('\n', " ")),
-                )
-                .child(
-                    div()
-                        .w(ui(220.))
-                        .flex_none()
-                        .truncate()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(variable.kind),
-                )
-                .when(removable && depth == 0, |line| {
-                    let expression = variable.name.clone();
-                    line.child(
-                        Button::new(("remove", index))
-                            .ghost()
-                            .xsmall()
-                            .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
-                            .accessibility_label(format!("Remover {expression}"))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.debugger.update(cx, |debugger, cx| {
-                                    debugger.remove_watch(&expression, cx);
-                                });
-                            })),
-                    )
-                })
-                .into_any_element()
-        };
-        rows.into_iter().enumerate().map(render).collect()
+    /// Whether it stays when the program ends.
+    pub(super) fn is_kept(&self) -> bool {
+        self.kept
     }
 
     fn render_stack(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -262,12 +235,7 @@ impl BasePanel for DebugPanel {
 
 impl Panel for DebugPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        SharedString::from(match self.kind {
-            DebugPanelKind::Locals => "Locais",
-            DebugPanelKind::Watch => "Inspeção",
-            DebugPanelKind::CallStack => "Pilha de chamadas",
-            DebugPanelKind::Breakpoints => "Pontos de interrupção",
-        })
+        SharedString::from(self.kind.label())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -280,33 +248,52 @@ impl Panel for DebugPanel {
 }
 
 impl Focusable for DebugPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match &self.immediate {
+            Some(immediate) => immediate.focus_handle(cx),
+            None => self.focus_handle.clone(),
+        }
     }
 }
 
 impl Render for DebugPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(immediate) = &self.immediate {
+            return div().size_full().bg(editor_background(cx)).child(immediate.clone());
+        }
         let debugger = self.debugger.read(cx);
         let reason = debugger.stopped().and_then(|stopped| stopped.reason.clone());
         let is_stopped = debugger.stopped().is_some();
+        let has_rows = match self.kind {
+            DebugPanelKind::Autos => !debugger.autos().is_empty(),
+            DebugPanelKind::Locals => !debugger.locals().is_empty(),
+            _ => !debugger.watched().is_empty(),
+        };
+        let tree = self.tree.clone().filter(|_| has_rows).map(IntoElement::into_any_element);
+        let has_tree = tree.is_some();
         let (rows, empty) = match self.kind {
-            DebugPanelKind::Locals => {
-                let rows = debugger.locals();
-                (self.render_variables(rows, cx), "Nenhuma variável aqui.")
+            DebugPanelKind::Autos => {
+                (tree.into_iter().collect(), "Nenhuma variável nesta linha nem na anterior.")
             }
+            DebugPanelKind::Locals => (tree.into_iter().collect(), "Nenhuma variável aqui."),
             DebugPanelKind::Watch => {
-                let rows = debugger.watched();
-                (self.render_variables(rows, cx), "Digite uma expressão para acompanhar o valor.")
+                (tree.into_iter().collect(), "Digite uma expressão para acompanhar o valor.")
             }
             DebugPanelKind::CallStack => (self.render_stack(cx), "Nenhuma chamada."),
             DebugPanelKind::Breakpoints => {
                 (self.render_breakpoints(cx), "Clique na margem do código para criar um ponto.")
             }
+            DebugPanelKind::Immediate => (Vec::new(), ""),
         };
-        let needs_stop = matches!(self.kind, DebugPanelKind::Locals | DebugPanelKind::CallStack);
-        let empty =
-            if needs_stop && !is_stopped { "O programa está em execução." } else { empty };
+        let needs_stop = matches!(
+            self.kind,
+            DebugPanelKind::Autos | DebugPanelKind::Locals | DebugPanelKind::CallStack
+        );
+        let empty = match needs_stop && !is_stopped {
+            true if self.debugger.read(cx).is_active() => "O programa está em execução.",
+            true => "Inicie a depuração para ver os valores.",
+            false => empty,
+        };
         v_flex()
             .size_full()
             .bg(editor_background(cx))
@@ -334,6 +321,7 @@ impl Render for DebugPanel {
                     ),
                 )
             })
+            .when(has_tree, |panel| panel.child(variables_header(cx)))
             .map(|panel| match rows.is_empty() {
                 true => panel.child(
                     div().px_3().py_2().text_color(cx.theme().muted_foreground).child(empty),
