@@ -143,6 +143,7 @@ impl EditorView {
                 }
                 DocumentEvent::Edited => cx.emit(EditorEvent::Edited(panel)),
                 DocumentEvent::CursorMoved => cx.emit(EditorEvent::CursorMoved(panel)),
+                DocumentEvent::MarkdownPreview => cx.emit(EditorEvent::MarkdownPreview(panel)),
                 DocumentEvent::LinesChanged { line, removed, added } => {
                     let path = panel.read(cx).document().path().to_path_buf();
                     cx.emit(EditorEvent::LinesChanged(path, *line, *removed, *added));

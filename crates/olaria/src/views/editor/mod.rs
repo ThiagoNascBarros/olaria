@@ -3,6 +3,7 @@
 mod bookmarks_panel;
 mod configs;
 pub mod context_menu;
+mod data_bars;
 mod debug;
 mod document;
 mod explorer;
@@ -12,6 +13,7 @@ mod groups;
 pub mod guides;
 mod layout;
 mod layout_state;
+mod markdown_preview;
 mod marks;
 mod mirror;
 mod multi_edit;
@@ -59,6 +61,7 @@ use olaria_core::{
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
+pub use data_bars::{MarkdownBar, SchemaBar};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{
     ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, Geometry, OverviewLines,
@@ -70,6 +73,7 @@ pub use explorer::{
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
+pub use markdown_preview::MarkdownPreview;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use problems::{OpenProblem, ProblemsPanel};
@@ -133,6 +137,8 @@ pub enum EditorEvent {
     Edited(Entity<DocumentPanel>),
     /// "Comparar com a versão salva" in the tab's or the editor's menu.
     CompareWithSaved(Entity<DocumentPanel>),
+    /// "Prévia lado a lado" of a Markdown document.
+    MarkdownPreview(Entity<DocumentPanel>),
     /// The cursor moved in this tab: a long jump goes to the navigation history.
     CursorMoved(Entity<DocumentPanel>),
     /// Lines added or removed in a file: line, removed, added.
@@ -218,6 +224,8 @@ pub struct EditorView {
     navigation: (Vec<SharedString>, Vec<SharedString>),
     /// Bookmarks and the Task List.
     marks: marks::Marks,
+    /// The open Markdown previews.
+    previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
     _subscriptions: [Subscription; 8],
 }
 
@@ -384,6 +392,7 @@ impl EditorView {
             replace_undo: None,
             navigation: Default::default(),
             marks,
+            previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }
     }

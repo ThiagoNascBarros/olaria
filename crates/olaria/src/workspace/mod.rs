@@ -322,6 +322,9 @@ impl Workspace {
                 self.rescan_tasks_of(panel, cx);
             }
             EditorEvent::CompareWithSaved(panel) => self.compare_with_saved(panel, window, cx),
+            EditorEvent::MarkdownPreview(panel) => editor.update(cx, |editor, cx| {
+                editor.show_markdown_preview(panel, window, cx);
+            }),
             EditorEvent::Bookmarks(event) => self.on_bookmarks_event(event, window, cx),
             EditorEvent::Tasks(event) => self.on_tasks_event(event, window, cx),
             EditorEvent::CursorMoved(panel) => self.on_cursor_moved(panel, cx),
