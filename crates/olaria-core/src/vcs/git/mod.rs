@@ -208,6 +208,23 @@ impl Repository {
         Ok(String::from_utf8_lossy(&self.run(arguments)?).into_owned())
     }
 
+    /// The file as it is in the last commit; `None` when Git does not track it.
+    pub fn head_text(&self, path: &Path) -> Result<Option<String>, GitError> {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let relative =
+            path.strip_prefix(&self.root).or_else(|_| canonical.strip_prefix(&self.root));
+        let Ok(relative) = relative else { return Ok(None) };
+        let spec = format!("HEAD:{}", relative.to_string_lossy());
+        let output = command(&self.root).args(["show", "--end-of-options", &spec]).output();
+        match output {
+            Ok(output) if output.status.success() => {
+                Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+            }
+            Ok(_) => Ok(None),
+            Err(error) => Err(spawn_error(error)),
+        }
+    }
+
     /// Changes a commit introduced.
     pub fn commit_diff(&self, hash: &str) -> Result<String, GitError> {
         let mut arguments = diff_arguments(&["show", "--format=", "--diff-merges=first-parent"]);
@@ -316,6 +333,19 @@ mod tests {
         }
         repository.run(["symbolic-ref", "HEAD", "refs/heads/main"]).unwrap();
         (dir, repository)
+    }
+
+    #[test]
+    fn reads_the_committed_version_of_a_file() {
+        let (dir, repository) = repository();
+        let file = dir.path().join("Pedido.cs");
+        fs::write(&file, "um\n").unwrap();
+        assert_eq!(repository.head_text(&file).unwrap(), None);
+        repository.stage(&["Pedido.cs".into()]).unwrap();
+        repository.commit("Primeiro").unwrap();
+        fs::write(&file, "dois\n").unwrap();
+        assert_eq!(repository.head_text(&file).unwrap().as_deref(), Some("um\n"));
+        assert_eq!(repository.head_text(&dir.path().join("Novo.cs")).unwrap(), None);
     }
 
     fn names(changes: &[Change]) -> Vec<(&str, ChangeKind)> {
