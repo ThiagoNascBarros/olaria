@@ -827,6 +827,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 false,
             ),
             line(),
+            item(
+                AppIcon::TopSpeed,
+                clay,
+                "Criador de Perfil de Desempenho...",
+                Box::new(crate::actions::ShowProfiler),
+            ),
             submenu(
                 AppIcon::Console,
                 gray,
@@ -1076,6 +1082,14 @@ fn debug_windows(state: &MenuState, blue: Hsla, red: Hsla) -> Vec<Entry> {
         ),
         Entry::Separator,
         window(AppIcon::Library, blue, Modules),
+        Entry::Item {
+            icon: AppIcon::DataTrending,
+            color: blue,
+            label: "Mostrar Ferramentas de Diagnóstico".into(),
+            action: Box::new(crate::actions::ShowDiagnostics),
+            disabled: false,
+            checked: false,
+        },
     ]
 }
 

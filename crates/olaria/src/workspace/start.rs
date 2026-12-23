@@ -8,13 +8,14 @@ use gpui_kit::{
 use jiff::Timestamp;
 use olaria_core::{
     config::{recent::RecentStore, session::Session},
+    diagnostics::tools::Toolbox,
     dotnet::solution::{Solution, SolutionError},
 };
 
 use super::{Open, Screen, Workspace, notify_error, run::RunState};
 use crate::{
     dialogs::{Choice, Tone, ask},
-    integrations::debugger::Debugger,
+    integrations::{debugger::Debugger, diagnostics::Diagnostics},
     views::{
         editor::EditorView,
         start::{StartEvent, StartView},
@@ -148,7 +149,13 @@ impl Workspace {
             );
             let debugger = cx.new(|_| Debugger::new(&this.dirs));
             let debugging = cx.subscribe_in(&debugger, window, Self::on_debugger_event);
-            let editor = cx.new(|cx| EditorView::new(solution, debugger, window, cx));
+            let toolbox = Toolbox::new(&this.dirs.tools_dir());
+            let diagnostics = cx.new(|cx| {
+                let (debugger, dotnet) = (debugger.clone(), this.dotnet.clone());
+                Diagnostics::new(debugger, toolbox, dotnet, &solution.root, cx)
+            });
+            this.profiling = Default::default();
+            let editor = cx.new(|cx| EditorView::new(solution, debugger, diagnostics, window, cx));
             let subscription = cx.subscribe_in(&editor, window, Self::on_editor_event);
             // The tree requests the first folders when created, before this subscription exists.
             let explorer = editor.read(cx).explorer().clone();

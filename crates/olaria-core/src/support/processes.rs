@@ -53,6 +53,14 @@ pub fn list() -> Vec<Process> {
     list_in(Path::new("/proc"), &parse_users(&users), own)
 }
 
+/// Whether the program is still there, and not just waiting for its parent to notice its end.
+pub fn is_running(process: i64) -> bool {
+    std::fs::read_to_string(format!("/proc/{process}/stat")).is_ok_and(|stat| {
+        // The name, in parentheses, can have anything.
+        stat.rsplit_once(") ").is_some_and(|(_, rest)| !rest.starts_with(['Z', 'X']))
+    })
+}
+
 /// Asks a program to end, as closing its terminal would.
 pub fn end(process: i64) {
     let process = i32::try_from(process).ok().and_then(Pid::from_raw);
