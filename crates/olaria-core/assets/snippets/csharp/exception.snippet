@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CodeSnippets xmlns="http://schemas.microsoft.com/VisualStudio/2005/CodeSnippet">
+  <CodeSnippet Format="1.0.0">
+    <Header>
+      <Title>exception</Title>
+      <Shortcut>exception</Shortcut>
+      <Description>Classe de exceção</Description>
+      <Author>Olaria</Author>
+      <SnippetTypes>
+        <SnippetType>Expansion</SnippetType>
+      </SnippetTypes>
+    </Header>
+    <Snippet>
+      <Declarations>
+        <Literal>
+          <ID>newException</ID>
+          <ToolTip>Nome da exceção</ToolTip>
+          <Default>MyException</Default>
+        </Literal>
+        <Literal Editable="false">
+          <ID>SystemException</ID>
+          <ToolTip>Classe base</ToolTip>
+          <Default>Exception</Default>
+          <Function>SimpleTypeName(global::System.Exception)</Function>
+        </Literal>
+      </Declarations>
+      <Code Language="csharp"><![CDATA[[System.Serializable]
+public class $newException$ : $SystemException$
+{
+	public $newException$() { }
+	public $newException$(string message) : base(message) { }
+	public $newException$(string message, System.Exception inner) : base(message, inner) { }$end$
+}]]></Code>
+    </Snippet>
+  </CodeSnippet>
+</CodeSnippets>

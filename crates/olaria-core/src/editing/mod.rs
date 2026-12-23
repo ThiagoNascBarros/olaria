@@ -1,4 +1,5 @@
 pub mod brackets;
+pub mod clipboard_ring;
 pub mod comments;
 pub mod document;
 pub mod editorconfig;
@@ -13,5 +14,6 @@ pub mod outline;
 pub mod replace;
 pub mod replace_journal;
 pub mod search;
+pub mod snippets;
 pub mod tab_order;
 pub mod tree_filter;

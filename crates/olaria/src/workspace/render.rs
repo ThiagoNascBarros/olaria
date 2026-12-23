@@ -302,6 +302,9 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &Build, window, cx| {
             this.build_solution(BuildKind::Build, window, cx);
         }))
+        .on_action(|_: &crate::actions::OpenSnippetManager, window, cx| {
+            crate::views::editor::snippet_manager::open(window, cx);
+        })
         .on_action(cx.listener(|this, _: &ConfigurationManager, window, cx| {
             this.show_config_manager(window, cx);
         }))

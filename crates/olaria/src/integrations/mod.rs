@@ -2,3 +2,4 @@
 
 pub mod debugger;
 pub mod language;
+pub mod snippets;

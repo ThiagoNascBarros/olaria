@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CodeSnippets xmlns="http://schemas.microsoft.com/VisualStudio/2005/CodeSnippet">
+  <CodeSnippet Format="1.0.0">
+    <Header>
+      <Title>iterator</Title>
+      <Shortcut>iterator</Shortcut>
+      <Description>Iterador simples</Description>
+      <Author>Olaria</Author>
+      <SnippetTypes>
+        <SnippetType>Expansion</SnippetType>
+      </SnippetTypes>
+    </Header>
+    <Snippet>
+      <Declarations>
+        <Literal>
+          <ID>type</ID>
+          <ToolTip>Tipo dos itens</ToolTip>
+          <Default>ElementType</Default>
+        </Literal>
+      </Declarations>
+      <Code Language="csharp"><![CDATA[public System.Collections.Generic.IEnumerator<$type$> GetEnumerator()
+{
+	throw new System.NotImplementedException();
+	yield return default($type$);
+	$end$
+}]]></Code>
+    </Snippet>
+  </CodeSnippet>
+</CodeSnippets>
