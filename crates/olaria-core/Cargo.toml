@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+cildec = "0.1"
 ec4rs = "1"
 ignore = "0.4"
 jiff = { version = "0.2", features = ["serde"] }

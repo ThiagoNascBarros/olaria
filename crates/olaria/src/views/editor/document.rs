@@ -1,6 +1,7 @@
 //! An editor tab.
 
 mod data;
+mod metadata;
 mod minimap;
 mod overview;
 mod quick;
@@ -40,7 +41,10 @@ use olaria_core::{
         line_ops::Sel,
     },
     http,
-    language::refactoring::Refactoring,
+    language::{
+        metadata_source::{self, MetadataSource},
+        refactoring::Refactoring,
+    },
 };
 
 pub use minimap::{Geometry, geometry, scroll_for};
@@ -178,6 +182,9 @@ pub struct DocumentPanel {
     pub(super) code_top: CodeTop,
     /// `Alt+F1` is down in this tab.
     holding_hints: bool,
+    /// Set when the C# server wrote the file to show code that is not in the solution. It cannot
+    /// be edited.
+    metadata: Option<MetadataSource>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -207,6 +214,7 @@ impl DocumentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let metadata = metadata_source::describe(document.path(), &text);
         let saved = SharedString::from(text);
         let language = language_of(&document);
         let editor = cx.new(|cx| {
@@ -219,44 +227,48 @@ impl DocumentPanel {
                 .tab_size(TabSize { tab_size: style.indent, hard_tabs: style.use_tabs })
                 .default_value(saved.clone())
         });
-        let subscriptions = [
-            cx.subscribe(&editor, |this, _, event: &InputEvent, cx| match event {
-                InputEvent::Change => {
-                    if this.tab.preview {
-                        this.tab.preview = false;
-                        cx.emit(DocumentEvent::Promoted);
+        let subscriptions =
+            [
+                cx.subscribe_in(&editor, window, |this, _, event: &InputEvent, window, cx| {
+                    match event {
+                        InputEvent::Change if this.undo_metadata_edit(window, cx) => {}
+                        InputEvent::Change => {
+                            if this.tab.preview {
+                                this.tab.preview = false;
+                                cx.emit(DocumentEvent::Promoted);
+                            }
+                            this.schedule_scan(SCAN_DELAY, cx);
+                            this.semantic_after_edit(cx);
+                            this.signature_after_edit(cx);
+                            this.refactorings_after_change(true, cx);
+                            this.schedule_outline(cx);
+                            this.report_lines_changed(cx);
+                            this.update_dirty(cx);
+                            this.update_send_marks(cx);
+                            this.schedule_overview(cx);
+                            this.schedule_minimap_after_edit(cx);
+                            cx.emit(DocumentEvent::Edited);
+                        }
+                        InputEvent::Focus => cx.emit(DocumentEvent::Activated),
+                        InputEvent::Blur => {
+                            this.close_signature(cx);
+                            this.hold_hints(false, cx);
+                        }
+                        InputEvent::PressEnter { .. } => {}
                     }
-                    this.schedule_scan(SCAN_DELAY, cx);
-                    this.semantic_after_edit(cx);
-                    this.signature_after_edit(cx);
-                    this.refactorings_after_change(true, cx);
-                    this.schedule_outline(cx);
-                    this.report_lines_changed(cx);
-                    this.update_dirty(cx);
-                    this.update_send_marks(cx);
-                    this.schedule_overview(cx);
-                    this.schedule_minimap_after_edit(cx);
-                    cx.emit(DocumentEvent::Edited);
-                }
-                InputEvent::Focus => cx.emit(DocumentEvent::Activated),
-                InputEvent::Blur => {
-                    this.close_signature(cx);
-                    this.hold_hints(false, cx);
-                }
-                InputEvent::PressEnter { .. } => {}
-            }),
-            // There is no cursor event; the editor only reports that something changed.
-            cx.observe(&editor, |this, _, cx| {
-                this.on_editor_notified(cx);
-                this.refactorings_after_change(false, cx);
-                this.semantic_after_scroll(cx);
-                this.update_cursor_mark(cx);
-                this.sync_fold_candidates(cx);
-                this.report_folds(cx);
-                cx.notify();
-            }),
-            cx.observe_global::<Theme>(|this, cx| this.refresh_semantic(cx)),
-        ];
+                }),
+                // There is no cursor event; the editor only reports that something changed.
+                cx.observe(&editor, |this, _, cx| {
+                    this.on_editor_notified(cx);
+                    this.refactorings_after_change(false, cx);
+                    this.semantic_after_scroll(cx);
+                    this.update_cursor_mark(cx);
+                    this.sync_fold_candidates(cx);
+                    this.report_folds(cx);
+                    cx.notify();
+                }),
+                cx.observe_global::<Theme>(|this, cx| this.refresh_semantic(cx)),
+            ];
         let overview = overview::Overview::new(&editor, cx);
         let mut this = Self {
             overview,
@@ -282,6 +294,7 @@ impl DocumentPanel {
             navigable: None,
             code_top: CodeTop::default(),
             holding_hints: false,
+            metadata,
             document,
             editor,
             saved,
@@ -411,7 +424,8 @@ impl DocumentPanel {
 
     /// The tab's title: the name, numbered when "Nova Janela" opened more tabs of it.
     pub fn title(&self) -> SharedString {
-        olaria_core::editing::tab_order::view_title(&self.name(), 1, self.tab.views).into()
+        let title = || olaria_core::editing::tab_order::view_title(&self.name(), 1, self.tab.views);
+        self.metadata_title().unwrap_or_else(|| title().into())
     }
 
     /// Replaces the text without marking it as saved. Used to restore what was being edited.
@@ -721,7 +735,7 @@ impl BasePanel for DocumentPanel {
 
 impl Panel for DocumentPanel {
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = self.name();
+        let name = self.metadata_title().unwrap_or_else(|| self.name());
         h_flex()
             .gap_1p5()
             .child(name.clone())
@@ -806,6 +820,7 @@ impl Render for DocumentPanel {
                 this.find_next(false, window, cx);
             }))
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
+            .children(self.render_metadata_strip(cx))
             .children(self.data_header())
             .on_action(cx.listener(|this, _: &GoToMatchingBrace, window, cx| {
                 this.go_to_pair(window, cx);
@@ -908,6 +923,7 @@ impl Render for DocumentPanel {
                             // Without this, the editor would use the input fields' border, too strong for a panel.
                             Editor::new(&self.editor)
                                 .h_full()
+                                .readonly(self.metadata.is_some())
                                 .text_size(code_size(cx))
                                 .border_color(cx.theme().border)
                                 .context_menu({

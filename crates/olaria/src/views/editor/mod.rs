@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+pub mod api_browser;
 mod bookmarks_panel;
 mod configs;
 pub mod context_menu;
@@ -65,6 +66,7 @@ use olaria_core::{
 };
 
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
+pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use data_bars::{MarkdownBar, SchemaBar};
@@ -176,6 +178,8 @@ pub enum EditorEvent {
     Bookmarks(BookmarksEvent),
     /// Something to do from the Task List.
     Tasks(TasksEvent),
+    /// Something to do from Class View or the Object Browser.
+    Api(Entity<ApiBrowser>, ApiEvent),
 }
 
 /// What can be started in the solution.
@@ -239,6 +243,8 @@ pub struct EditorView {
     navigation: (Vec<SharedString>, Vec<SharedString>),
     /// Bookmarks and the Task List.
     marks: marks::Marks,
+    /// "Exibição de Classes" and "Pesquisador de Objetos".
+    apis: api_browser::ApiPanels,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
     _subscriptions: [Subscription; 8],
@@ -407,6 +413,7 @@ impl EditorView {
             replace_undo: None,
             navigation: Default::default(),
             marks,
+            apis: Default::default(),
             previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }

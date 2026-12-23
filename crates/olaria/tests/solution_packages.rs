@@ -128,6 +128,11 @@ fn updates_go_in_one_batch_after_a_preview() {
     // Only the project behind changes.
     let worker = fs::read_to_string(root.join("Loja.Worker/Loja.Worker.csproj")).unwrap();
     assert_eq!(worker, project(&[("Serilog", "4.1.0"), ("xunit", "2.9.2")]));
+    ui.wait_until("a instalação terminar", |ui| !is_busy(ui));
+    let title = "NuGet - Solução: Loja";
+    assert!(ui.shows(title));
+    ui.click(&format!("Fechar {title}"));
+    assert!(!ui.shows(title));
 }
 
 #[test]

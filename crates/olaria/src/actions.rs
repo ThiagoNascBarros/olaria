@@ -21,6 +21,8 @@ actions!([
     ToggleExplorer,
     ToggleOutput,
     ShowProblems,
+    ShowClassView,
+    ShowObjectBrowser,
     FindInFiles,
     GoToFile,
     RenameSymbol,
@@ -268,6 +270,8 @@ pub struct SetLanguageOption(pub LanguageOption);
 pub enum LanguageOption {
     SemanticColors,
     PreviewRefactorings,
+    DecompiledSources,
+    PackageSources,
     Hints(olaria_core::language::options::HintDisplay),
     Hint(olaria_core::language::options::HintKind),
 }
@@ -400,6 +404,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-l", ToggleExplorer, None),
         KeyBinding::new("ctrl-alt-o", ToggleOutput, None),
         KeyBinding::new("ctrl-alt-e", ShowProblems, None),
+        KeyBinding::new("ctrl-shift-c", ShowClassView, None),
+        KeyBinding::new("ctrl-alt-j", ShowObjectBrowser, None),
         KeyBinding::new("ctrl-shift-f", FindInFiles, None),
         KeyBinding::new("ctrl-shift-h", ReplaceInFiles, None),
         KeyBinding::new("f3", FindNext, None),

@@ -17,7 +17,8 @@ impl Workspace {
         let documents = editor
             .documents()
             // The preview tab is a look at a file, not something to bring back.
-            .filter(|panel| !panel.read(cx).is_preview())
+            // Nor is code that the C# server wrote, which may not be there next time.
+            .filter(|panel| !panel.read(cx).is_preview() && panel.read(cx).metadata().is_none())
             .map(|panel| {
                 let panel = panel.read(cx);
                 let document = panel.document();
@@ -33,7 +34,9 @@ impl Workspace {
                 }
             })
             .collect();
-        let active = editor.active().map(|active| active.read(cx).document().path().to_path_buf());
+        let active = editor.active().map(|active| active.read(cx));
+        let active = active.filter(|active| active.metadata().is_none());
+        let active = active.map(|active| active.document().path().to_path_buf());
         Some((
             editor.solution().path.clone(),
             Session {

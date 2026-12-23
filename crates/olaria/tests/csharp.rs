@@ -53,7 +53,7 @@ fn open_shop_with(files: &[(&str, &str)]) -> (Ui, PathBuf) {
 
 impl Ui {
     fn wait_ready(&mut self) {
-        self.wait_until("o servidor de C# ficar pronto", |ui| {
+        self.wait_seconds(240, "o servidor de C# ficar pronto", |ui| {
             let workspace = ui.workspace.clone();
             ui.with(|_, cx| match workspace.read(cx).language_status(cx) {
                 Some(LanguageStatus::Failed(message)) => panic!("{message}"),
