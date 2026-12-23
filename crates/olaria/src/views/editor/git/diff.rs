@@ -168,6 +168,11 @@ impl DiffPanel {
                 let name = change.path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name} ({})", commit.short_hash())
             }
+            DiffSource::Range(range, change) => {
+                let name = change.path.file_name().unwrap_or_default().to_string_lossy();
+                let (from, to) = range.names();
+                format!("{name} ({from} ↔ {to})")
+            }
             DiffSource::Stash(stash) => format!("Guardado: {}", stash.message),
             DiffSource::Disk(path) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -329,6 +334,10 @@ impl DiffPanel {
             DiffSource::Commit(commit) => format!("{}, por {}", commit.subject, commit.author),
             DiffSource::CommitFile(commit, change) => {
                 format!("{}: {}, por {}", change.path.display(), commit.subject, commit.author)
+            }
+            DiffSource::Range(range, change) => {
+                let (from, to) = range.names();
+                format!("{}: de {from} para {to}", change.path.display())
             }
             DiffSource::Stash(stash) => format!("{}, em {}", stash.message, stash.branch),
             DiffSource::Disk(_) => "À esquerda, o disco; à direita, a sua edição".to_owned(),

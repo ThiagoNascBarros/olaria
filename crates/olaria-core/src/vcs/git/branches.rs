@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::{GitError, Network, Repository, StashScope, check, command};
+use super::{GitError, Network, OperationKind, Repository, StashScope, check, command};
 
 /// What to check out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,10 +193,21 @@ impl Repository {
         let result = self.run_in_english(arguments);
         if let Err(GitError::Failed(text)) = &result {
             let status = self.status()?;
-            if status.operation.is_some() && !status.conflicts.is_empty() {
+            let kind = status.operation.as_ref().map(|it| it.kind);
+            if kind.is_some() && !status.conflicts.is_empty() {
                 return Ok(());
             }
+            // Git also stops when what a commit did is already there.
+            if status.staged.is_empty()
+                && let Some(kind @ (OperationKind::CherryPick | OperationKind::Revert)) = kind
+            {
+                return self.start(&[kind.command(), "--skip"]);
+            }
             let files = overwritten(text);
+            if files.is_empty() && text.contains("would be overwritten by") {
+                let error = "Confirme ou guarde antes as alterações preparadas.";
+                return Err(GitError::Failed(error.into()));
+            }
             if !files.is_empty() {
                 let files: Vec<_> = files.iter().map(|it| it.display().to_string()).collect();
                 return Err(GitError::Failed(format!(

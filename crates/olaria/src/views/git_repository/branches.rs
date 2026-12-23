@@ -113,7 +113,9 @@ impl GitRepositoryPanel {
                             })),
                     ),
             )
+            .children(self.render_detached(cx))
             .children(self.new_branch.as_ref().map(|(form, _)| form.clone()))
+            .children(self.new_tag.as_ref().map(|(form, _)| form.clone()))
             .children(self.render_deleting(cx))
             .child(
                 div()
@@ -256,7 +258,7 @@ mod tests {
             local: vec![local("feature/frete"), local("main")],
             remote: vec![remote("ana", "main"), remote("origin", "Frete-2")],
             tags: vec![Tag { name: "v1".into(), hash: String::new() }],
-            head: None,
+            ..References::default()
         }
     }
 

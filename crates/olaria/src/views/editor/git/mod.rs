@@ -37,10 +37,12 @@ use olaria_core::{
     editing::document::Document,
     vcs::git::{
         Change, ChangeKind, Checkout, Commit, InTheWay, LineAction, Lines, MergeSide, NewBranch,
-        Operation, Remote, Repository, Stash, StashScope, Status,
+        NewTag, Operation, Range as GitRange, Remote, Repository, ResetMode, Stash, StashScope,
+        Status,
     },
 };
 
+use super::ResetUndo;
 use crate::{
     assets::AppIcon,
     theme::ui,
@@ -104,6 +106,27 @@ pub enum GitEvent {
     Merge(String),
     /// Puts the current branch on top of this one.
     Rebase(String),
+    /// Repeats these commits, the oldest first, on the current branch.
+    CherryPick(Vec<String>),
+    Revert(String),
+    /// Takes the current branch to this commit.
+    Reset {
+        commit: String,
+        mode: ResetMode,
+    },
+    UndoReset(ResetUndo),
+    CreateTag(NewTag),
+    DeleteTag(String),
+    PushTag {
+        remote: String,
+        name: String,
+    },
+    DeleteRemoteTag {
+        remote: String,
+        name: String,
+    },
+    /// Lists what changed between two points of the history.
+    Compare(GitRange),
     /// With the message for the commit, for a merge.
     ContinueOperation(Operation, Option<String>),
     SkipStep(Operation),
@@ -155,6 +178,8 @@ pub enum DiffSource {
     Commit(Commit),
     /// What a commit changed in one file.
     CommitFile(Commit, Change),
+    /// One of the files of a comparison.
+    Range(GitRange, Change),
     Stash(Stash),
     /// The disk and what is being edited.
     Disk(PathBuf),

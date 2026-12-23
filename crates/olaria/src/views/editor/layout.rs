@@ -259,6 +259,7 @@ impl EditorView {
             .text_xs()
             .text_color(cx.theme().muted_foreground)
             .children(self.render_replace_undo())
+            .children(self.render_reset_undo(cx))
             .children(undo);
         let language = self.language.clone();
         let sdk = self.render_sdk(cx);

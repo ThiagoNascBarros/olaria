@@ -18,7 +18,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use olaria_core::vcs::git::{NewBranch, References, check_branch_name};
+use olaria_core::vcs::git::{NewBranch, References, check_branch_name, short_revision};
 
 use crate::{assets::AppIcon, theme::accents};
 
@@ -104,7 +104,7 @@ impl Render for NewBranchForm {
         let base = Button::new("branch-base")
             .outline()
             .xsmall()
-            .label(format!("de {base}"))
+            .label(format!("de {}", short_revision(&base)))
             .accessibility_label("Base da nova branch")
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
