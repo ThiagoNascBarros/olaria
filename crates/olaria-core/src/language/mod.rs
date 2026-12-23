@@ -1,6 +1,7 @@
 pub mod api;
 pub mod api_tree;
 pub mod class_view;
+pub mod cleanup;
 pub mod csharp;
 pub mod data;
 pub mod edit_plan;
@@ -15,3 +16,4 @@ pub mod razor;
 pub mod refactoring;
 pub mod semantic;
 pub mod signature;
+pub mod style_catalog;
