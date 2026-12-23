@@ -33,6 +33,8 @@ pub struct MenuState {
     pub runs_outside: bool,
     /// Whether the tab with the focus wraps lines.
     pub word_wrap: bool,
+    /// Whether the tab with the focus has outlining on (Ctrl+M, Ctrl+P turns it off).
+    pub outlining: bool,
 }
 
 /// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
@@ -129,6 +131,32 @@ fn carets(
             "Remover o último cursor",
             Box::new(RemoveLastSecondaryCaret),
         ),
+    ]
+}
+
+/// Editar › Estrutura de Tópicos, in the order of Visual Studio's Edit › Outlining.
+fn outlining(enabled: bool, outlining: bool, blue: Hsla) -> Vec<Entry> {
+    let chord = |label: &str, keys: &str, chord| Entry::Chord {
+        icon: AppIcon::Braces,
+        color: blue,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    let stop = match outlining {
+        true => "Parar estrutura de tópicos",
+        false => "Iniciar estrutura de tópicos automática",
+    };
+    vec![
+        chord("Alternar expansão da estrutura", "Ctrl+M, Ctrl+M", Chord::ToggleOutliningExpansion),
+        chord("Alternar toda a estrutura de tópicos", "Ctrl+M, Ctrl+L", Chord::ToggleAllOutlining),
+        chord("Parar de ocultar atual", "Ctrl+M, Ctrl+U", Chord::StopHidingCurrent),
+        chord(stop, "Ctrl+M, Ctrl+P", Chord::StopOutlining),
+        chord("Recolher até definições", "Ctrl+M, Ctrl+O", Chord::CollapseToDefinitions),
+        chord("Ocultar seleção", "Ctrl+M, Ctrl+H", Chord::HideSelection),
+        chord("Recolher região atual", "Ctrl+M, Ctrl+S", Chord::CollapseCurrent),
+        chord("Expandir região atual", "Ctrl+M, Ctrl+E", Chord::ExpandCurrent),
     ]
 }
 
@@ -263,6 +291,27 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             Box::new(ToggleTrailingWhitespace),
             editor.highlight_trailing_whitespace,
         ),
+        option(
+            AppIcon::Braces,
+            blue,
+            "Rolagem fixa",
+            Box::new(ToggleStickyScroll),
+            editor.sticky_scroll,
+        ),
+        option(
+            AppIcon::Braces,
+            gray,
+            "Recolher #regions ao abrir arquivo",
+            Box::new(ToggleCollapseRegionsOnOpen),
+            editor.collapse_regions_on_open,
+        ),
+        option(
+            AppIcon::Braces,
+            gray,
+            "Recolher usings ao abrir",
+            Box::new(ToggleCollapseUsingsOnOpen),
+            editor.collapse_usings_on_open,
+        ),
         line(),
         option(
             AppIcon::Braces,
@@ -359,6 +408,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 blue,
                 "Vários cursores".into(),
                 carets(&item, state.has_editor, blue),
+            ),
+            submenu(
+                AppIcon::Braces,
+                blue,
+                "Estrutura de tópicos".into(),
+                outlining(state.has_editor, state.outlining, blue),
             ),
             line(),
             item(AppIcon::Enter, teal, "Ir para definição", Box::new(input::GoToDefinition)),
