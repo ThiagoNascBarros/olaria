@@ -3,7 +3,9 @@
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
-use olaria_core::config::settings::{AutoSave, CloseButton, Settings, TabPlacement, ThemeChoice};
+use olaria_core::config::settings::{
+    AutoSave, CloseButton, MapWidth, ScrollbarMode, Settings, TabPlacement, ThemeChoice,
+};
 
 use crate::{
     actions::*,
@@ -289,6 +291,8 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         guide(80),
         guide(100),
         guide(120),
+        line(),
+        submenu(AppIcon::Map, blue, "Barra de rolagem".into(), scrollbar_entries(state, gray)),
     ];
     let run_in = |icon, label, outside| {
         choice(icon, gray, label, Box::new(RunOutside(outside)), state.runs_outside == outside)
@@ -517,4 +521,45 @@ fn entry(
 ) -> Entry {
     let label = SharedString::from(label.to_owned());
     Entry::Item { icon, color, label, action, disabled, checked }
+}
+
+/// Options › Editor de Texto › Barras de rolagem, as in Visual Studio.
+fn scrollbar_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
+    let scrollbar = state.settings.editor.all.scrollbar;
+    let check = |label: &str, action: Box<dyn Action>, checked: bool| Entry::Item {
+        icon: AppIcon::Map,
+        color: gray,
+        label: label.into(),
+        action,
+        checked,
+        disabled: false,
+    };
+    let mode = |label: &str, mode: ScrollbarMode| {
+        check(label, Box::new(SetScrollbarMode(mode)), scrollbar.mode == mode)
+    };
+    let width = |label: &str, width: MapWidth| {
+        check(label, Box::new(SetMapWidth(width)), scrollbar.map_width == width)
+    };
+    vec![
+        mode("Usar modo de barra", ScrollbarMode::Bar),
+        mode("Usar modo de mapa", ScrollbarMode::Map),
+        Entry::Separator,
+        width("Largura do mapa: estreita", MapWidth::Narrow),
+        width("Largura do mapa: média", MapWidth::Medium),
+        width("Largura do mapa: larga", MapWidth::Wide),
+        check(
+            "Mostrar visualização ao passar o mouse",
+            Box::new(ToggleMapPreview),
+            scrollbar.map_preview,
+        ),
+        Entry::Separator,
+        check("Mostrar alterações", Box::new(ToggleScrollbarChanges), scrollbar.show_changes),
+        check("Mostrar erros e avisos", Box::new(ToggleScrollbarMarks), scrollbar.show_marks),
+        check(
+            "Mostrar pontos de interrupção",
+            Box::new(ToggleScrollbarBreakpoints),
+            scrollbar.show_breakpoints,
+        ),
+        check("Mostrar posição do cursor", Box::new(ToggleScrollbarCursor), scrollbar.show_cursor),
+    ]
 }

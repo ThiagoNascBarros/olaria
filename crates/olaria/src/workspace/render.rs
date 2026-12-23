@@ -22,13 +22,14 @@ use crate::{
         ExplorerSyncActive, FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale,
         ManagePackages, ManageSolutionPackages, NewProject, NewTerminal, OpenFolder, OpenProject,
         Pause, Quit, Rebuild, RenameSymbol, ReplaceInFiles, ResetScale, Run, RunOutside, RunTests,
-        Save, SaveAll, SendRequest, SetAppScale, SetAutoSave, SetEditorZoom, SetShowWhitespace,
-        ShowGit, ShowHistory, ShowProblems, ShowTests, StepInto, StepOut, StepOver, Stop,
-        ToggleBracketColors, ToggleBracketMatch, ToggleBreakpoint, ToggleColumnGuide,
-        ToggleDefaultWordWrap, ToggleExplorer, ToggleOutput, ToggleReferenceHighlight,
-        ToggleTrackActive, ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs,
-        UndoReplaceInFiles, UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn,
-        ZoomEditorOut,
+        Save, SaveAll, SendRequest, SetAppScale, SetAutoSave, SetEditorZoom, SetMapWidth,
+        SetScrollbarMode, SetShowWhitespace, ShowGit, ShowHistory, ShowProblems, ShowTests,
+        StepInto, StepOut, StepOver, Stop, ToggleBracketColors, ToggleBracketMatch,
+        ToggleBreakpoint, ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer,
+        ToggleMapPreview, ToggleOutput, ToggleReferenceHighlight, ToggleScrollbarBreakpoints,
+        ToggleScrollbarChanges, ToggleScrollbarCursor, ToggleScrollbarMarks, ToggleTrackActive,
+        ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs, UndoReplaceInFiles,
+        UseDarkTheme, UseLightTheme, UseSystemTheme, Watch, ZoomEditorIn, ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -183,6 +184,29 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &ToggleReferenceHighlight, window, cx| {
                 this.toggle_editor_option(|o| &mut o.highlight_references, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetScrollbarMode, window, cx| {
+                let mode = action.0;
+                this.change_settings(|s| s.editor.all.scrollbar.mode = mode, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &SetMapWidth, window, cx| {
+                let width = action.0;
+                this.change_settings(|s| s.editor.all.scrollbar.map_width = width, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleMapPreview, window, cx| {
+                this.toggle_editor_option(|o| &mut o.scrollbar.map_preview, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleScrollbarChanges, window, cx| {
+                this.toggle_editor_option(|o| &mut o.scrollbar.show_changes, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleScrollbarMarks, window, cx| {
+                this.toggle_editor_option(|o| &mut o.scrollbar.show_marks, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleScrollbarBreakpoints, window, cx| {
+                this.toggle_editor_option(|o| &mut o.scrollbar.show_breakpoints, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleScrollbarCursor, window, cx| {
+                this.toggle_editor_option(|o| &mut o.scrollbar.show_cursor, window, cx);
             }))
             .on_action(cx.listener(|this, action: &ToggleColumnGuide, window, cx| {
                 let column = action.0;

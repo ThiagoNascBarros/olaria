@@ -246,6 +246,7 @@ impl Debugger {
         let debugger = cx.weak_entity();
         let editor = panel.read(cx).editor().clone();
         let panel = panel.downgrade();
+        let marks_panel = panel.clone();
         let mut previous = editor.update(cx, |editor, cx| {
             let marks = Marks { debugger: debugger.clone(), panel: panel.clone() };
             editor.create_line_decorations_collection(Rc::new(marks), cx);
@@ -274,6 +275,23 @@ impl Debugger {
         editor.update(cx, |_, cx| {
             cx.observe(&debugger, |editor, _, cx| editor.refresh(cx)).detach();
         });
+        // The scrollbar marks the lines with a breakpoint.
+        if let Some(panel) = marks_panel.upgrade() {
+            let lines = |debugger: &Self, path: &Path| -> Vec<usize> {
+                let points = debugger.breakpoints.iter().filter(|point| point.path == path);
+                points.map(|point| point.line).collect()
+            };
+            let now = lines(self, &path);
+            panel.update(cx, |panel, cx| {
+                panel.set_breakpoint_lines(now, cx);
+                cx.observe(&debugger, move |panel, debugger, cx| {
+                    let path = panel.document().path().to_path_buf();
+                    let found = lines(debugger.read(cx), &path);
+                    panel.set_breakpoint_lines(found, cx);
+                })
+                .detach();
+            });
+        }
     }
 
     fn follow_edit(&mut self, path: &Path, old: &str, new: &str, cx: &mut Context<Self>) {
