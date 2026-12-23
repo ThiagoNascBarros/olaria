@@ -113,10 +113,11 @@ pub enum ExplorerCommand {
     HideUnloaded,
     ManageSolutionPackages,
     ConvertToCentral,
+    CompareWith,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -159,6 +160,7 @@ impl ExplorerCommand {
         Self::HideUnloaded,
         Self::ManageSolutionPackages,
         Self::ConvertToCentral,
+        Self::CompareWith,
     ];
 
     pub fn label(self) -> &'static str {
@@ -175,6 +177,7 @@ impl ExplorerCommand {
             Self::Cut => "Recortar",
             Self::Paste => "Colar",
             Self::CopyFullPath => "Copiar caminho completo",
+            Self::CompareWith => "Comparar com...",
             Self::OpenInFileManager => "Abrir pasta no gerenciador de arquivos",
             Self::OpenInTerminal => "Abrir no terminal",
             Self::Build => "Compilar",
@@ -219,6 +222,7 @@ impl ExplorerCommand {
             Self::Cut => AppIcon::Cut,
             Self::Paste => AppIcon::Paste,
             Self::CopyFullPath => AppIcon::Link,
+            Self::CompareWith => AppIcon::Compare,
             Self::OpenInFileManager => AppIcon::FolderOpen,
             Self::OpenInTerminal => AppIcon::Console,
             Self::Build => AppIcon::Wrench,
@@ -305,6 +309,7 @@ impl Ready {
             .with(ExplorerCommand::HideUnloaded)
             .with(ExplorerCommand::ManageSolutionPackages)
             .with(ExplorerCommand::ConvertToCentral)
+            .with(ExplorerCommand::CompareWith)
     }
 
     pub fn all() -> Self {
@@ -430,7 +435,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         TargetKind::File => vec![
             commands(&[Open]),
             commands(&[Cut, Copy, Paste, Delete, Rename]),
-            commands(&[CopyFullPath, OpenInFileManager]),
+            commands(&[CopyFullPath, CompareWith, OpenInFileManager]),
         ],
         // The dependency nodes are not files: nothing to rename, copy or delete.
         TargetKind::Dependencies => vec![

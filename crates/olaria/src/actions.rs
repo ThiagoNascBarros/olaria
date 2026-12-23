@@ -233,6 +233,9 @@ actions!([
     ShowTaskList,
 ]);
 
+// Comparing files (OLARIA-040): the editor's menu, on the active document.
+actions!([CompareWithSaved]);
+
 /// An Edit › Advanced item whose shortcut is a chord, chosen in the menu. The menu shows only
 /// the first key of a binding, so these items show the whole chord themselves and carry this
 /// unbound action instead.

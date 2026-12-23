@@ -226,16 +226,22 @@ impl Render for Workspace {
                 this.change_settings(|s| s.editor.toggle_guide(column), window, cx);
             }))
             .when(self.screen == Screen::Editor, |root| {
-                Self::mark_actions(Self::editor_actions(Self::window_actions(root, cx), cx), cx)
-                    // The mouse's side buttons, as in Visual Studio and the browsers.
-                    .on_mouse_down(
-                        MouseButton::Navigate(NavigationDirection::Back),
-                        cx.listener(|this, _, window, cx| this.navigate(-1, window, cx)),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Navigate(NavigationDirection::Forward),
-                        cx.listener(|this, _, window, cx| this.navigate(1, window, cx)),
-                    )
+                Self::compare_actions(
+                    Self::mark_actions(
+                        Self::editor_actions(Self::window_actions(root, cx), cx),
+                        cx,
+                    ),
+                    cx,
+                )
+                // The mouse's side buttons, as in Visual Studio and the browsers.
+                .on_mouse_down(
+                    MouseButton::Navigate(NavigationDirection::Back),
+                    cx.listener(|this, _, window, cx| this.navigate(-1, window, cx)),
+                )
+                .on_mouse_down(
+                    MouseButton::Navigate(NavigationDirection::Forward),
+                    cx.listener(|this, _, window, cx| this.navigate(1, window, cx)),
+                )
             })
             .child(self.render_title_bar(cx))
             .child(div().flex_1().min_h_0().child(content))

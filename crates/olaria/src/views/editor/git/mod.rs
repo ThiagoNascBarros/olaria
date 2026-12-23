@@ -51,6 +51,8 @@ pub enum GitEvent {
         resolved: String,
     },
     CloseDiff,
+    /// Opens a file at a line, from the "Abrir" buttons of a comparison.
+    OpenAt(PathBuf, u32),
 }
 
 /// Where the displayed differences come from.
@@ -60,6 +62,12 @@ pub enum DiffSource {
     Commit(Commit),
     /// The disk and what is being edited.
     Disk(PathBuf),
+    /// Two files Git may know nothing about, from "Comparar com…" (OLARIA-040).
+    Files {
+        left: PathBuf,
+        right: PathBuf,
+        ignore_space: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

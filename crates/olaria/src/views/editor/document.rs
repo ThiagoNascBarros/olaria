@@ -875,6 +875,11 @@ impl DocumentPanel {
     fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
         let editor = self.editor.read(cx);
         let mut menu = default_context_menu(menu, editor.context_menu_capabilities());
+        if self.is_dirty() {
+            menu = menu
+                .separator()
+                .menu("Comparar com a versão salva", Box::new(crate::actions::CompareWithSaved));
+        }
         // Guides of the `.editorconfig` are changed there, not here.
         if !self.visuals_follow_options() {
             return menu;

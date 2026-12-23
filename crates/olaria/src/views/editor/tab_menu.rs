@@ -30,6 +30,8 @@ pub enum TabCommand {
     TogglePin,
     CopyFullPath,
     OpenContainingFolder,
+    /// "Comparar com a versão salva", only with unsaved changes (OLARIA-040).
+    CompareWithSaved,
     NewGroup {
         vertical: bool,
     },
@@ -50,6 +52,7 @@ pub struct TabMenuState {
     pub name: String,
     pub pinned: bool,
     pub has_path: bool,
+    pub dirty: bool,
     pub is_split: bool,
     pub groups: usize,
     /// Tabs in the group, to know whether there is anything to the left, to the right…
@@ -118,6 +121,12 @@ fn items(state: &TabMenuState, cx: &App) -> Vec<Item> {
             "Abrir pasta que contém",
             Some((AppIcon::FolderOpen, colors.amber)),
             state.has_path,
+        ),
+        command(
+            TabCommand::CompareWithSaved,
+            "Comparar com a versão salva",
+            Some((AppIcon::Compare, colors.teal)),
+            state.has_path && state.dirty,
         ),
         Item::Separator,
         command(

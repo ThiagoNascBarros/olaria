@@ -223,6 +223,7 @@ impl EditorView {
                 cx.notify();
             }
             TabCommand::Promote => self.promote(&document, cx),
+            TabCommand::CompareWithSaved => cx.emit(EditorEvent::CompareWithSaved(document)),
         }
     }
 

@@ -72,7 +72,13 @@ impl Workspace {
             result?;
             panel.update(cx, |panel, cx| panel.mark_saved(document, text, cx));
         }
-        this.update(cx, |this, cx| this.refresh(cx)).ok();
+        let path = panel.read_with(cx, |panel, _| panel.document().path().to_path_buf());
+        this.update_in(cx, |this, window, cx| {
+            this.refresh(cx);
+            // A comparison that uses the file shows what was saved.
+            this.recompare(&path, window, cx);
+        })
+        .ok();
         Ok(())
     }
 
