@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.8.0
+
+### Git repository
+
+- **Git Repository window** (`Ctrl+0, Ctrl+R`): local and remote branches and tags on the left, the history with a colored graph in the middle, and the details of a commit with its files. Search by message, author or hash
+- **Branches without dialogs:** create, rename (`F2`), switch, merge, rebase, track and delete, from the window, the Git panel or the status bar. When your changes are in the way, stash them and switch, or discard them
+- **Merges and rebases that stop halfway** show in the Git panel, to continue, skip a commit or abort
+- **Commit actions:** cherry-pick one or several commits, revert, and reset with an undo for 30 seconds. Create tags and push them
+- **Compare** two commits, two branches, or a commit with your files
+
+### Changes and commits
+
+- **Marks in the margin** for added, changed and deleted lines as you type. Click one to see the change, stage it or undo it, and move between them with `Alt+F5` and `Shift+Alt+F5`
+- **Stage part of a file:** a block or only the selected lines
+- **Amend** the last commit, **stash** with a message, and commit and push or sync in one step
+- **Merge editor:** incoming and current on top, the result below. Tick one side or both, or type the result. You can stop halfway and come back to it
+
+### File history
+
+- **Blame** (`Ctrl+0, Ctrl+A`): commit, author and date next to the code, and optionally on the current line. Annotate the previous revision to go further back
+- **History** of a file, a folder or the selected lines, following files that were renamed
+- Compare a file with its previous or unmodified version, including changes you have not saved
+
+### Working with servers
+
+- **Clone a repository** from the start screen, with progress, and open its solution
+- **Passwords, SSH passphrases and new servers** are asked in the panel, and kept by Git's credential helper only if you want
+- **Sync**, cancel any operation, and edit the remotes in the Git settings tab. When a push is refused, pull and push again in one click
+- **GitHub pull requests:** sign in with a personal access token, kept in the system keyring. List the open ones, read and answer comments on the lines, comment on any line, check out the branch, and create one from the branch you just pushed
+
+### Install
+
+Download the `.deb` below and install it with `sudo apt install ./olaria_0.8.0_amd64.deb`. Requires Wayland with Vulkan, on Ubuntu 24.04, Debian 13 or newer, and the .NET SDK 10. Everything else Olaria does is in the [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0) notes.
+
 ## 0.7.0
 
 ### Inspecting values
