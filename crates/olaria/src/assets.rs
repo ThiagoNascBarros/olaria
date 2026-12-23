@@ -147,6 +147,12 @@ app_icons! {
     ClipboardRing => "clipboard-multiple",
     SnippetManager => "code-text",
     Import => "arrow-import",
+    Bookmark => "bookmark",
+    BookmarkFilled => "bookmark-filled",
+    Bookmarks => "bookmark-multiple",
+    FolderAdd => "folder-add",
+    TaskList => "task-list-square-ltr",
+    ToggleAll => "toggle-multiple",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

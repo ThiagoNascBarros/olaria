@@ -100,6 +100,7 @@ impl Workspace {
                 editor.remove_document(panel, window, cx);
             }
             editor.debugger().update(cx, |debugger, cx| debugger.forget_under(path, cx));
+            editor.bookmarks().update(cx, |store, cx| store.forget_under(path, cx));
             editor.explorer().update(cx, |explorer, cx| {
                 if let Some(parent) = path.parent() {
                     explorer.reload_dir(parent, cx);

@@ -47,6 +47,8 @@ pub struct Settings {
     pub editor: EditorOptions,
     /// "Abas e Janelas" options.
     pub tabs: TabSettings,
+    /// Options › Ambiente › Lista de Tarefas: the comment tokens and their priority.
+    pub task_tokens: Vec<crate::editing::tasks::TaskToken>,
 }
 
 /// Where the tabs of each editor group are.
@@ -298,6 +300,7 @@ impl Default for Settings {
             tabs: TabSettings::default(),
             editor: EditorOptions::default(),
             track_active: false,
+            task_tokens: crate::editing::tasks::default_tokens(),
         }
     }
 }

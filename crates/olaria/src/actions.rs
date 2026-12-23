@@ -221,6 +221,18 @@ actions!([
     ToggleCollapseUsingsOnOpen,
 ]);
 
+// Bookmarks and the Task List (OLARIA-037), from anywhere, as in Visual Studio.
+actions!([
+    ToggleBookmark,
+    NextBookmark,
+    PreviousBookmark,
+    NextBookmarkInFolder,
+    PreviousBookmarkInFolder,
+    ClearBookmarks,
+    ShowBookmarks,
+    ShowTaskList,
+]);
+
 /// An Edit › Advanced item whose shortcut is a chord, chosen in the menu. The menu shows only
 /// the first key of a binding, so these items show the whole chord themselves and carry this
 /// unbound action instead.
@@ -246,6 +258,14 @@ pub enum Chord {
     InsertSnippet,
     SurroundWith,
     SnippetManager,
+    ToggleBookmark,
+    NextBookmark,
+    PreviousBookmark,
+    NextBookmarkInFolder,
+    PreviousBookmarkInFolder,
+    ClearBookmarks,
+    ShowBookmarks,
+    ShowTaskList,
 }
 
 impl Chord {
@@ -267,6 +287,14 @@ impl Chord {
             Self::InsertSnippet => Box::new(InsertSnippet),
             Self::SurroundWith => Box::new(SurroundWith),
             Self::SnippetManager => Box::new(OpenSnippetManager),
+            Self::ToggleBookmark => Box::new(ToggleBookmark),
+            Self::NextBookmark => Box::new(NextBookmark),
+            Self::PreviousBookmark => Box::new(PreviousBookmark),
+            Self::NextBookmarkInFolder => Box::new(NextBookmarkInFolder),
+            Self::PreviousBookmarkInFolder => Box::new(PreviousBookmarkInFolder),
+            Self::ClearBookmarks => Box::new(ClearBookmarks),
+            Self::ShowBookmarks => Box::new(ShowBookmarks),
+            Self::ShowTaskList => Box::new(ShowTaskList),
         }
     }
 }
@@ -467,6 +495,18 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", LeaveSnippet, snippet),
     ]);
     cx.bind_keys([KeyBinding::new("ctrl-k ctrl-b", OpenSnippetManager, None)]);
+    // Bookmarks and the Task List, from anywhere (VS: Ctrl+K, Ctrl+K and friends; Ctrl+\, Ctrl+T).
+    cx.bind_keys([
+        KeyBinding::new("ctrl-k ctrl-k", ToggleBookmark, None),
+        KeyBinding::new("ctrl-k ctrl-n", NextBookmark, None),
+        KeyBinding::new("ctrl-k ctrl-p", PreviousBookmark, None),
+        KeyBinding::new("ctrl-shift-k ctrl-shift-n", NextBookmarkInFolder, None),
+        KeyBinding::new("ctrl-shift-k ctrl-shift-p", PreviousBookmarkInFolder, None),
+        KeyBinding::new("ctrl-k ctrl-l", ClearBookmarks, None),
+        KeyBinding::new("ctrl-k ctrl-w", ShowBookmarks, None),
+        KeyBinding::new("ctrl-\\ ctrl-t", ShowTaskList, None),
+        KeyBinding::new("ctrl-\\ t", ShowTaskList, None),
+    ]);
     // In the terminal, these combinations belong to the running program.
     let keys =
         ["ctrl-s", "ctrl-w", "ctrl-p", "ctrl-t", "ctrl-q", "ctrl-g", "alt-left", "alt-right"];

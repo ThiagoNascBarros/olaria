@@ -184,6 +184,7 @@ impl Workspace {
             if let Some(open) = this.editor.as_mut().filter(|open| open.view == editor) {
                 open.session_observer = Some(observer);
             }
+            this.scan_tasks(cx);
         })
         .ok()?;
         Some(editor)

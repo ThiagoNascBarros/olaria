@@ -39,6 +39,7 @@ impl EditorView {
             self.run_choice.project = Some(new);
         }
         self.debugger.update(cx, |debugger, cx| debugger.remap_paths(from, to, cx));
+        self.marks.store.update(cx, |store, cx| store.remap_paths(from, to, cx));
         cx.notify();
     }
 

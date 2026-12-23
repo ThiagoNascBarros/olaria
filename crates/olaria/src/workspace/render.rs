@@ -226,7 +226,7 @@ impl Render for Workspace {
                 this.change_settings(|s| s.editor.toggle_guide(column), window, cx);
             }))
             .when(self.screen == Screen::Editor, |root| {
-                Self::editor_actions(Self::window_actions(root, cx), cx)
+                Self::mark_actions(Self::editor_actions(Self::window_actions(root, cx), cx), cx)
                     // The mouse's side buttons, as in Visual Studio and the browsers.
                     .on_mouse_down(
                         MouseButton::Navigate(NavigationDirection::Back),
