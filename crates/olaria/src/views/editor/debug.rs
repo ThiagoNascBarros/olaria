@@ -3,13 +3,14 @@
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{Input, InputEvent, InputState},
+        menu::{ContextMenuExt as _, PopupMenuItem},
         scroll::ScrollableElement as _,
         v_flex,
     },
@@ -25,6 +26,7 @@ use super::{
     variables::{VariableTree, variables_header},
 };
 use crate::{
+    actions::ToggleExternalCode,
     assets::AppIcon,
     integrations::debugger::{Debugger, Tree},
     theme::{accents, editor_background, ui},
@@ -164,11 +166,31 @@ impl DebugPanel {
     fn render_stack(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(stopped) = self.debugger.read(cx).stopped() else { return Vec::new() };
         let (frames, current) = (stopped.frames.clone(), stopped.frame);
+        let groups = !self.debugger.read(cx).options().show_external_code;
+        let is_external = |index: usize| {
+            frames.get(index).is_some_and(|frame| frame.source.is_none() && index != current)
+        };
+        // Only the first one of each run shows, for all of them.
+        let hidden: Vec<_> = (0..frames.len())
+            .map(|index| groups && is_external(index) && index > 0 && is_external(index - 1))
+            .collect();
+        let grouped: Vec<_> = (0..frames.len()).map(|at| groups && is_external(at)).collect();
         let render = |(index, frame): (usize, crate::integrations::debugger::Frame)| {
             let place = frame.source.as_ref().map(|(path, line)| {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name}, linha {}", line + 1)
             });
+            if grouped.get(index).copied().unwrap_or_default() {
+                return h_flex()
+                    .id(("external", index))
+                    .aria_label("[Código externo]")
+                    .h(ui(24.))
+                    .pl(ui(32.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child("[Código externo]")
+                    .test_support()
+                    .into_any_element();
+            }
             Button::new(("frame", index))
                 .ghost()
                 .w_full()
@@ -209,7 +231,9 @@ impl DebugPanel {
                 )
                 .into_any_element()
         };
-        frames.into_iter().enumerate().map(render).collect()
+        let shown = frames.into_iter().enumerate();
+        let shown = shown.filter(|(index, _)| !hidden.get(*index).copied().unwrap_or_default());
+        shown.map(render).collect()
     }
 }
 
@@ -289,7 +313,9 @@ impl Render for DebugPanel {
             true => "Inicie a depuração para ver os valores.",
             false => empty,
         };
-        v_flex()
+        let is_stack = self.kind == DebugPanelKind::CallStack;
+        let shows_external = self.debugger.read(cx).options().show_external_code;
+        let panel = v_flex()
             .size_full()
             .bg(editor_background(cx))
             .track_focus(&self.focus_handle)
@@ -324,6 +350,19 @@ impl Render for DebugPanel {
                 false => {
                     panel.child(v_flex().flex_1().min_h_0().overflow_y_scrollbar().children(rows))
                 }
-            })
+            });
+        // Always there, so the panel is one element in every case.
+        div().size_full().child(match is_stack {
+            false => panel.into_any_element(),
+            true => panel
+                .id("call-stack")
+                .context_menu(move |menu, _, _| {
+                    let item = PopupMenuItem::new("Mostrar código externo");
+                    menu.item(item.checked(shows_external).on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(ToggleExternalCode), cx);
+                    }))
+                })
+                .into_any_element(),
+        })
     }
 }

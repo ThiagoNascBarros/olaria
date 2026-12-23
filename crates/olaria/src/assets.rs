@@ -63,6 +63,7 @@ app_icons! {
     Add => "add",
     Breakpoint => "breakpoint",
     BreakpointConditional => "breakpoint-conditional",
+    RunTo => "arrow-next",
     Flag => "flag",
     FlagFilled => "flag-filled",
     Organization => "organization",

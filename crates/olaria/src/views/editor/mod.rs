@@ -520,6 +520,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let changed_editor = settings.editor != self.settings.editor;
+        let options = settings.debugger;
+        self.debugger.update(cx, |debugger, cx| debugger.set_options(options, cx));
         let tokens = settings.task_tokens.clone();
         self.marks.tasks.update(cx, |tasks, cx| tasks.set_tokens(tokens, cx));
         self.tab_settings.set(settings.tabs);

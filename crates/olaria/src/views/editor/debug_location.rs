@@ -55,9 +55,16 @@ impl EditorView {
         let has_several = sessions.len() > 1;
         let process = process_label(current);
         let stopped = debugger.stopped();
+        let shows_external = debugger.options().show_external_code;
         let frames: Vec<_> = stopped
             .iter()
-            .flat_map(|stopped| stopped.frames.iter().enumerate().take(SHOWN_FRAMES))
+            .flat_map(|stopped| {
+                let frames = stopped.frames.iter().enumerate();
+                let shown = frames.filter(|(index, frame)| {
+                    shows_external || frame.source.is_some() || *index == stopped.frame
+                });
+                shown.take(SHOWN_FRAMES)
+            })
             .map(|(index, frame)| (index, frame_label(frame), frame.source.is_some()))
             .collect();
         let frame = stopped

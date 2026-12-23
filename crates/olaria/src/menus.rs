@@ -48,6 +48,8 @@ pub struct MenuState {
     /// Whether the tab with the focus has outlining on (Ctrl+M, Ctrl+P turns it off).
     pub outlining: bool,
     pub is_debugging: bool,
+    /// The calls of the line where the program is stopped.
+    pub calls: Vec<String>,
     /// The program "Reanexar" goes back to.
     pub attached: Option<String>,
 }
@@ -838,6 +840,30 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::StepOver, blue, "Contornar", Box::new(StepOver)),
             item(AppIcon::StepInto, blue, "Intervir", Box::new(StepInto)),
             item(AppIcon::StepOut, blue, "Sair do método", Box::new(StepOut)),
+            submenu(
+                AppIcon::StepInto,
+                blue,
+                "Entrar em específico".into(),
+                step_targets(&state.calls, blue),
+            ),
+            item(
+                AppIcon::RunTo,
+                green,
+                "Executar até o cursor",
+                Box::new(crate::actions::RunToCursor),
+            ),
+            item(
+                AppIcon::RunTo,
+                green,
+                "Forçar execução até o cursor",
+                Box::new(crate::actions::ForceRunToCursor),
+            ),
+            submenu(
+                AppIcon::Settings,
+                gray,
+                "Opções de depuração".into(),
+                debug_options(settings.debugger, gray),
+            ),
             line(),
             item(AppIcon::Record, red, "Alternar ponto de interrupção", Box::new(ToggleBreakpoint)),
             chord(
@@ -966,6 +992,46 @@ fn chord(
         action: Box::new(MenuChord(chord)),
         disabled,
     }
+}
+
+/// Depurar › Entrar em específico.
+fn step_targets(calls: &[String], blue: Hsla) -> Vec<Entry> {
+    let call = |(index, name): (usize, &String)| {
+        let action = Box::new(crate::actions::StepIntoCall(index));
+        entry(AppIcon::StepInto, blue, name, action, false, false)
+    };
+    if calls.is_empty() {
+        let action = Box::new(crate::actions::StepIntoCall(0));
+        return vec![entry(AppIcon::StepInto, blue, "Nenhuma chamada aqui", action, true, false)];
+    }
+    calls.iter().enumerate().map(call).collect()
+}
+
+/// Options › Depuração, as in Visual Studio.
+fn debug_options(
+    options: olaria_core::config::settings::DebuggerOptions,
+    gray: Hsla,
+) -> Vec<Entry> {
+    let check = |label: &str, action: Box<dyn Action>, checked: bool| {
+        entry(AppIcon::Settings, gray, label, action, false, checked)
+    };
+    vec![
+        check(
+            "Habilitar Apenas Meu Código",
+            Box::new(crate::actions::ToggleJustMyCode),
+            options.just_my_code,
+        ),
+        check(
+            "Passar por cima de propriedades e operadores",
+            Box::new(crate::actions::ToggleStepOverProperties),
+            options.skip_properties,
+        ),
+        check(
+            "Mostrar código externo na pilha",
+            Box::new(crate::actions::ToggleExternalCode),
+            options.show_external_code,
+        ),
+    ]
 }
 
 /// Depurar › Janelas.

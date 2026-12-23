@@ -351,6 +351,10 @@ impl Ui {
     /// Right-clicks the element with this accessible name.
     pub fn right_click(&mut self, label: &str) {
         let position = self.with(|window, _| find(window, label).bounds().center());
+        self.right_click_at(position);
+    }
+
+    pub fn right_click_at(&mut self, position: gpui_kit::Point<gpui_kit::Pixels>) {
         self.with(|window, cx| {
             let button = MouseButton::Right;
             window.pointer_move(position, None, cx);

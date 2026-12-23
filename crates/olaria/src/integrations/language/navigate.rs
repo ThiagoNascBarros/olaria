@@ -98,6 +98,17 @@ impl CSharp {
         })
     }
 
+    /// Where what is at a place is declared. `None` until the server is ready.
+    pub fn definition_of(
+        &self,
+        place: Place,
+    ) -> Option<impl Future<Output = Result<Vec<Target>>> + use<>> {
+        let client = self.ready_client()?;
+        Some(async move {
+            Ok(targets(&request(&client, "textDocument/definition", params(&place)).await?))
+        })
+    }
+
     /// The root of a hierarchy: what is at the cursor.
     pub fn hierarchy_at_cursor(
         &self,

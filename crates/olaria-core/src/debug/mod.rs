@@ -8,5 +8,6 @@ pub mod hit_rules;
 pub mod modules;
 pub mod parallel_stacks;
 pub mod reattach;
+pub mod step_targets;
 pub mod tracepoint;
 pub mod visualize;
