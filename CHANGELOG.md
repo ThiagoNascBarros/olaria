@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+### Navigation
+
+- **Go to All** (`Ctrl+T`): one box finds files, types, members and C# symbols, with filter buttons and Visual Studio's prefixes (`f:`, `r:`, `t:`, `m:`, `#`, `:`). `Ctrl+P` opens it on files, and `Ctrl+1, F/R/T/M/S` opens it already filtered. Matches by initials (`PS` finds `PedidoServico`), previews the file with the arrows and can search only the current document
+- **Go to Line** (`Ctrl+G`), with a warning when the number is out of range
+- **Navigate Backward and Forward** (`Alt+←`, `Alt+→`, the mouse's side buttons and the buttons in the editor bar, each with a list of recent places)
+
+### Editor
+
+- **Outlining:** fold classes, methods, blocks, `#region`, comments and `using` lines from the gutter, with the `Ctrl+M` chords of Visual Studio (`Ctrl+M, Ctrl+M`, `Ctrl+M, Ctrl+L`, `Ctrl+M, Ctrl+O` and others) under `Editar > Estrutura de Tópicos` (Edit > Outlining). Folds come back when you reopen the solution
+- **Sticky scroll:** the headers of the class and method you are in stay at the top while scrolling
+- **Scrollbar marks:** unsaved lines, Git changes, errors and warnings, breakpoints and the cursor line show on the scrollbar
+- **Map mode:** the scrollbar can show a miniature of the code, with a preview when the mouse is over it. Both modes are under `Ferramentas > Opções do editor > Barra de rolagem` (Tools > Editor options > Scrollbar)
+- **Code snippets:** 40 C# snippets (`prop`, `ctor`, `for`, `foreach`, `if`, `try`, `switch`, `testc`, `testm` and more). Type the shortcut and press `Tab`, then `Tab` and `Shift+Tab` go through the fields and `Enter` finishes. `Ctrl+K, Ctrl+X` inserts a snippet and `Ctrl+K, Ctrl+S` surrounds the selection with one. Snippets that need a `using` add it
+- **Code Snippets Manager** (`Ctrl+K, Ctrl+B`): browse the snippets and import your own `.snippet` files, in Visual Studio's format
+- **Clipboard history** (`Ctrl+Shift+V`): paste any of the last 20 things you copied or cut
+
+### Install
+
+Download the `.deb` below and install it with `sudo apt install ./olaria_0.4.0_amd64.deb`. Requires Wayland with Vulkan, on Ubuntu 24.04, Debian 13 or newer, and the .NET SDK 10. Everything else Olaria does is in the [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0) notes.
+
 ## 0.3.0
 
 ### Solutions tree
