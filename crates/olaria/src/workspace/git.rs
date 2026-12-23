@@ -10,14 +10,17 @@ use olaria_core::{
     dotnet::Dotnet,
     editing::document::Document,
     vcs::git::{
-        Branch, Change, ChangeKind, Configuration, GitError, LineAction, Repository, Stash, Status,
+        Change, ChangeKind, Checkout, Configuration, GitError, LineAction, Repository, Stash,
+        Status,
     },
 };
 
 use super::{Workspace, notify_error};
 use crate::{
-    dialogs::{Choice, Tone, ask, ask_text},
-    views::editor::{AfterCommit, CommitRequest, DiffSource, EditorView, GitEvent, GitSource},
+    dialogs::{Choice, Tone, ask},
+    views::editor::{
+        AfterCommit, Blocked, CommitRequest, DiffSource, EditorView, GitEvent, GitSource,
+    },
 };
 
 /// Boxed so that an operation can start another when it ends.
@@ -35,6 +38,10 @@ pub(super) struct GitState {
     running: Option<Task<()>>,
     /// What the commit in progress asked to do after it.
     then: Option<AfterCommit>,
+    /// Where the checkout in progress goes.
+    pub(super) switching: Option<Checkout>,
+    /// The command in progress may take away files that are open.
+    pub(super) leaves_files: bool,
     /// Files with changes, for the error list.
     pub(super) changed: std::collections::HashSet<std::path::PathBuf>,
     /// Periodic refresh, for what changes outside Olaria.
@@ -46,7 +53,6 @@ pub(super) struct GitState {
 struct Snapshot {
     repository: Option<Repository>,
     status: Option<Status>,
-    branches: Vec<Branch>,
     /// What changes when the history does.
     state: String,
     index: String,
@@ -67,7 +73,6 @@ impl Snapshot {
     fn load(folder: &std::path::Path, diff: Option<DiffSource>) -> Result<Self, GitError> {
         let Some(repository) = Repository::find(folder)? else { return Ok(Self::default()) };
         let status = repository.status()?;
-        let branches = repository.branches()?;
         let state = repository.references_state()?;
         let index = repository.index_state()?;
         let stashes = repository.stashes()?;
@@ -77,7 +82,6 @@ impl Snapshot {
         Ok(Self {
             repository: Some(repository),
             status: Some(status),
-            branches,
             state,
             index,
             stashes,
@@ -174,8 +178,7 @@ impl Workspace {
                         });
                         this.git.repository = snapshot.repository;
                         editor.update(cx, |editor, cx| {
-                            let (status, branches) = (snapshot.status, snapshot.branches);
-                            editor.set_git(status, branches, snapshot.stashes, source, cx);
+                            editor.set_git(snapshot.status, snapshot.stashes, source, cx);
                             if let Some((source, text)) = snapshot.diff {
                                 editor.update_diff(source, text, cx);
                             }
@@ -249,26 +252,6 @@ impl Workspace {
             GitEvent::DropStash(stash) => {
                 self.run_git("Excluindo...", false, window, cx, move |git| git.drop_stash(&stash));
             }
-            GitEvent::Switch(name) => {
-                self.run_git("Trocando de branch...", true, window, cx, move |git| {
-                    git.switch(&name)
-                });
-            }
-            GitEvent::CreateBranch => {
-                cx.spawn_in(window, async move |this, cx| {
-                    let Some(name) = ask_text("Nova branch", "Criar", "", cx).await else { return };
-                    if name.is_empty() {
-                        return;
-                    }
-                    this.update_in(cx, |this, window, cx| {
-                        this.run_git("Criando a branch...", false, window, cx, move |git| {
-                            git.create_branch(&name)
-                        });
-                    })
-                    .ok();
-                })
-                .detach();
-            }
             GitEvent::Fetch => self.fetch(window, cx),
             GitEvent::Pull => self.pull(window, cx),
             GitEvent::Push => self.push(editor, window, cx),
@@ -312,6 +295,7 @@ impl Workspace {
                 editor.update(cx, |editor, cx| editor.show_git_settings(window, cx));
             }
             GitEvent::CloseDiff => editor.update(cx, |editor, cx| editor.close_diff(window, cx)),
+            event => self.on_branch_event(event, window, cx),
         }
     }
 
@@ -374,15 +358,31 @@ impl Workspace {
                         git.committed(&used, window, cx);
                     }
                 });
+                let switching = this.git.switching.take();
+                if std::mem::take(&mut this.git.leaves_files) {
+                    this.close_missing(&editor, window, cx);
+                }
+                let explorer = editor.read(cx).explorer().clone();
+                explorer.update(cx, |explorer, cx| explorer.reload(cx));
                 let then = this.git.then.take().filter(|_| saved && result.is_ok());
                 match result {
                     Ok(()) => {}
                     Err(GitError::Cancelled) => this.log("Git: operação cancelada.", cx),
                     Err(error) => {
                         this.log(format!("Git: {error}"), cx);
-                        match error {
-                            GitError::Rejected => git.update(cx, |git, cx| git.set_rejected(cx)),
-                            error => notify_error(error.to_string(), window, cx),
+                        match (error, switching) {
+                            (GitError::WouldOverwrite(files), Some(target)) => {
+                                let blocked = Some(Blocked { target, files });
+                                git.update(cx, |git, cx| git.set_blocked(blocked, cx));
+                                editor.update(cx, |editor, cx| editor.show_git(window, cx));
+                            }
+                            (GitError::NotMerged(name), _) => {
+                                git.update(cx, |git, cx| git.set_unmerged(Some(name), cx));
+                            }
+                            (GitError::Rejected, _) => {
+                                git.update(cx, |git, cx| git.set_rejected(cx))
+                            }
+                            (error, _) => notify_error(error.to_string(), window, cx),
                         }
                     }
                 }
@@ -548,5 +548,5 @@ impl Workspace {
     }
 }
 
-const COMMITTING: &str = "Confirmando...";
+pub(super) const COMMITTING: &str = "Confirmando...";
 const STASHING: &str = "Guardando...";

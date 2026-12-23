@@ -2,6 +2,8 @@
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
+#[path = "git/branches.rs"]
+mod branches;
 #[path = "git/changes.rs"]
 mod changes;
 mod common;
@@ -19,9 +21,10 @@ use olaria_core::vcs::git::{ChangeKind, Status};
 
 const PROGRAM: &str = "var total = 0;\nvar itens = 3;\nConsole.WriteLine(total);\n";
 
-fn git(folder: &Path, arguments: &[&str]) {
+fn git(folder: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git").current_dir(folder).args(arguments).output().unwrap();
     assert!(output.status.success(), "{arguments:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
 }
 
 /// Solution with one commit, opened with `Program.cs` in a tab.
@@ -132,7 +135,8 @@ fn switching_branches_updates_the_open_file() {
 
     ui.click("Trocar de branch");
     ui.shot("62-branches");
-    ui.click("feature/x");
+    ui.wait_until("ler as branches", |ui| ui.shows("Ir para feature/x"));
+    ui.click("Ir para feature/x");
     ui.wait_until("trocar de branch", |ui| {
         ui.status().branch.as_deref() == Some("feature/x") && ui.text() == "outra\n"
     });

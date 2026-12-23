@@ -154,6 +154,8 @@ app_icons! {
     Archive => "archive",
     CloudArrowDown => "cloud-arrow-down",
     ArrowUpDown => "arrow-bidirectional-up-down",
+    BranchFork => "branch-fork",
+    Merge => "merge",
     ShieldQuestion => "shield-question",
     PersonKey => "person-key",
     ArchiveArrowBack => "archive-arrow-back",

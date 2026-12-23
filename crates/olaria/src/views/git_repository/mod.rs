@@ -3,9 +3,15 @@
 //! it as [`GitEvent`]s.
 
 mod bar;
+mod branch_actions;
 mod branches;
 mod details;
 mod history;
+mod new_branch;
+
+pub use branch_actions::distance;
+pub use branches::{BranchRow, branch_rows};
+pub use new_branch::{NewBranchEvent, NewBranchForm};
 
 use std::{
     collections::{HashMap, HashSet},
@@ -117,6 +123,10 @@ pub struct GitRepositoryPanel {
     closed_groups: HashSet<SharedString>,
     scroll: UniformListScrollHandle,
     branch_scroll: UniformListScrollHandle,
+    /// "Nova branch" while it is open.
+    new_branch: Option<(Entity<NewBranchForm>, Subscription)>,
+    renaming: Option<branch_actions::Renaming>,
+    deleting: Option<branch_actions::Deleting>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 3],
 }
@@ -176,6 +186,9 @@ impl GitRepositoryPanel {
             closed_groups: HashSet::new(),
             scroll: UniformListScrollHandle::new(),
             branch_scroll: UniformListScrollHandle::new(),
+            new_branch: None,
+            renaming: None,
+            deleting: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
@@ -260,6 +273,7 @@ impl GitRepositoryPanel {
                         }
                         this.labels = labels(&references);
                         this.references = references;
+                        this.forget_deleted();
                         (this.incoming, this.outgoing) = (incoming, outgoing);
                         this.start_over();
                         this.add_page(page);
@@ -534,6 +548,7 @@ impl Render for GitRepositoryPanel {
         v_flex()
             .id("git-repository")
             .key_context("GitRepository")
+            .on_key_down(cx.listener(Self::on_branch_key))
             .size_full()
             .bg(editor_background(cx))
             .child(self.render_bar(cx))

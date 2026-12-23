@@ -3,6 +3,7 @@
 mod apis;
 mod attach;
 mod autosave;
+mod branches;
 mod breakpoints;
 mod cleanup;
 mod clipboard;

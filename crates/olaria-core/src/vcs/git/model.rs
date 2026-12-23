@@ -13,6 +13,12 @@ pub enum GitError {
     /// A push that would lose commits of the server.
     #[error("O remoto tem commits que você não tem.")]
     Rejected,
+    /// Files with changes that a checkout would lose.
+    #[error("Há alterações que seriam perdidas ao trocar de branch.")]
+    WouldOverwrite(Vec<PathBuf>),
+    /// Deleting this branch would lose its commits.
+    #[error("A branch {0} tem commits que não estão em nenhuma outra.")]
+    NotMerged(String),
     #[error("Operação cancelada.")]
     Cancelled,
     #[error("Não foi possível executar o Git: {0}")]
@@ -63,6 +69,8 @@ pub struct Status {
     pub staged: Vec<Change>,
     pub changes: Vec<Change>,
     pub conflicts: Vec<Change>,
+    /// A merge or the like that stopped halfway.
+    pub operation: Option<super::Operation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,12 +85,4 @@ impl Commit {
     pub fn short_hash(&self) -> &str {
         self.hash.get(..7).unwrap_or(&self.hash)
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Branch {
-    /// Without the server name, for a branch that only exists there.
-    pub name: String,
-    pub is_current: bool,
-    pub is_remote: bool,
 }

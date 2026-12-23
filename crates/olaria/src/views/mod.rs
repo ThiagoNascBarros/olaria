@@ -1,5 +1,6 @@
 //! Screens. They show the data they receive and emit events; the `Workspace` accesses the disk.
 
+pub mod branch_picker;
 pub mod cleanup_profiles;
 pub mod clone;
 pub mod config_manager;

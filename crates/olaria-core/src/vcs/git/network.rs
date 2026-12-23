@@ -212,7 +212,7 @@ fn without_hints(said: &[String]) -> String {
 }
 
 impl Repository {
-    fn on_network(&self, network: &Network, arguments: &[&str]) -> Result<(), GitError> {
+    pub(super) fn on_network(&self, network: &Network, arguments: &[&str]) -> Result<(), GitError> {
         let mut git = command(&self.root);
         git.args(arguments);
         network.run(git)
@@ -370,7 +370,12 @@ mod tests {
         let server = sandbox.with_server();
         let git = &sandbox.repository;
         let quiet = Network::silent();
-        git.create_branch("x").unwrap();
+        git.create_branch(&crate::vcs::git::NewBranch {
+            name: "x".into(),
+            base: String::new(),
+            checkout: true,
+        })
+        .unwrap();
         git.push(&quiet, false).unwrap();
         assert_eq!(git.status().unwrap().upstream.as_deref(), Some("origin/x"));
         let (_other, other) = clone_of(server.path());

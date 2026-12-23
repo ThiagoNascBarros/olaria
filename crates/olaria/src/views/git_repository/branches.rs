@@ -6,16 +6,21 @@ use gpui_kit::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, h_flex, input::Input,
-        scroll::ScrollableElement as _, v_flex,
+        ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
+        button::{Button, ButtonVariants as _},
+        h_flex,
+        input::Input,
+        menu::ContextMenuExt as _,
+        scroll::ScrollableElement as _,
+        v_flex,
     },
     div,
     prelude::FluentBuilder as _,
     uniform_list,
 };
-use olaria_core::vcs::git::References;
+use olaria_core::vcs::git::{Checkout, References};
 
-use super::{GitEvent, GitRepositoryPanel};
+use super::{GitEvent, GitRepositoryPanel, distance};
 use crate::{
     assets::AppIcon,
     theme::{accents, ui},
@@ -25,7 +30,7 @@ const LOCAL: &str = "Local";
 const TAGS: &str = "Marcas";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum BranchRow {
+pub enum BranchRow {
     Group { name: SharedString, count: usize },
     Local(usize),
     Remote(usize),
@@ -43,7 +48,7 @@ fn remote_group(remote: &str) -> SharedString {
 }
 
 /// The groups with what matches the filter. A filter opens every group.
-fn rows(
+pub fn branch_rows(
     references: &References,
     filter: &str,
     is_closed: impl Fn(&SharedString) -> bool,
@@ -78,19 +83,38 @@ fn rows(
 impl GitRepositoryPanel {
     pub(super) fn render_branches(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let filter = self.branch_filter.read(cx).value();
-        let rows = rows(&self.references, &filter, |name| self.closed_groups.contains(name));
+        let rows = branch_rows(&self.references, &filter, |name| self.closed_groups.contains(name));
         v_flex()
             .size_full()
             .child(
-                div().flex_none().p_1().border_b_1().border_color(cx.theme().border).child(
-                    Input::new(&self.branch_filter)
-                        .id("branch-filter")
-                        .small()
-                        .aria_label("Filtrar branches")
-                        .prefix(Icon::new(IconName::Search).small())
-                        .cleanable(true),
-                ),
+                h_flex()
+                    .flex_none()
+                    .gap_1()
+                    .p_1()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        Input::new(&self.branch_filter)
+                            .id("branch-filter")
+                            .small()
+                            .aria_label("Filtrar branches")
+                            .prefix(Icon::new(IconName::Search).small())
+                            .cleanable(true),
+                    )
+                    .child(
+                        Button::new("new-branch-button")
+                            .ghost()
+                            .small()
+                            .icon(Icon::new(AppIcon::Add))
+                            .tooltip("Nova branch")
+                            .accessibility_label("Nova branch")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.start_branch(None, window, cx);
+                            })),
+                    ),
             )
+            .children(self.new_branch.as_ref().map(|(form, _)| form.clone()))
+            .children(self.render_deleting(cx))
             .child(
                 div()
                     .relative()
@@ -114,6 +138,9 @@ impl GitRepositoryPanel {
     }
 
     fn render_branch(&self, at: usize, row: &BranchRow, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(changing) = self.render_changing(row, cx) {
+            return changing;
+        }
         let muted = cx.theme().muted_foreground;
         let colors = accents(cx);
         let line = h_flex().id(("branch-row", at)).w_full().h(ui(24.)).pr_2().gap_1();
@@ -165,31 +192,21 @@ impl GitRepositoryPanel {
             _ => None,
         };
         let is_current = local.is_some_and(|branch| branch.is_current);
-        let distance = local.map(|branch| match branch.upstream_gone {
-            true => "sem remota".to_owned(),
-            false => {
-                let part = |arrow, count| match count {
-                    0 => String::new(),
-                    count => format!("{arrow}{count}"),
-                };
-                format!("{} {}", part("↑", branch.ahead), part("↓", branch.behind))
-            }
-        });
+        let distance = local.map(distance);
         let is_shown = !self.all_branches
             && match &self.reference {
                 Some(name) => *name == full_name,
                 None => is_current,
             };
-        // Double click: to a local branch, or to one that only the server has.
-        let switch = match row {
-            BranchRow::Local(_) if !is_current => Some(shown.clone()),
-            BranchRow::Remote(_)
-                if !self.references.local.iter().any(|branch| branch.name == shown) =>
-            {
-                Some(shown.clone())
-            }
-            _ => None,
-        };
+        let switch =
+            match row {
+                BranchRow::Local(_) if !is_current => Some(Checkout::Branch(shown.clone())),
+                BranchRow::Remote(index) => self.references.remote.get(*index).map(|it| {
+                    Checkout::Remote { remote: it.remote.clone(), name: it.name.clone() }
+                }),
+                _ => None,
+            };
+        let menu = self.branch_menu(row, cx);
         line.aria_label(format!("{label}: {}", short_name(&full_name)))
             .pl(ui(24.))
             .when(is_shown, |line| line.bg(cx.theme().list_active))
@@ -206,16 +223,18 @@ impl GitRepositoryPanel {
             .children(
                 distance.map(|text| div().flex_none().text_xs().text_color(muted).child(text)),
             )
-            .on_click(cx.listener(
-                move |this, event: &ClickEvent, _, cx| match event.click_count() {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                match event.click_count() {
                     2 => switch.iter().for_each(|name| cx.emit(GitEvent::Switch(name.clone()))),
                     _ => {
+                        this.focus_handle.focus(window, cx);
                         let name = (!is_current).then(|| full_name.clone());
                         this.show_reference(name, cx);
                     }
-                },
-            ))
+                }
+            }))
             .test_support()
+            .context_menu(menu)
             .into_any_element()
     }
 }
@@ -243,7 +262,7 @@ mod tests {
 
     #[test]
     fn groups_what_there_is() {
-        let all = rows(&references(), "", |name| name == LOCAL);
+        let all = branch_rows(&references(), "", |name| name == LOCAL);
         let group = |name: &str, count| BranchRow::Group { name: name.to_owned().into(), count };
         assert_eq!(
             all,
@@ -258,7 +277,7 @@ mod tests {
             ]
         );
         // The filter looks inside closed groups and drops the empty ones.
-        let found = rows(&references(), "FRETE", |_| true);
+        let found = branch_rows(&references(), "FRETE", |_| true);
         assert_eq!(
             found,
             [
@@ -268,7 +287,7 @@ mod tests {
                 BranchRow::Remote(1),
             ]
         );
-        assert!(rows(&References::default(), "", |_| false).is_empty());
+        assert!(branch_rows(&References::default(), "", |_| false).is_empty());
     }
 
     #[test]

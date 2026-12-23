@@ -10,12 +10,14 @@ use std::{
 
 mod askpass;
 mod blame;
+mod branches;
 mod compare;
 mod graph;
 mod hunks;
 mod log;
 mod model;
 mod network;
+mod operation;
 mod parse;
 mod progress;
 mod refs;
@@ -27,13 +29,15 @@ mod testing;
 
 pub use askpass::{Askpass, Question, Reply, Request, SOCKET, ask};
 pub use blame::{Blame, History};
+pub use branches::{Checkout, InTheWay, NewBranch, check_branch_name};
 pub use compare::{Comparison, MAX_COMPARE_SIZE, Side, compare_files, count_changes};
 pub use graph::{Edge, Graph, GraphRow};
 pub use hunks::{Block, LineAction, Lines, blocks};
 pub use log::{LogEntry, LogMatch, LogQuery, LogScope};
 pub use model::*;
 pub use network::{Cancel, Network, default_clone_folder, forget_credential, keeps_credentials};
-use parse::{parse_branches, parse_log, parse_status};
+pub use operation::{Operation, OperationKind};
+use parse::{parse_log, parse_status};
 pub use progress::Progress;
 pub use refs::{LocalBranch, References, RemoteBranch, Tag};
 pub use remotes::{Configuration, Remote, check_address, name_from_address};
@@ -108,7 +112,9 @@ impl Repository {
 
     pub fn status(&self) -> Result<Status, GitError> {
         let arguments = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"];
-        Ok(parse_status(&self.run(arguments)?))
+        let mut status = parse_status(&self.run(arguments)?);
+        status.operation = self.operation()?;
+        Ok(status)
     }
 
     pub fn stage(&self, paths: &[PathBuf]) -> Result<(), GitError> {
@@ -142,23 +148,6 @@ impl Repository {
         let mut git = command(&self.root);
         git.args(["commit", "--amend", "--allow-empty", "--file=-"]);
         with_input(git, message.as_bytes()).map(drop)
-    }
-
-    pub fn branches(&self) -> Result<Vec<Branch>, GitError> {
-        let format = "--format=%(HEAD)%00%(refname)%00%(symref)";
-        let output = self.run(["for-each-ref", format, "refs/heads", "refs/remotes"])?;
-        Ok(parse_branches(&String::from_utf8_lossy(&output)))
-    }
-
-    pub fn switch(&self, name: &str) -> Result<(), GitError> {
-        // `--guess` creates the local branch from one that only exists on the server.
-        self.run(["switch", "--guess", "--end-of-options", name]).map(drop)
-    }
-
-    pub fn create_branch(&self, name: &str) -> Result<(), GitError> {
-        self.run(["check-ref-format", "--branch", name])
-            .map_err(|_| GitError::Failed(format!("“{name}” não serve como nome de branch.")))?;
-        self.run(["switch", "--create", name]).map(drop)
     }
 
     /// Text of a file with conflicts, with Git's markers.
@@ -460,15 +449,12 @@ mod tests {
             repository.commit(text).unwrap();
         };
         commit("base\n");
-        repository.create_branch("feature/x").unwrap();
+        let branch = |name: &str| Checkout::Branch(name.into());
+        let new = NewBranch { name: "feature/x".into(), base: String::new(), checkout: true };
+        repository.create_branch(&new).unwrap();
         commit("deles\n");
-        repository.switch("main").unwrap();
+        repository.checkout(&branch("main"), InTheWay::Keep).unwrap();
         commit("nosso\n");
-        let branches = repository.branches().unwrap();
-        let current: Vec<_> = branches.iter().filter(|branch| branch.is_current).collect();
-        assert_eq!((branches.len(), current[0].name.as_str()), (2, "main"));
-        assert!(repository.create_branch("a..b").is_err());
-        assert!(repository.switch("--detach").is_err());
 
         repository.run(["merge", "feature/x"]).unwrap_err();
         let status = repository.status().unwrap();
@@ -493,8 +479,6 @@ mod tests {
         repository.fetch(&network, true).unwrap();
         repository.pull(&network, false, true).unwrap();
         assert_eq!(repository.status().unwrap().ahead, 0);
-        // The server's branch with the same name does not appear twice.
-        assert_eq!(repository.branches().unwrap().len(), 2);
     }
 
     #[test]
