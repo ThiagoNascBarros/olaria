@@ -71,6 +71,7 @@ pub fn initialize_params(root: &Path) -> Value {
                 "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]},
                 // Without dynamic registration, the server itself watches the project files.
                 "didChangeWatchedFiles": {"dynamicRegistration": false},
+                "symbol": {"dynamicRegistration": false},
                 // The "Soluções" tree tells the server what it creates, renames and deletes.
                 "fileOperations": {
                     "didCreate": true,
@@ -89,6 +90,7 @@ pub fn initialize_params(root: &Path) -> Value {
                 "hover": {"contentFormat": ["markdown", "plaintext"]},
                 "definition": {"linkSupport": false},
                 "rename": {"prepareSupport": false},
+                "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
                 "codeAction": {
                     "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix", "refactor"]}},
                     "resolveSupport": {"properties": ["edit"]},
