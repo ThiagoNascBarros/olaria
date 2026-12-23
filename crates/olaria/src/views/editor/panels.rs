@@ -13,10 +13,10 @@ use olaria_core::{
 };
 
 use super::{
-    DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorConfigEvent, EditorConfigPanel,
-    EditorEvent, EditorView, ExportCsv, GitEvent, OpenBreakpoint, PackagesEvent, PackagesPanel,
-    ProjectPropertiesPanel, PropertiesEvent, QuickScope, ResponsePanel, TerminalCommand,
-    TerminalEvent, TerminalPanel, VisualizerPanel,
+    Attach, AttachPanel, DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorConfigEvent,
+    EditorConfigPanel, EditorEvent, EditorView, ExportCsv, GitEvent, OpenBreakpoint, PackagesEvent,
+    PackagesPanel, ProjectPropertiesPanel, PropertiesEvent, QuickScope, ResponsePanel,
+    TerminalCommand, TerminalEvent, TerminalPanel, VisualizerPanel,
 };
 
 impl EditorView {
@@ -104,6 +104,28 @@ impl EditorView {
             dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
         });
         self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// "Anexar ao Processo": the tab with the running programs.
+    pub fn show_attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.attach.as_ref().and_then(|(panel, _)| panel.upgrade()) {
+            panel.update(cx, |panel, cx| panel.refresh(cx));
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return panel.focus_handle(cx).focus(window, cx);
+        }
+        let projects = self.solution().projects();
+        let projects = projects.iter().map(|project| project.name.clone()).collect();
+        let panel = cx.new(|cx| AttachPanel::new(projects, window, cx));
+        let subscription = cx.subscribe(&panel, |_, _, Attach(process): &Attach, cx| {
+            cx.emit(EditorEvent::Attach(process.clone()));
+        });
+        self.attach = Some((panel.downgrade(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel.focus_handle(cx).focus(window, cx);
     }
 
     /// The open visualizers, for the tests.

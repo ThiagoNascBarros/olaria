@@ -38,14 +38,17 @@ pub use variables::{Tree, VariableRow};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebuggerEvent {
-    /// The program stopped, or another stack frame was selected.
+    /// The program stopped, or another stack frame or process was selected.
     ShowCode(PathBuf, (u32, u32)),
     /// The program stopped by itself: at a breakpoint, a step or an exception.
     Stopped,
     Log(String),
+    /// It was not possible to debug the program.
+    Failed(String),
     /// A text or a collection to show in its own tab.
     Visualize(SharedString, Visual),
-    Ended(SharedString),
+    /// How it ended, in words, and the process if it goes on without the debugger.
+    Ended(SessionId, SharedString, Option<i64>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,12 +90,30 @@ impl Stopped {
     }
 }
 
-struct Session {
+/// Tells the programs being debugged apart. Never reused.
+pub type SessionId = usize;
+
+/// A program being debugged: each one has its own `netcoredbg`.
+pub struct Session {
+    pub id: SessionId,
+    pub name: SharedString,
+    /// The process, once it is known.
+    pub process: Option<i64>,
     client: Rc<DapClient>,
     thread: Option<i64>,
     stopped: Option<Stopped>,
     exit_code: Option<i64>,
+    /// Changes on each stop, to discard responses about the previous one.
+    generation: usize,
+    /// The values of the last stop, to tell what changed.
+    seen: HashMap<String, String>,
     _events: Task<()>,
+}
+
+impl Session {
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.is_some()
+    }
 }
 
 pub struct Debugger {
@@ -100,16 +121,16 @@ pub struct Debugger {
     breakpoints: Vec<Breakpoint>,
     watches: Vec<String>,
     expanded: HashSet<String>,
-    /// The values of the last stop, to tell what changed.
-    seen: HashMap<String, String>,
     tip: Option<Tip>,
     pins: Vec<Pin>,
     immediate: Vec<Evaluated>,
-    /// Numbers the pinned tips and the lines of "Imediata".
+    /// Numbers the sessions and their stops, the pinned tips and the lines of "Imediata".
     next_id: usize,
-    session: Option<Session>,
-    /// Changes on each stop, to discard responses about the previous one.
-    generation: usize,
+    sessions: Vec<Session>,
+    /// The one in the panels and in the code.
+    current: SessionId,
+    /// Whether there was more than one program: from then on, each line says whose it is.
+    has_several: bool,
 }
 
 impl EventEmitter<DebuggerEvent> for Debugger {}
@@ -121,13 +142,13 @@ impl Debugger {
             breakpoints: Vec::new(),
             watches: Vec::new(),
             expanded: HashSet::new(),
-            seen: HashMap::new(),
             tip: None,
             pins: Vec::new(),
             immediate: Vec::new(),
             next_id: 0,
-            session: None,
-            generation: 0,
+            sessions: Vec::new(),
+            current: 0,
+            has_several: false,
         }
     }
 
@@ -136,11 +157,35 @@ impl Debugger {
     }
 
     pub fn is_active(&self) -> bool {
-        self.session.is_some()
+        !self.sessions.is_empty()
+    }
+
+    /// The programs being debugged, in the order they started.
+    pub fn sessions(&self) -> &[Session] {
+        &self.sessions
+    }
+
+    /// The one in the panels and in the code.
+    pub fn session(&self) -> Option<&Session> {
+        self.sessions.iter().find(|session| session.id == self.current)
+    }
+
+    fn session_mut(&mut self) -> Option<&mut Session> {
+        self.sessions.iter_mut().find(|session| session.id == self.current)
     }
 
     pub fn stopped(&self) -> Option<&Stopped> {
-        self.session.as_ref()?.stopped.as_ref()
+        self.session()?.stopped.as_ref()
+    }
+
+    /// Changes when the program moves and when another one is chosen.
+    fn generation(&self) -> usize {
+        self.session().map_or(0, |session| session.generation)
+    }
+
+    fn number(&mut self) -> usize {
+        self.next_id += 1;
+        self.next_id
     }
 
     /// Starts showing debugging in a document and tracking its edits.

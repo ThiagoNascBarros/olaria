@@ -169,7 +169,7 @@ pub struct ExplorerPanel {
     /// "Mostrar projetos descarregados" of a solution filter.
     show_unloaded: bool,
     /// The project Start runs, shown in bold, and the projects that can run.
-    startup: Option<PathBuf>,
+    startup: Vec<PathBuf>,
     runnable: Vec<PathBuf>,
     /// Search, filters and scope.
     filtering: Filtering,
@@ -230,7 +230,7 @@ impl ExplorerPanel {
             clipboard: None,
             busy: false,
             show_unloaded: false,
-            startup: None,
+            startup: Vec::new(),
             runnable: Vec::new(),
             filtering: Filtering::new(search),
             focus_handle: cx.focus_handle(),
@@ -465,7 +465,7 @@ impl ExplorerPanel {
     /// is offered on.
     pub fn set_startup(
         &mut self,
-        startup: Option<PathBuf>,
+        startup: Vec<PathBuf>,
         runnable: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
@@ -480,7 +480,7 @@ impl ExplorerPanel {
 
     /// The project shown in bold, for tests.
     pub fn startup(&self) -> Option<&Path> {
-        self.startup.as_deref()
+        self.startup.first().map(PathBuf::as_path)
     }
 
     pub fn set_busy(&mut self, busy: bool) {
@@ -564,7 +564,7 @@ impl ExplorerPanel {
             // Something kept that is still there.
             has_clipboard: self.clipboard.is_some(),
             solution_kind: self.solution.kind,
-            is_startup: self.startup.as_ref() == Some(&target.path),
+            is_startup: self.startup == [target.path.clone()],
             is_runnable: self.runnable.contains(&target.path),
             is_busy: self.busy,
             filter: self.solution.base.is_some().then_some(self.show_unloaded),
@@ -786,7 +786,7 @@ impl Render for ExplorerPanel {
                             // As in Visual Studio: the solution and the startup project in bold.
                             let is_strong = match node.kind {
                                 NodeKind::Solution => true,
-                                NodeKind::Project => startup.as_ref() == Some(&node.path),
+                                NodeKind::Project => startup.contains(&node.path),
                                 _ => false,
                             };
                             let is_cut = cut.as_ref().is_some_and(|cut| node.path.starts_with(cut));

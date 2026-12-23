@@ -1,41 +1,68 @@
 //! The life of a debug session: starting, stopping at a place, moving on and ending.
 
-use std::{collections::HashSet, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use gpui_kit::{Context, SharedString};
-use olaria_core::debug::dap::{DapEvent, Launch};
+use olaria_core::{
+    debug::dap::{DapEvent, Launch},
+    protocol::rpc::RpcError,
+};
 use serde_json::{Value, json};
 
 use super::{
-    Debugger, DebuggerEvent, Session, Stopped,
+    Debugger, DebuggerEvent, Session, SessionId, Stopped,
     client::{load_variables, parse_frames, request},
 };
 
 impl Debugger {
     /// Starts the program and sends the breakpoints.
-    pub fn start(&mut self, launch: &Launch, cx: &mut Context<Self>) -> Result<(), String> {
-        self.begin("launch", launch.to_json(), cx)
+    pub fn start(
+        &mut self,
+        name: impl Into<SharedString>,
+        launch: &Launch,
+        cx: &mut Context<Self>,
+    ) -> Result<SessionId, String> {
+        self.begin(name.into(), "launch", launch.to_json(), cx)
     }
 
-    /// Debugs a process that already exists.
-    pub fn attach_to(&mut self, process: i64, cx: &mut Context<Self>) -> Result<(), String> {
-        self.begin("attach", json!({"processId": process, "justMyCode": true}), cx)
+    /// Debugs a process that already exists. With `keeps`, it goes on when the session ends.
+    pub fn attach_to(
+        &mut self,
+        name: impl Into<SharedString>,
+        process: i64,
+        keeps: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<SessionId, String> {
+        let arguments = json!({"processId": process, "justMyCode": true});
+        let id = self.begin(name.into(), "attach", arguments, cx)?;
+        if let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) {
+            session.process = Some(process);
+            if keeps {
+                session.client.keep_debuggee();
+            }
+        }
+        Ok(id)
     }
 
     fn begin(
         &mut self,
+        name: SharedString,
         command: &str,
         arguments: Value,
         cx: &mut Context<Self>,
-    ) -> Result<(), String> {
+    ) -> Result<SessionId, String> {
         let (sender, events) = async_channel::unbounded();
         let client = self.tool.start(move |event| {
             sender.try_send(event).ok();
         });
         let client = Rc::new(client.map_err(|error| error.to_string())?);
+        let id = self.number();
         let listening = cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv().await {
-                if this.update(cx, |this, cx| this.on_event(event, cx)).is_err() {
+                if this.update(cx, |this, cx| this.on_event(id, event, cx)).is_err() {
                     return;
                 }
             }
@@ -62,44 +89,136 @@ impl Debugger {
             for request in requests {
                 if let Err(error) = request.await {
                     let message = format!("Não foi possível depurar: {error}");
-                    this.update(cx, |this, cx| this.end(message.into(), cx)).ok();
+                    this.update(cx, |this, cx| {
+                        // Already ended for some other reason: there is nothing to warn about.
+                        if this.sessions.iter().any(|session| session.id == id) {
+                            cx.emit(DebuggerEvent::Failed(message.clone()));
+                            this.end(id, message.into(), cx);
+                        }
+                    })
+                    .ok();
                     return;
                 }
             }
         })
         .detach();
-        self.seen.clear();
-        self.session = Some(Session {
+        self.has_several = !self.sessions.is_empty();
+        let is_showing = self.stopped().is_some();
+        self.sessions.push(Session {
+            id,
+            name,
+            process: None,
             client,
             thread: None,
             stopped: None,
             exit_code: None,
+            generation: id,
+            seen: HashMap::new(),
             _events: listening,
         });
+        if !is_showing {
+            self.current = id;
+        }
         cx.notify();
-        Ok(())
+        Ok(id)
     }
 
-    /// Terminates the debugged program.
+    /// Ends every session: the programs it started end too.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        self.end("Interrompido".into(), cx);
-    }
-
-    fn end(&mut self, message: SharedString, cx: &mut Context<Self>) {
-        if self.session.take().is_some() {
-            self.generation += 1;
-            self.tip = None;
-            cx.emit(DebuggerEvent::Ended(message));
-            cx.notify();
+        for id in self.ids() {
+            self.stop_session(id, cx);
         }
     }
 
-    fn on_event(&mut self, event: DapEvent, cx: &mut Context<Self>) {
-        let Some(session) = &mut self.session else { return };
+    pub fn stop_session(&mut self, id: SessionId, cx: &mut Context<Self>) {
+        self.end(id, "Interrompido".into(), cx);
+    }
+
+    /// Ends every session and leaves the programs running.
+    pub fn detach(&mut self, cx: &mut Context<Self>) {
+        for id in self.ids() {
+            let Some(session) = self.sessions.iter().find(|session| session.id == id) else {
+                continue;
+            };
+            session.client.keep_debuggee();
+            let process = session.process;
+            self.leave(id, "Desanexado".into(), process, cx);
+        }
+    }
+
+    fn ids(&self) -> Vec<SessionId> {
+        self.sessions.iter().map(|session| session.id).collect()
+    }
+
+    fn end(&mut self, id: SessionId, message: SharedString, cx: &mut Context<Self>) {
+        self.leave(id, message, None, cx);
+    }
+
+    fn leave(
+        &mut self,
+        id: SessionId,
+        message: SharedString,
+        process: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(at) = self.sessions.iter().position(|session| session.id == id) else { return };
+        self.sessions.remove(at);
+        cx.emit(DebuggerEvent::Ended(id, message, process));
+        if self.current == id {
+            self.tip = None;
+            let next = self.next_stopped().or(self.sessions.first().map(|session| session.id));
+            if let Some(next) = next {
+                self.choose_session(next, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A program that waits at some place, other than the current one.
+    fn next_stopped(&self) -> Option<SessionId> {
+        let mut waiting = self.sessions.iter().filter(|session| session.id != self.current);
+        waiting.find(|session| session.is_stopped()).map(|session| session.id)
+    }
+
+    /// Shows another program in the panels and in the code.
+    pub fn choose_session(&mut self, id: SessionId, cx: &mut Context<Self>) {
+        self.remember();
+        self.current = id;
+        self.tip = None;
+        if let Some(frame) = self.stopped().map(|stopped| stopped.frame) {
+            self.select_frame(frame, cx);
+        }
+        cx.notify();
+    }
+
+    /// Lines of the debugger, with the name of the program when there are several.
+    fn log(&self, id: SessionId, text: &str, cx: &mut Context<Self>) {
+        let session = self.sessions.iter().find(|session| session.id == id);
+        let text = match session.filter(|_| self.has_several) {
+            Some(session) => {
+                let lines = text.lines().map(|line| format!("[{}] {line}", session.name));
+                lines.collect::<Vec<_>>().join("\n")
+            }
+            None => text.to_owned(),
+        };
+        cx.emit(DebuggerEvent::Log(text));
+    }
+
+    fn on_event(&mut self, id: SessionId, event: DapEvent, cx: &mut Context<Self>) {
+        let number = self.number();
+        let is_current = self.current == id;
         let DapEvent::Event { name, body } = event else {
-            return self.end("O depurador foi encerrado".into(), cx);
+            return self.end(id, "O depurador foi encerrado".into(), cx);
+        };
+        if is_current && name == "continued" {
+            self.remember();
+            self.tip = None;
+        }
+        let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) else {
+            return;
         };
         match name.as_str() {
+            "process" => session.process = body["systemProcessId"].as_i64().or(session.process),
             "stopped" => {
                 let thread = body["threadId"].as_i64().unwrap_or_default();
                 session.thread = Some(thread);
@@ -107,14 +226,11 @@ impl Debugger {
                     Some("exception") => body["text"].as_str().map(|text| text.to_owned().into()),
                     _ => None,
                 };
-                self.load_stack(thread, reason, cx);
+                self.load_stack(id, thread, reason, cx);
             }
             "continued" => {
-                self.remember();
-                self.tip = None;
-                let Some(session) = &mut self.session else { return };
                 session.stopped = None;
-                self.generation += 1;
+                session.generation = number;
                 cx.notify();
             }
             "thread" if session.thread.is_none() => session.thread = body["threadId"].as_i64(),
@@ -124,25 +240,36 @@ impl Debugger {
                     Some(code) => format!("Encerrado com código {code}"),
                     None => "Encerrado".to_owned(),
                 };
-                self.end(message.into(), cx);
+                self.log(id, &message, cx);
+                self.end(id, message.into(), cx);
             }
             "output" => {
                 let text = body["output"].as_str().unwrap_or_default().trim_end();
                 if !text.is_empty() {
-                    cx.emit(DebuggerEvent::Log(text.to_owned()));
+                    self.log(id, text, cx);
                 }
             }
             _ => {}
         }
     }
 
-    fn load_stack(&mut self, thread: i64, reason: Option<SharedString>, cx: &mut Context<Self>) {
-        self.remember();
-        self.tip = None;
-        let Some(session) = &self.session else { return };
+    fn load_stack(
+        &mut self,
+        id: SessionId,
+        thread: i64,
+        reason: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.current == id {
+            self.remember();
+            self.tip = None;
+        }
+        let generation = self.number();
+        let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) else {
+            return;
+        };
+        session.generation = generation;
         let client = session.client.clone();
-        self.generation += 1;
-        let generation = self.generation;
         let stack = request(&client, "stackTrace", json!({"threadId": thread, "levels": 200}));
         let exception = reason
             .is_some()
@@ -162,18 +289,26 @@ impl Debugger {
                 None => None,
             };
             this.update(cx, |this, cx| {
-                if this.generation != generation {
+                // The user may be looking at another program that is also waiting.
+                let is_busy = this.current != id && this.stopped().is_some();
+                let Some(session) = this
+                    .sessions
+                    .iter_mut()
+                    .find(|session| session.id == id && session.generation == generation)
+                else {
                     return;
-                }
+                };
                 // The user's code matters more than the .NET code it called.
                 let frame = frames.iter().position(|frame| frame.source.is_some()).unwrap_or(0);
-                if let Some(session) = &mut this.session {
-                    let reason = detail.or(reason);
-                    session.stopped =
-                        Some(Stopped { thread, reason, frames, ..Stopped::default() });
+                let reason = detail.or(reason);
+                session.stopped =
+                    Some(Stopped { thread, reason, frames, frame, ..Stopped::default() });
+                if !is_busy {
+                    this.current = id;
+                    cx.emit(DebuggerEvent::Stopped);
+                    this.select_frame(frame, cx);
                 }
-                cx.emit(DebuggerEvent::Stopped);
-                this.select_frame(frame, cx);
+                cx.notify();
             })
             .ok();
         })
@@ -182,7 +317,7 @@ impl Debugger {
 
     /// Shows the code and variables of another stack frame.
     pub fn select_frame(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(session) = &mut self.session else { return };
+        let Some(session) = self.session_mut() else { return };
         let Some(stopped) = &mut session.stopped else { return };
         stopped.frame = index;
         stopped.autos.clear();
@@ -199,12 +334,12 @@ impl Debugger {
 
     /// Reads everything about the selected frame, keeping what is shown until it arrives.
     pub(super) fn load_values(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else { return };
+        let Some(session) = self.session() else { return };
         let Some(stopped) = &session.stopped else { return };
         let index = stopped.frame;
         let Some(frame) = stopped.frames.get(index).map(|frame| frame.id) else { return };
         let client = session.client.clone();
-        let generation = self.generation;
+        let generation = self.generation();
         let scopes = request(&client, "scopes", json!({"frameId": frame}));
         cx.spawn(async move |this, cx| {
             let Ok(scopes) = scopes.await else { return };
@@ -214,7 +349,7 @@ impl Debugger {
                 locals.extend(load_variables(&client, reference).await);
             }
             this.update(cx, |this, cx| {
-                if this.generation != generation {
+                if this.generation() != generation {
                     return;
                 }
                 if let Some(stopped) = this.stopped_mut().filter(|stopped| stopped.frame == index) {
@@ -232,29 +367,37 @@ impl Debugger {
     }
 
     pub(super) fn stopped_mut(&mut self) -> Option<&mut Stopped> {
-        self.session.as_mut()?.stopped.as_mut()
+        self.session_mut()?.stopped.as_mut()
     }
 
     /// Makes the program move: `continue`, `next`, `stepIn` or `stepOut`.
+    ///
+    /// Continuing goes to the next program that waits, if there is one.
     pub fn resume(&mut self, command: &'static str, cx: &mut Context<Self>) {
-        if let Some(session) = &self.session
-            && let Some(stopped) = &session.stopped
+        let Some(session) = self.session() else { return };
+        let Some(stopped) = &session.stopped else { return };
+        let sending = request(&session.client, command, json!({"threadId": stopped.thread}));
+        Self::report(sending, cx);
+        if command == "continue"
+            && let Some(next) = self.next_stopped()
         {
-            self.send(command, json!({"threadId": stopped.thread}), cx);
+            self.choose_session(next, cx);
         }
     }
 
+    /// "Interromper tudo": stops every program where it is.
     pub fn pause(&mut self, cx: &mut Context<Self>) {
-        if let Some(session) = &self.session
-            && session.stopped.is_none()
-        {
-            self.send("pause", json!({"threadId": session.thread.unwrap_or_default()}), cx);
+        for session in self.sessions.iter().filter(|session| !session.is_stopped()) {
+            let arguments = json!({"threadId": session.thread.unwrap_or_default()});
+            Self::report(request(&session.client, "pause", arguments), cx);
         }
     }
 
-    fn send(&self, command: &'static str, arguments: Value, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else { return };
-        let sending = request(&session.client, command, arguments);
+    /// Shows the error of a request that has nothing else to say.
+    pub(super) fn report(
+        sending: impl Future<Output = Result<Value, RpcError>> + 'static,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| {
             if let Err(error) = sending.await {
                 this.update(cx, |_, cx| cx.emit(DebuggerEvent::Log(error.to_string()))).ok();

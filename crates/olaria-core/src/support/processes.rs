@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use rustix::process::{Pid, Signal, kill_process};
+
 /// A running process.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Process {
@@ -49,6 +51,14 @@ pub fn list() -> Vec<Process> {
     let own = std::fs::metadata("/proc/self").map(|own| own.uid()).unwrap_or_default();
     let users = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
     list_in(Path::new("/proc"), &parse_users(&users), own)
+}
+
+/// Asks a program to end, as closing its terminal would.
+pub fn end(process: i64) {
+    let process = i32::try_from(process).ok().and_then(Pid::from_raw);
+    if let Some(process) = process {
+        kill_process(process, Signal::TERM).ok();
+    }
 }
 
 /// Puts first the processes of these projects, then the .NET ones, each group by name.

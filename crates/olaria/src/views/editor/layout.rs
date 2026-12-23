@@ -324,6 +324,7 @@ impl Render for EditorView {
         v_flex()
             .size_full()
             .child(self.render_toolbar(cx))
+            .children(self.render_debug_location(cx))
             .child(div().flex_1().min_h_0().px_2().child(self.dock.clone()))
             .child(self.render_status(cx))
     }

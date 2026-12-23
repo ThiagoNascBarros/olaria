@@ -206,13 +206,13 @@ impl HoverProvider for Values {
                 return fallback.await;
             };
             let evaluating = debugger.update(cx, |debugger, _| {
-                debugger.evaluate(&expression, "hover").map(|value| (value, debugger.generation))
+                debugger.evaluate(&expression, "hover").map(|value| (value, debugger.generation()))
             });
             let Ok(Some((evaluating, generation))) = evaluating else { return fallback.await };
             let Ok(variable) = evaluating.await else { return fallback.await };
             debugger
                 .update(cx, |debugger, cx| {
-                    if debugger.generation == generation {
+                    if debugger.generation() == generation {
                         debugger.show_tip(path, range, variable, cx);
                     }
                 })

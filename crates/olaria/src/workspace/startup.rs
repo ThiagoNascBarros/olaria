@@ -5,7 +5,7 @@ use gpui_kit::{Context, Entity, Window};
 use super::Workspace;
 use crate::views::{
     editor::{EditorView, Target, TargetKind},
-    startup_projects::{Runnable, configure_startup},
+    startup_projects::{Runnable, StartupChoice, configure_startup},
 };
 
 impl Workspace {
@@ -38,9 +38,13 @@ impl Workspace {
         let choice = view.run_choice().clone();
         let editor = editor.downgrade();
         cx.spawn_in(window, async move |this, cx| {
-            let chosen = configure_startup(projects, choice.startup, choice.project, cx).await;
-            let Some((mode, project)) = chosen else { return };
-            editor.update(cx, |editor, cx| editor.set_startup_mode(mode, project, cx)).ok();
+            let chosen =
+                configure_startup(projects, choice.startup, choice.project, &choice.several, cx)
+                    .await;
+            let Some(StartupChoice { mode, project, several }) = chosen else { return };
+            editor
+                .update(cx, |editor, cx| editor.set_startup_mode(mode, project, several, cx))
+                .ok();
             this.update(cx, |this, cx| this.schedule_session_save(cx)).ok();
         })
         .detach();

@@ -6,6 +6,7 @@ use olaria_core::{
     debug::{
         dap::DapClient,
         eval::{Variable, storage},
+        frames::readable,
     },
     protocol::rpc::RpcError,
 };
@@ -109,7 +110,7 @@ pub(super) fn parse_frames(body: &Value) -> Vec<Frame> {
             let path = frame["source"]["path"].as_str().map(PathBuf::from);
             Frame {
                 id: frame["id"].as_i64().unwrap_or_default(),
-                name: frame["name"].as_str().unwrap_or_default().to_owned(),
+                name: readable(frame["name"].as_str().unwrap_or_default()),
                 source: path.zip(line.and_then(|line| line.checked_sub(1))),
             }
         })
