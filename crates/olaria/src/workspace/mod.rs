@@ -2,6 +2,7 @@
 
 mod apis;
 mod autosave;
+mod cleanup;
 mod clipboard;
 mod closing;
 mod compare;
@@ -11,6 +12,7 @@ mod definitions;
 mod delete;
 mod dependencies;
 mod documents;
+mod editorconfig;
 mod explorer_filter;
 mod files;
 mod git;
@@ -384,6 +386,9 @@ impl Workspace {
             EditorEvent::CloseMany(panels) => self.close_documents(panels.clone(), window, cx),
             EditorEvent::Preview(path, position, source) => {
                 self.preview_file(editor, path.clone(), *position, *source, window, cx);
+            }
+            EditorEvent::EditorConfig(panel, event) => {
+                self.on_editorconfig_event(editor, panel, event, window, cx);
             }
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);

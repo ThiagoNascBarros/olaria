@@ -91,6 +91,8 @@ impl Workspace {
             ExplorerCommand::SaveAsFilter => self.save_as_filter(editor, window, cx),
             ExplorerCommand::ManageSolutionPackages => self.show_solution_packages(window, cx),
             ExplorerCommand::ConvertToCentral => self.convert_to_central(window, cx),
+            ExplorerCommand::CleanUp => self.clean_target(editor, target, window, cx),
+            ExplorerCommand::NewEditorConfig => self.new_editorconfig(editor, target, window, cx),
             ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded => {
                 self.schedule_session_save(cx)
             }
@@ -172,6 +174,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Its designer, unless someone wants a place in the text.
+        if position.is_none()
+            && after.is_none()
+            && self.show_editorconfig(editor, &path, window, cx)
+        {
+            return;
+        }
         let after = std::cell::Cell::new(after);
         let editor = editor.downgrade();
         let opening = cx.background_spawn({

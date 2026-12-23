@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::cleanup::CleanupOptions;
+
 /// Options › Editor de Texto › C#.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,6 +20,8 @@ pub struct LanguageOptions {
     pub decompiled_sources: bool,
     /// Open the source of a package when it tells where it is, which may download it.
     pub package_sources: bool,
+    /// What the broom does, and whether saving uses it.
+    pub cleanup: CleanupOptions,
 }
 
 impl Default for LanguageOptions {
@@ -28,6 +32,7 @@ impl Default for LanguageOptions {
             preview_refactorings: true,
             decompiled_sources: true,
             package_sources: true,
+            cleanup: CleanupOptions::default(),
         }
     }
 }

@@ -19,26 +19,29 @@ pub struct Cache {
     files: HashMap<PathBuf, (SystemTime, u64, Vec<ApiType>)>,
 }
 
+/// The C# files of the project in `dir`, without what the build writes. `others` are the folders of
+/// all projects: one inside another has its own files.
+pub fn csharp_files(dir: &Path, others: &[PathBuf]) -> impl Iterator<Item = PathBuf> + use<> {
+    let skipped: Vec<PathBuf> =
+        others.iter().filter(|other| *other != dir && other.starts_with(dir)).cloned().collect();
+    WalkBuilder::new(dir)
+        .sort_by_file_name(Ord::cmp)
+        .filter_entry(move |entry| {
+            let name = entry.file_name();
+            name != "bin" && name != "obj" && !skipped.iter().any(|it| it == entry.path())
+        })
+        .build()
+        .flatten()
+        .map(ignore::DirEntry::into_path)
+        .filter(|path| path.extension().is_some_and(|extension| extension == "cs"))
+}
+
 impl Cache {
     /// The types of the project in `dir`, by namespace and name, with the parts of a partial type
     /// together. `others` are the folders of other projects, which may be inside this one.
     pub fn project(&mut self, dir: &Path, others: &[PathBuf]) -> Vec<ApiType> {
-        let skipped: Vec<PathBuf> = others
-            .iter()
-            .filter(|other| *other != dir && other.starts_with(dir))
-            .cloned()
-            .collect();
-        let files = WalkBuilder::new(dir)
-            .filter_entry(move |entry| {
-                let name = entry.file_name();
-                name != "bin" && name != "obj" && !skipped.iter().any(|it| it == entry.path())
-            })
-            .build()
-            .flatten()
-            .map(ignore::DirEntry::into_path)
-            .filter(|path| path.extension().is_some_and(|extension| extension == "cs"));
         let mut types = Vec::new();
-        for file in files {
+        for file in csharp_files(dir, others) {
             types.extend(self.file(&file));
         }
         joined(types)

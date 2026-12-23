@@ -85,6 +85,12 @@ pub(super) struct DotnetCommand {
 /// Build in progress. Dropping it interrupts `dotnet`.
 pub(super) struct Building(Cancel);
 
+impl Building {
+    pub fn new(cancel: Cancel) -> Self {
+        Self(cancel)
+    }
+}
+
 impl Drop for Building {
     fn drop(&mut self) {
         self.0.cancel();
@@ -258,7 +264,7 @@ impl Workspace {
         }
     }
 
-    fn finish_build(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn finish_build(&mut self, cx: &mut Context<Self>) {
         self.run.building = None;
         if let Some(editor) = self.editor().cloned() {
             editor.update(cx, |editor, cx| editor.set_busy(None, cx));

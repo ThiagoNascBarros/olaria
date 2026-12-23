@@ -1,5 +1,6 @@
 //! Connects the editor to the C# server: completions, navigation, errors and refactoring.
 
+mod cleanup;
 mod convert;
 mod insight;
 mod library;
@@ -42,6 +43,7 @@ use olaria_core::{
 use serde_json::{Value, json};
 
 use crate::views::editor::{DocumentEvent, DocumentPanel};
+pub use cleanup::Source;
 use convert::{position_params, request, to_position_edit, to_problem};
 use insight::{Insight, with_code_link};
 pub use navigate::Destination;
@@ -410,7 +412,8 @@ impl CSharp {
         self.schedule_refresh(path, Duration::from_millis(500), cx);
     }
 
-    fn refresh_all(&mut self, cx: &mut Context<Self>) {
+    /// Asks for the errors of the open files again.
+    pub fn refresh_all(&mut self, cx: &mut Context<Self>) {
         for path in self.documents.keys().cloned().collect::<Vec<_>>() {
             self.schedule_refresh(&path, Duration::from_millis(50), cx);
         }

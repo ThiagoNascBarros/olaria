@@ -65,6 +65,7 @@ use olaria_core::{
     editing::{replace::ReplacePlan, search::SearchQuery},
 };
 
+pub use crate::views::editorconfig::{EditorConfigEvent, EditorConfigPanel};
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
@@ -162,6 +163,8 @@ pub enum EditorEvent {
     ExplorerCommand(ExplorerCommand, Target),
     /// Send the request on this line of the document.
     SendRequest(Entity<DocumentPanel>, usize),
+    /// The designer of an `.editorconfig` asks for something.
+    EditorConfig(Entity<EditorConfigPanel>, EditorConfigEvent),
     /// Something changed on the properties tab of a project.
     ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
     /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
@@ -229,6 +232,7 @@ pub struct EditorView {
     solution_packages: Option<(Entity<SolutionPackagesPanel>, Subscription)>,
     /// One "Propriedades" tab per project.
     properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
+    editorconfigs: Vec<(Entity<EditorConfigPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     /// "Nova Janela" tabs.
     views: Vec<(Entity<DocumentViewPanel>, Subscription)>,
@@ -405,6 +409,7 @@ impl EditorView {
             packages: None,
             solution_packages: None,
             properties: Vec::new(),
+            editorconfigs: Vec::new(),
             documents: Vec::new(),
             views: Vec::new(),
             active: None,

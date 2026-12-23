@@ -13,7 +13,10 @@ use super::{
     tab_menu::TabCommand,
     view_panel::{DocumentViewPanel, ViewEvent},
 };
-use crate::{actions::Save, views::project_properties::PropertiesEvent};
+use crate::{
+    actions::Save,
+    views::{editorconfig::EditorConfigEvent, project_properties::PropertiesEvent},
+};
 
 /// A tab of the editor area.
 #[derive(Clone, PartialEq)]
@@ -245,6 +248,9 @@ impl EditorView {
             open.update(cx, |_, cx| cx.emit(ApiEvent::CloseRequested));
         } else if let Some((open, _)) = self.properties.iter().find(|(it, _)| is(it.entity_id())) {
             open.clone().update(cx, |_, cx| cx.emit(PropertiesEvent::CloseRequested));
+        } else if let Some((open, _)) = self.editorconfigs.iter().find(|(it, _)| is(it.entity_id()))
+        {
+            open.clone().update(cx, |_, cx| cx.emit(EditorConfigEvent::CloseRequested));
         }
     }
 

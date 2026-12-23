@@ -13,9 +13,10 @@ use olaria_core::{
 };
 
 use super::{
-    DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent,
-    OpenBreakpoint, PackagesEvent, PackagesPanel, ProjectPropertiesPanel, PropertiesEvent,
-    QuickScope, ResponsePanel, TerminalCommand, TerminalEvent, TerminalPanel,
+    DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorConfigEvent, EditorConfigPanel,
+    EditorEvent, EditorView, GitEvent, OpenBreakpoint, PackagesEvent, PackagesPanel,
+    ProjectPropertiesPanel, PropertiesEvent, QuickScope, ResponsePanel, TerminalCommand,
+    TerminalEvent, TerminalPanel,
 };
 
 impl EditorView {
@@ -316,6 +317,49 @@ impl EditorView {
         });
         self.show_panel(&panel, DockPlacement::Center, window, cx);
         (panel, true)
+    }
+
+    /// Shows the designer of an `.editorconfig`.
+    pub fn show_editorconfig(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<EditorConfigPanel> {
+        let open = self.editorconfigs.iter().find(|(panel, _)| panel.read(cx).path() == path);
+        if let Some((panel, _)) = open {
+            let panel = panel.clone();
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return panel;
+        }
+        let panel = cx.new(|cx| EditorConfigPanel::new(path.to_path_buf(), window, cx));
+        let subscription = cx.subscribe_in(
+            &panel,
+            window,
+            |this, panel, event: &EditorConfigEvent, window, cx| match event {
+                EditorConfigEvent::CloseRequested => {
+                    this.close_editorconfig(panel, window, cx);
+                }
+                event => cx.emit(EditorEvent::EditorConfig(panel.clone(), event.clone())),
+            },
+        );
+        self.editorconfigs.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel
+    }
+
+    pub fn close_editorconfig(
+        &mut self,
+        panel: &Entity<EditorConfigPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editorconfigs.retain(|(open, _)| open != panel);
+        self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
     }
 
     /// The properties tab of a project, if open.
