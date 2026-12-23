@@ -236,6 +236,9 @@ actions!([
 // Comparing files (OLARIA-040): the editor's menu, on the active document.
 actions!([CompareWithSaved]);
 
+// The Markdown editor (OLARIA-039): preview and formatting.
+actions!([ShowMarkdownPreview, MarkdownBold, MarkdownItalic]);
+
 /// An Edit › Advanced item whose shortcut is a chord, chosen in the menu. The menu shows only
 /// the first key of a binding, so these items show the whole chord themselves and carry this
 /// unbound action instead.
@@ -482,6 +485,9 @@ pub fn bind_keys(cx: &mut App) {
         // A word that is a snippet's shortcut expands with Tab; anywhere else Tab indents.
         KeyBinding::new("tab", ExpandSnippet, code),
         KeyBinding::new("ctrl-k ctrl-x", InsertSnippet, code),
+        KeyBinding::new("ctrl-k v", ShowMarkdownPreview, code),
+        KeyBinding::new("ctrl-b", MarkdownBold, code),
+        KeyBinding::new("ctrl-i", MarkdownItalic, code),
         KeyBinding::new("ctrl-k ctrl-s", SurroundWith, code),
         KeyBinding::new("ctrl-shift-v", PasteFromClipboardRing, code),
         // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
