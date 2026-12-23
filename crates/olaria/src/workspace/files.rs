@@ -48,6 +48,7 @@ impl Workspace {
             ExplorerCommand::Cut => self.cut_item(editor, target, cx),
             ExplorerCommand::Paste => self.paste_item(editor, target, window, cx),
             ExplorerCommand::CopyFullPath => self.copy_full_path(target, cx),
+            ExplorerCommand::CompareWith => self.compare_with(target.path, window, cx),
             ExplorerCommand::OpenInFileManager => self.open_in_file_manager(target, window, cx),
             ExplorerCommand::OpenInTerminal => self.open_in_terminal(target, window, cx),
             ExplorerCommand::Build => self.build_target(BuildKind::Build, target, window, cx),

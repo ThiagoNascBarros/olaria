@@ -72,7 +72,7 @@ fn is_current(source: &DiffSource, status: &Status) -> bool {
         DiffSource::Change(change, false) => {
             status.changes.contains(change) || status.conflicts.contains(change)
         }
-        DiffSource::Commit(_) | DiffSource::Disk(_) => false,
+        DiffSource::Commit(_) | DiffSource::Disk(_) | DiffSource::Files { .. } => false,
     }
 }
 
@@ -84,7 +84,7 @@ fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, Git
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
         // Autosave is what compares; nothing in the Git panel leads here.
-        DiffSource::Disk(_) => Ok(String::new()),
+        DiffSource::Disk(_) | DiffSource::Files { .. } => Ok(String::new()),
     }
 }
 
@@ -204,7 +204,13 @@ impl Workspace {
                 let has_upstream = status.is_some_and(|status| status.upstream.is_some());
                 self.run_git("Enviando...", false, window, cx, move |git| git.push(has_upstream));
             }
+            GitEvent::ShowDiff(DiffSource::Files { left, right, ignore_space }) => {
+                self.compare_files(left, right, ignore_space, window, cx);
+            }
             GitEvent::ShowDiff(source) => self.show_diff(editor, source, window, cx),
+            GitEvent::OpenAt(path, line) => {
+                self.open_file(editor, path, Some((line, 0)), window, cx);
+            }
             GitEvent::Open(path) => {
                 if let Some(repository) = &self.git.repository {
                     let path = repository.root().join(path);

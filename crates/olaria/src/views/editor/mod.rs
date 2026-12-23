@@ -131,6 +131,8 @@ pub enum EditorEvent {
     Tests(TestsEvent),
     Git(GitEvent),
     Edited(Entity<DocumentPanel>),
+    /// "Comparar com a versão salva" in the tab's or the editor's menu.
+    CompareWithSaved(Entity<DocumentPanel>),
     /// The cursor moved in this tab: a long jump goes to the navigation history.
     CursorMoved(Entity<DocumentPanel>),
     /// Lines added or removed in a file: line, removed, added.

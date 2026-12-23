@@ -7,12 +7,11 @@ use gpui_kit::{
 };
 use olaria_core::{
     config::settings::AutoSave,
-    editing::document::{Document, DocumentError, IfChanged},
-    vcs::git,
+    editing::document::{DocumentError, IfChanged},
 };
 
-use super::{Workspace, notify_error};
-use crate::views::editor::{ConflictChoice, DiffSource, DocumentPanel, SaveProblem};
+use super::Workspace;
+use crate::views::editor::{ConflictChoice, DocumentPanel, SaveProblem};
 
 /// Wait after the last keystroke.
 const DELAY: Duration = Duration::from_secs(1);
@@ -128,24 +127,8 @@ impl Workspace {
             let path = panel.read_with(cx, |panel, _| panel.document().path().to_path_buf());
             match choice {
                 ConflictChoice::Compare => {
-                    let mine = panel.read_with(cx, |panel, cx| panel.text(cx));
-                    let comparing = cx.background_spawn({
-                        let path = path.clone();
-                        async move {
-                            let (_, disk) =
-                                Document::open(&path).map_err(|error| error.to_string())?;
-                            git::compare(&path, &disk, &mine).map_err(|error| error.to_string())
-                        }
-                    });
-                    let compared = comparing.await;
                     this.update_in(cx, |this, window, cx| {
-                        match (compared, this.editor().cloned()) {
-                            (Ok(patch), Some(editor)) => editor.update(cx, |editor, cx| {
-                                editor.show_diff(DiffSource::Disk(path), patch, window, cx);
-                            }),
-                            (Err(error), _) => notify_error(error, window, cx),
-                            _ => {}
-                        }
+                        this.compare_with_saved(&panel, window, cx);
                     })
                     .ok();
                 }

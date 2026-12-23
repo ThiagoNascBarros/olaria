@@ -8,9 +8,11 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+mod compare;
 mod model;
 mod parse;
 
+pub use compare::{Comparison, MAX_COMPARE_SIZE, Side, compare_files, count_changes};
 pub use model::*;
 use parse::{parse_branches, parse_log, parse_status};
 

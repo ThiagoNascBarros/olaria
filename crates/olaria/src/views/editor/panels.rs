@@ -73,7 +73,32 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let panel = match self.diff() {
+        let panel = self.diff_panel(&source, window, cx);
+        panel.update(cx, |panel, cx| panel.show(source, text, cx));
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// Shows the comparison of two files in the diffs tab (OLARIA-040).
+    pub fn show_comparison(
+        &mut self,
+        source: DiffSource,
+        comparison: olaria_core::vcs::git::Comparison,
+        unsaved: [bool; 2],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = self.diff_panel(&source, window, cx);
+        panel.update(cx, |panel, cx| panel.show_comparison(source, comparison, unsaved, cx));
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    fn diff_panel(
+        &mut self,
+        source: &DiffSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DiffPanel> {
+        match self.diff() {
             Some(panel) => panel.clone(),
             None => {
                 let panel = cx.new(|cx| DiffPanel::new(source.clone(), cx));
@@ -87,9 +112,7 @@ impl EditorView {
                 });
                 panel
             }
-        };
-        panel.update(cx, |panel, cx| panel.show(source, text, cx));
-        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        }
     }
 
     /// Updates the diffs, if the tab still shows the same ones.

@@ -409,6 +409,7 @@ impl Bar {
             name: tab.title.to_string(),
             pinned: tab.pinned,
             has_path: tab.path.is_some(),
+            dirty: tab.dirty,
             is_split: tab.split,
             groups: self.groups(cx),
             tabs: self.tabs.len(),

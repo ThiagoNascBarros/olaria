@@ -3,6 +3,7 @@
 mod autosave;
 mod clipboard;
 mod closing;
+mod compare;
 mod configs;
 mod debug;
 mod delete;
@@ -122,6 +123,8 @@ pub struct Workspace {
     navigation: navigation::Navigation,
     /// The Task List's scan of the solution and of edited files.
     task_scan: marks::TaskScan,
+    /// The comparison being made; a newer one replaces it.
+    comparing: Option<Task<()>>,
     /// "Adicionar novo item" while it is open.
     new_item: Option<Open<crate::views::new_item::NewItemView>>,
     /// The preview being planned; a newer one drops it, so only the last answer is shown.
@@ -232,6 +235,7 @@ impl Workspace {
             go_to: Default::default(),
             navigation: Default::default(),
             task_scan: Default::default(),
+            comparing: None,
             new_item: None,
             new_item_preview: None,
             search_cancel: Arc::default(),
@@ -317,6 +321,7 @@ impl Workspace {
                 self.on_document_edited(panel, window, cx);
                 self.rescan_tasks_of(panel, cx);
             }
+            EditorEvent::CompareWithSaved(panel) => self.compare_with_saved(panel, window, cx),
             EditorEvent::Bookmarks(event) => self.on_bookmarks_event(event, window, cx),
             EditorEvent::Tasks(event) => self.on_tasks_event(event, window, cx),
             EditorEvent::CursorMoved(panel) => self.on_cursor_moved(panel, cx),

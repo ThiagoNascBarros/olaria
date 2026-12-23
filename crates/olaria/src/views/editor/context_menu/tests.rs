@@ -151,6 +151,7 @@ fn file_menu_follows_visual_studio_order() {
             "Rename",
             "-",
             "CopyFullPath",
+            "CompareWith",
             "OpenInFileManager",
         ]
     );

@@ -38,6 +38,7 @@ app_icons! {
     DocumentAdd => "document-add",
     DocumentFolder => "document-folder",
     DocumentText => "document-text",
+    Compare => "column-single-compare",
     Error => "error-circle",
     Folder => "folder",
     FolderOpen => "folder-open",

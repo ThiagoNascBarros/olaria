@@ -46,6 +46,8 @@ pub enum GoToAllEvent {
     /// Open the file, or stay in the current one when only the line was typed. Line and column
     /// start at 0.
     Go(Option<PathBuf>, Option<(u32, u32)>),
+    /// "Procurar…" while choosing the file to compare with: the system's file picker.
+    Browse,
     Dismiss,
 }
 
@@ -272,6 +274,8 @@ pub struct GoToAll {
     shown: Vec<Row>,
     selected: usize,
     query: Entity<InputState>,
+    /// The title while choosing the second file of a comparison, as "Comparar Pedido.cs com…".
+    comparing: Option<SharedString>,
     _subscription: Subscription,
 }
 
@@ -313,8 +317,20 @@ impl GoToAll {
             shown: Vec::new(),
             selected: 0,
             query,
+            comparing: None,
             _subscription: subscription,
         }
+    }
+
+    /// Chooses the file to compare with: only files, no previews, and "Procurar…" for a file
+    /// outside the solution.
+    pub fn comparing(&mut self, title: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.comparing = Some(title.into());
+        cx.notify();
+    }
+
+    pub fn is_comparing(&self) -> bool {
+        self.comparing.is_some()
     }
 
     pub fn set_files(&mut self, files: Vec<FileEntry>, cx: &mut Context<Self>) {
@@ -421,6 +437,9 @@ impl GoToAll {
     }
 
     fn preview(&self, cx: &mut Context<Self>) {
+        if self.comparing.is_some() {
+            return;
+        }
         if let Some(Row { path: Some(path), position, .. }) = self.shown.get(self.selected) {
             cx.emit(GoToAllEvent::Preview(path.clone(), *position));
         }
@@ -441,6 +460,35 @@ impl GoToAll {
         cx.stop_propagation();
         self.preview(cx);
         cx.notify();
+    }
+
+    /// The title and "Procurar…", in place of the filters, while choosing a file to compare.
+    fn render_comparing(&self, title: SharedString, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .px_3()
+            .pb_2()
+            .gap_2()
+            .child(
+                div()
+                    .id("go-to-compare-title")
+                    .aria_label(title.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_medium()
+                    .child(title)
+                    .test_support(),
+            )
+            .child(
+                Button::new("go-to-browse")
+                    .xsmall()
+                    .ghost()
+                    .icon(Icon::new(AppIcon::FolderOpen).small())
+                    .label("Procurar...")
+                    .tooltip("Escolher um arquivo fora da solução")
+                    .accessibility_label("Procurar")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(GoToAllEvent::Browse))),
+            )
     }
 
     fn render_filters(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -579,7 +627,10 @@ impl Render for GoToAll {
                                 .prefix(Icon::new(IconName::Search).small()),
                         ),
                     )
-                    .child(self.render_filters(cx))
+                    .map(|list| match self.comparing.clone() {
+                        Some(title) => list.child(self.render_comparing(title, cx)),
+                        None => list.child(self.render_filters(cx)),
+                    })
                     .children(rows)
                     .when_some(status, |list, status| {
                         list.child(
