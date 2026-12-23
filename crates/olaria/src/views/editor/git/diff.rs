@@ -188,6 +188,10 @@ impl DiffPanel {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name} (disco e edição)")
             }
+            DiffSource::Unmodified(path) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                format!("{name} (não modificado e edição)")
+            }
             DiffSource::Files { left, right, .. } => {
                 let name = |path: &std::path::Path, unsaved: bool| {
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -343,6 +347,9 @@ impl DiffPanel {
             }
             DiffSource::Stash(stash) => format!("{}, em {}", stash.message, stash.branch),
             DiffSource::Disk(_) => "À esquerda, o disco; à direita, a sua edição".to_owned(),
+            DiffSource::Unmodified(_) => {
+                "À esquerda, o último commit; à direita, a sua edição".to_owned()
+            }
             DiffSource::Files { .. } => String::new(),
         };
         let resolved = match &self.source {

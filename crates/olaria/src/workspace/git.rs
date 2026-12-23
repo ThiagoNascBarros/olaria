@@ -116,7 +116,9 @@ fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, Git
         DiffSource::Stash(stash) => repository.stash_diff(stash),
         DiffSource::CommitFile(commit, change) => repository.commit_file_diff(&commit.hash, change),
         // Autosave is what compares; nothing in the Git panel leads here.
-        DiffSource::Disk(_) | DiffSource::Files { .. } => Ok(String::new()),
+        DiffSource::Disk(_) | DiffSource::Unmodified(_) | DiffSource::Files { .. } => {
+            Ok(String::new())
+        }
     }
 }
 
@@ -274,6 +276,10 @@ impl Workspace {
                     git.resolve(&path, &original, &resolved)
                 });
             }
+            GitEvent::ShowCommitDetails(hash) => editor.update(cx, |editor, cx| {
+                let panel = editor.show_git_repository(window, cx);
+                panel.update(cx, |panel, cx| panel.select(hash, cx));
+            }),
             GitEvent::ShowRepository => {
                 editor.update(cx, |editor, cx| editor.show_git_repository(window, cx));
             }

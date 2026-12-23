@@ -122,6 +122,8 @@ pub enum GitEvent {
     ShowDiff(DiffSource),
     /// The window with the branches and the history.
     ShowRepository,
+    /// A commit in "Repositório Git".
+    ShowCommitDetails(String),
     Open(PathBuf),
     /// Writes the file with the conflicts resolved and stages it.
     Resolve {
@@ -144,6 +146,8 @@ pub enum DiffSource {
     Stash(Stash),
     /// The disk and what is being edited.
     Disk(PathBuf),
+    /// The last commit and what is being edited (OLARIA-059).
+    Unmodified(PathBuf),
     /// Two files Git may know nothing about, from "Comparar com…" (OLARIA-040).
     Files {
         left: PathBuf,

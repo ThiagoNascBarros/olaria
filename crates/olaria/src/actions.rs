@@ -267,6 +267,9 @@ actions!([
 // Comparing files (OLARIA-040): the editor's menu, on the active document.
 actions!([CompareWithSaved]);
 
+// Git, in the document in use.
+actions!([ToggleBlame, ShowFileHistory, ShowSelectionHistory, CompareWithUnmodified]);
+
 // Editar › IntelliSense: "Informações de Parâmetro" and its popup, and the inlay hints that show
 // while the keys are held.
 actions!([ShowParameterInfo, CloseParameterInfo, NextOverload, PreviousOverload, HoldInlayHints,]);
@@ -336,6 +339,7 @@ pub enum Chord {
     ShowBookmarks,
     ShowTaskList,
     GitRepository,
+    Blame,
     QuickInfo,
     CallHierarchy,
     Cleanup,
@@ -375,6 +379,7 @@ impl Chord {
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
             Self::GitRepository => Box::new(ShowGitRepository),
+            Self::Blame => Box::new(ToggleBlame),
             Self::CallHierarchy => Box::new(ShowCallHierarchy),
             Self::ParallelStacks => Box::new(ShowParallelStacks),
             Self::BreakpointCondition => Box::new(EditCondition),
@@ -566,6 +571,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-0 r", ShowGitRepository, None),
         KeyBinding::new("ctrl-0 ctrl-g", ShowGit, None),
         KeyBinding::new("ctrl-0 g", ShowGit, None),
+        KeyBinding::new("ctrl-0 ctrl-a", ToggleBlame, None),
+        KeyBinding::new("ctrl-0 a", ToggleBlame, None),
         KeyBinding::new("ctrl-alt-pagedown", NextTab, None),
         KeyBinding::new("ctrl-alt-pageup", PreviousTab, None),
         KeyBinding::new("ctrl-alt-home", PromotePreview, None),

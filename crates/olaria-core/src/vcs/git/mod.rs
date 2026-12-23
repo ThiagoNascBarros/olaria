@@ -28,12 +28,12 @@ mod stash;
 mod testing;
 
 pub use askpass::{Askpass, Question, Reply, Request, SOCKET, ask};
-pub use blame::{Blame, History};
+pub use blame::{Blame, BlameBlock, History, Revision};
 pub use branches::{Checkout, InTheWay, NewBranch, check_branch_name};
 pub use compare::{Comparison, MAX_COMPARE_SIZE, Side, compare_files, count_changes};
 pub use graph::{Edge, Graph, GraphRow};
 pub use hunks::{Block, LineAction, Lines, blocks};
-pub use log::{LogEntry, LogMatch, LogQuery, LogScope};
+pub use log::{LogEntry, LogMatch, LogQuery, LogScope, committed_lines};
 pub use model::*;
 pub use network::{Cancel, Network, default_clone_folder, forget_credential, keeps_credentials};
 pub use operation::{Operation, OperationKind};
@@ -210,7 +210,7 @@ impl Repository {
     }
 
     /// The path of a file from the root of the repository.
-    fn relative(&self, path: &Path) -> Option<PathBuf> {
+    pub fn relative(&self, path: &Path) -> Option<PathBuf> {
         if let Ok(relative) = path.strip_prefix(&self.root) {
             return Some(relative.to_path_buf());
         }

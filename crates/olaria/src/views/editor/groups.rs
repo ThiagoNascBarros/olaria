@@ -227,6 +227,7 @@ impl EditorView {
             }
             TabCommand::Promote => self.promote(&document, cx),
             TabCommand::CompareWithSaved => cx.emit(EditorEvent::CompareWithSaved(document)),
+            TabCommand::Git(command) => cx.emit(EditorEvent::DocumentGit(document, command)),
         }
     }
 
