@@ -9,11 +9,11 @@ use gpui_kit::{
 use olaria_core::editing::tab_order::{self, CloseScope, TabFlags};
 
 use super::{
-    DocumentPanel, EditorEvent, EditorView, ExplorerCommand, Target, TargetKind,
+    ApiEvent, ApiView, DocumentPanel, EditorEvent, EditorView, ExplorerCommand, Target, TargetKind,
     tab_menu::TabCommand,
     view_panel::{DocumentViewPanel, ViewEvent},
 };
-use crate::actions::Save;
+use crate::{actions::Save, views::project_properties::PropertiesEvent};
 
 /// A tab of the editor area.
 #[derive(Clone, PartialEq)]
@@ -230,7 +230,21 @@ impl EditorView {
     /// The panel isn't a document: closes it if it can be closed.
     fn close_other_panel(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<Self>) {
         if self.diff().is_some_and(|diff| PanelId::from(diff.entity_id()) == panel) {
-            self.close_diff(window, cx);
+            return self.close_diff(window, cx);
+        }
+        let is = |id: gpui_kit::EntityId| PanelId::from(id) == panel;
+        // Each panel answers for itself: closing in the middle of a change would lose it.
+        if let Some(open) = self.packages().filter(|it| is(it.entity_id())).cloned() {
+            open.update(cx, |open, cx| open.close(cx));
+        } else if let Some(open) = self.solution_packages().filter(|it| is(it.entity_id())).cloned()
+        {
+            open.update(cx, |open, cx| open.close(cx));
+        } else if let Some(open) = self.api_view(ApiView::Objects).cloned()
+            && is(open.entity_id())
+        {
+            open.update(cx, |_, cx| cx.emit(ApiEvent::CloseRequested));
+        } else if let Some((open, _)) = self.properties.iter().find(|(it, _)| is(it.entity_id())) {
+            open.clone().update(cx, |_, cx| cx.emit(PropertiesEvent::CloseRequested));
         }
     }
 

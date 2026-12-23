@@ -430,6 +430,11 @@ impl BasePanel for ProjectPropertiesPanel {
 }
 
 impl Panel for ProjectPropertiesPanel {
+    /// The name on the document tab bar, which draws its own tabs.
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some(self.name.clone())
+    }
+
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = self.name.clone();
         h_flex()

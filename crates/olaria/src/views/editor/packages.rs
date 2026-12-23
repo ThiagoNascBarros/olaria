@@ -315,6 +315,15 @@ impl PackagesPanel {
     }
 }
 
+impl PackagesPanel {
+    /// Not in the middle of a change: reopening the tab would allow a second one to the project.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        if self.changing.is_none() {
+            cx.emit(PackagesEvent::CloseRequested);
+        }
+    }
+}
+
 impl BasePanel for PackagesPanel {
     fn panel_name(&self) -> &'static str {
         "packages"
@@ -326,6 +335,11 @@ impl BasePanel for PackagesPanel {
 }
 
 impl Panel for PackagesPanel {
+    /// The name on the document tab bar, which draws its own tabs.
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Pacotes NuGet".into())
+    }
+
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex().gap_1p5().child("Pacotes NuGet").child(
             div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(
@@ -336,9 +350,9 @@ impl Panel for PackagesPanel {
                     .accessibility_label("Fechar Pacotes NuGet")
                     // Reopening the tab would allow a second change to the same project.
                     .disabled(self.changing.is_some())
-                    .on_click(cx.listener(|_, _, _, cx| {
+                    .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
-                        cx.emit(PackagesEvent::CloseRequested);
+                        this.close(cx);
                     })),
             ),
         )

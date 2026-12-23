@@ -2,6 +2,7 @@
 
 mod convert;
 mod insight;
+mod library;
 mod navigate;
 mod provider;
 mod razor;

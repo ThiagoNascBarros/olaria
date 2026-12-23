@@ -107,6 +107,10 @@ impl History {
 
     /// Remembers a file that was opened or brought to the front.
     pub fn visit(&mut self, path: &Path) {
+        // Written by the C# server; it may not be there next time.
+        if crate::language::metadata_source::is_generated(path) {
+            return;
+        }
         self.recent.retain(|recent| recent != path);
         self.recent.push(path.to_path_buf());
         if self.recent.len() > RECENT_LIMIT {

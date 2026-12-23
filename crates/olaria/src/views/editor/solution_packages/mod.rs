@@ -329,6 +329,15 @@ impl SolutionPackagesPanel {
     }
 }
 
+impl SolutionPackagesPanel {
+    /// Not in the middle of a change.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        if !self.busy {
+            cx.emit(SolutionPackagesEvent::CloseRequested);
+        }
+    }
+}
+
 impl BasePanel for SolutionPackagesPanel {
     fn panel_name(&self) -> &'static str {
         "solution-packages"
@@ -340,6 +349,11 @@ impl BasePanel for SolutionPackagesPanel {
 }
 
 impl Panel for SolutionPackagesPanel {
+    /// The name on the document tab bar, which draws its own tabs.
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some(format!("{TITLE}: {}", self.solution_name).into())
+    }
+
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = format!("{TITLE}: {}", self.solution_name);
         h_flex().gap_1p5().child(title).child(
@@ -350,9 +364,9 @@ impl Panel for SolutionPackagesPanel {
                     .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
                     .accessibility_label("Fechar NuGet da solução")
                     .disabled(self.busy)
-                    .on_click(cx.listener(|_, _, _, cx| {
+                    .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
-                        cx.emit(SolutionPackagesEvent::CloseRequested);
+                        this.close(cx);
                     })),
             ),
         )

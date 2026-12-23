@@ -432,6 +432,20 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             Box::new(SetLanguageOption(LanguageOption::PreviewRefactorings)),
             state.settings.language.preview_refactorings,
         ),
+        option(
+            AppIcon::Library,
+            teal,
+            "C#: habilitar navegação para fontes descompiladas",
+            Box::new(SetLanguageOption(LanguageOption::DecompiledSources)),
+            state.settings.language.decompiled_sources,
+        ),
+        option(
+            AppIcon::Library,
+            teal,
+            "C#: habilitar navegação para Source Link e fontes embutidas",
+            Box::new(SetLanguageOption(LanguageOption::PackageSources)),
+            state.settings.language.package_sources,
+        ),
         line(),
         option(
             AppIcon::TextWrap,
@@ -649,6 +663,8 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 false,
                 settings.track_active,
             ),
+            item(AppIcon::Box, teal, "Exibição de Classes", Box::new(ShowClassView)),
+            item(AppIcon::Library, clay, "Pesquisador de Objetos", Box::new(ShowObjectBrowser)),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             Entry::Chord {

@@ -1,5 +1,6 @@
 //! The Olaria window: wires the screens' events to the backend.
 
+mod apis;
 mod autosave;
 mod clipboard;
 mod closing;
@@ -138,6 +139,8 @@ pub struct Workspace {
     replace: replace::ReplaceState,
     /// The solution tree's search and filters.
     tree_search: explorer_filter::TreeSearch,
+    /// Class View and the Object Browser.
+    apis: apis::ApiState,
     templates: new_project::Templates,
     dependencies: dependencies::DependencyState,
     configs: configs::ConfigState,
@@ -214,6 +217,7 @@ impl Workspace {
         let mut this = Self {
             sessions: SessionStore::new(dirs.sessions_dir()),
             recents: RecentStore::new(dirs.recent_file()),
+            apis: apis::ApiState::default(),
             templates: new_project::Templates::new(dirs.recent_templates_file()),
             dependencies: Default::default(),
             configs: Default::default(),
@@ -336,6 +340,7 @@ impl Workspace {
                 }
             }
             EditorEvent::Hierarchy(event) => self.on_hierarchy_event(editor, event, window, cx),
+            EditorEvent::Api(view, event) => self.on_api_event(editor, view, event, window, cx),
             EditorEvent::Bookmarks(event) => self.on_bookmarks_event(event, window, cx),
             EditorEvent::Tasks(event) => self.on_tasks_event(event, window, cx),
             EditorEvent::CursorMoved(panel) => self.on_cursor_moved(panel, cx),

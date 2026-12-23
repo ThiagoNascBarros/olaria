@@ -6,6 +6,7 @@ pub mod data;
 pub mod edit_plan;
 pub mod hierarchy;
 pub mod html;
+pub mod library_type;
 pub mod metadata_source;
 pub mod navigation;
 pub mod options;
