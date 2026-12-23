@@ -3,6 +3,7 @@
 mod apis;
 mod attach;
 mod autosave;
+mod breakpoints;
 mod cleanup;
 mod clipboard;
 mod closing;
@@ -348,6 +349,7 @@ impl Workspace {
                     self.attach_language(&tab, cx);
                 }
             }
+            EditorEvent::Breakpoints(event) => self.on_breakpoints_event(event, window, cx),
             EditorEvent::Attach(process) => self.attach(process, window, cx),
             EditorEvent::ExportCsv(name, text) => {
                 self.export_csv(name, text.clone(), window, cx);

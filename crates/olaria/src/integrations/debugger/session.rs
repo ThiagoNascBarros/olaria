@@ -1,13 +1,13 @@
 //! The life of a debug session: starting, stopping at a place, moving on and ending.
 
-use std::{
-    collections::{HashMap, HashSet},
-    rc::Rc,
-};
+use std::{collections::HashMap, rc::Rc};
 
 use gpui_kit::{Context, SharedString};
 use olaria_core::{
-    debug::dap::{DapEvent, Launch},
+    debug::{
+        dap::{DapEvent, Launch},
+        hit_rules::Hits,
+    },
     protocol::rpc::RpcError,
 };
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::{
     Debugger, DebuggerEvent, Session, SessionId, Stopped,
     client::{load_variables, parse_frames, request},
+    stops::{Cause, Step},
 };
 
 impl Debugger {
@@ -67,7 +68,7 @@ impl Debugger {
                 }
             }
         });
-        let mut requests = vec![
+        let starting = [
             request(
                 &client,
                 "initialize",
@@ -78,16 +79,29 @@ impl Debugger {
             ),
             request(&client, command, arguments),
         ];
-        let paths: HashSet<_> = self.breakpoints.iter().map(|point| &*point.path).collect();
-        for path in paths {
-            requests.push(request(&client, "setBreakpoints", self.breakpoint_arguments(path)));
-        }
+        let targets = self.targets();
+        let placing: Vec<_> =
+            targets.iter().map(|target| self.place_points(id, &client, target, cx)).collect();
         let filters = json!({"filters": ["user-unhandled"]});
-        requests.push(request(&client, "setExceptionBreakpoints", filters));
-        requests.push(request(&client, "configurationDone", json!({})));
+        let finishing = [
+            request(&client, "setExceptionBreakpoints", filters),
+            request(&client, "configurationDone", json!({})),
+        ];
         cx.spawn(async move |this, cx| {
-            for request in requests {
-                if let Err(error) = request.await {
+            let requests = async {
+                for request in starting {
+                    request.await?;
+                }
+                for placed in placing {
+                    placed.await?;
+                }
+                for request in finishing {
+                    request.await?;
+                }
+                Ok::<_, RpcError>(())
+            };
+            if let Err(error) = requests.await {
+                {
                     let message = format!("Não foi possível depurar: {error}");
                     this.update(cx, |this, cx| {
                         // Already ended for some other reason: there is nothing to warn about.
@@ -97,7 +111,6 @@ impl Debugger {
                         }
                     })
                     .ok();
-                    return;
                 }
             }
         })
@@ -114,6 +127,10 @@ impl Debugger {
             exit_code: None,
             generation: id,
             seen: HashMap::new(),
+            hits: Hits::default(),
+            numbers: HashMap::new(),
+            lines: HashMap::new(),
+            step: None,
             _events: listening,
         });
         if !is_showing {
@@ -192,7 +209,7 @@ impl Debugger {
     }
 
     /// Lines of the debugger, with the name of the program when there are several.
-    fn log(&self, id: SessionId, text: &str, cx: &mut Context<Self>) {
+    pub(super) fn log(&self, id: SessionId, text: &str, cx: &mut Context<Self>) {
         let session = self.sessions.iter().find(|session| session.id == id);
         let text = match session.filter(|_| self.has_several) {
             Some(session) => {
@@ -226,11 +243,20 @@ impl Debugger {
                     Some("exception") => body["text"].as_str().map(|text| text.to_owned().into()),
                     _ => None,
                 };
-                self.load_stack(id, thread, reason, cx);
+                let cause = match (body["reason"].as_str(), reason) {
+                    (Some("breakpoint"), _) => Cause::Breakpoint,
+                    (Some("step"), _) => Cause::Step,
+                    (_, reason) => Cause::Other(reason),
+                };
+                self.load_stack(id, thread, cause, cx);
             }
             "continued" => {
                 session.stopped = None;
                 session.generation = number;
+                cx.notify();
+            }
+            "breakpoint" => {
+                session.bind(&body["breakpoint"]);
                 cx.notify();
             }
             "thread" if session.thread.is_none() => session.thread = body["threadId"].as_i64(),
@@ -253,13 +279,7 @@ impl Debugger {
         }
     }
 
-    fn load_stack(
-        &mut self,
-        id: SessionId,
-        thread: i64,
-        reason: Option<SharedString>,
-        cx: &mut Context<Self>,
-    ) {
+    fn load_stack(&mut self, id: SessionId, thread: i64, cause: Cause, cx: &mut Context<Self>) {
         if self.current == id {
             self.remember();
             self.tip = None;
@@ -271,6 +291,10 @@ impl Debugger {
         session.generation = generation;
         let client = session.client.clone();
         let stack = request(&client, "stackTrace", json!({"threadId": thread, "levels": 200}));
+        let reason = match &cause {
+            Cause::Other(reason) => reason.clone(),
+            _ => None,
+        };
         let exception = reason
             .is_some()
             .then(|| request(&client, "exceptionInfo", json!({"threadId": thread})));
@@ -279,6 +303,9 @@ impl Debugger {
                 Ok(body) => parse_frames(&body),
                 Err(_) => Vec::new(),
             };
+            if Self::passes_by(&this, id, thread, &cause, &frames, cx).await {
+                return;
+            }
             let detail = match exception {
                 Some(exception) => exception.await.ok().and_then(|body| {
                     let details = &body["details"];
@@ -376,8 +403,12 @@ impl Debugger {
     pub fn resume(&mut self, command: &'static str, cx: &mut Context<Self>) {
         let Some(session) = self.session() else { return };
         let Some(stopped) = &session.stopped else { return };
-        let sending = request(&session.client, command, json!({"threadId": stopped.thread}));
+        let (thread, depth) = (stopped.thread, stopped.frames.len());
+        let sending = request(&session.client, command, json!({"threadId": thread}));
         Self::report(sending, cx);
+        if let Some(session) = self.session_mut() {
+            session.step = Step::new(command, thread, depth);
+        }
         if command == "continue"
             && let Some(next) = self.next_stopped()
         {

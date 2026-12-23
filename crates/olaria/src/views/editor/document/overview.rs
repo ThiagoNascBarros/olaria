@@ -53,6 +53,7 @@ pub(super) struct Overview {
     /// First and last line of each diagnostic.
     diagnostics: Vec<(usize, usize, Level)>,
     breakpoint_lines: Vec<usize>,
+    disabled_breakpoints: Vec<usize>,
     bookmark_lines: Vec<usize>,
     cursor_line: Option<usize>,
     /// Whether `cursor_line` is what the bar shows, so nothing is set again without a change.
@@ -85,6 +86,7 @@ impl Overview {
             head: None,
             diagnostics: Vec::new(),
             breakpoint_lines: Vec::new(),
+            disabled_breakpoints: Vec::new(),
             bookmark_lines: Vec::new(),
             cursor_line: None,
             cursor_drawn: false,
@@ -259,6 +261,17 @@ impl DocumentPanel {
             self.overview.breakpoint_lines = lines;
             self.show_marks(cx);
         }
+    }
+
+    /// The ones among them that are turned off.
+    pub fn set_disabled_breakpoints(&mut self, lines: Vec<usize>) {
+        self.overview.disabled_breakpoints = lines;
+    }
+
+    /// Whether the breakpoint of the line is on. `None` without one.
+    pub(in crate::views::editor) fn breakpoint_state(&self, line: usize) -> Option<bool> {
+        let is_there = self.overview.breakpoint_lines.contains(&line);
+        is_there.then(|| !self.overview.disabled_breakpoints.contains(&line))
     }
 
     /// Lines with an enabled bookmark, starting at 0.

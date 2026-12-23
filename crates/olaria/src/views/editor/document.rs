@@ -55,7 +55,7 @@ use super::{
     QuickScope, guides,
     lens::LensState,
     multi_edit::CursorMemory,
-    peek::{CodeTop, Peek},
+    peek::{CodeTop, Peek, Strip},
     refactoring::{RefactorRequest, RefactoringState},
     response::SendMarks,
     semantic::SemanticState,
@@ -65,11 +65,11 @@ use super::{
 };
 use crate::{
     actions::{
-        Chord, CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext,
-        FindPrevious, FindReferences, GoToBase, GoToImplementation, GoToMatchingBrace,
-        GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord, NextReference,
-        PeekDefinition, PreviousReference, RenameSymbol, ShowLensReferences, ShowTypeHierarchy,
-        StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
+        BreakpointCommand, ChangeBreakpoint, Chord, CollapseCurrentRegion, CollapseToDefinitions,
+        ExpandCurrentRegion, FindNext, FindPrevious, FindReferences, GoToBase, GoToImplementation,
+        GoToMatchingBrace, GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord,
+        NextReference, PeekDefinition, PreviousReference, RenameSymbol, ShowLensReferences,
+        ShowTypeHierarchy, StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
         ToggleOutliningExpansion, ToggleWordWrap,
     },
     assets::AppIcon,
@@ -181,6 +181,8 @@ pub struct DocumentPanel {
     pub(super) signature: SignatureState,
     pub(super) refactoring: RefactoringState,
     pub(super) peek: Option<Peek>,
+    /// The settings of a breakpoint, below its line.
+    pub(super) strip: Option<Strip>,
     pub(super) lens: LensState,
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
@@ -300,6 +302,7 @@ impl DocumentPanel {
             signature: SignatureState::new(saved.len()),
             refactoring: RefactoringState::default(),
             peek: None,
+            strip: None,
             lens: LensState::new(),
             navigable: None,
             code_top: CodeTop::default(),
@@ -1051,8 +1054,30 @@ pub(super) struct ViewParts {
 
 impl DocumentPanel {
     /// The editor's usual menu and, in the empty area after a line, the column guide items.
+    /// The menu of the margin.
+    fn breakpoint_menu(&self, menu: NativeMenu, line: usize) -> NativeMenu {
+        let item = |menu: NativeMenu, label: &'static str, command| {
+            menu.menu(label, Box::new(ChangeBreakpoint { line, command }))
+        };
+        let Some(enabled) = self.breakpoint_state(line) else {
+            let menu = item(menu, "Inserir ponto de interrupção", BreakpointCommand::Toggle);
+            return item(menu, "Inserir ponto com condição...", BreakpointCommand::Settings);
+        };
+        let state = if enabled { "Desabilitar ponto" } else { "Habilitar ponto" };
+        let menu = item(menu, "Excluir ponto de interrupção", BreakpointCommand::Toggle);
+        let menu = item(menu, state, BreakpointCommand::Enable).separator();
+        let menu = item(menu, "Condições e ações...", BreakpointCommand::Settings);
+        item(menu, "Editar rótulos...", BreakpointCommand::Labels)
+    }
+
     fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
         let editor = self.editor.read(cx);
+        if let Some((InputHitArea::Gutter { .. }, Some(row))) =
+            editor.context_menu_hit().map(|hit| (hit.area, hit.row))
+            && self.document.path().extension().is_some_and(|it| it == "cs")
+        {
+            return self.breakpoint_menu(menu, row);
+        }
         let mut menu = match self.navigable.as_ref().is_some_and(|ready| ready(cx)) {
             true => code_context_menu(
                 menu,

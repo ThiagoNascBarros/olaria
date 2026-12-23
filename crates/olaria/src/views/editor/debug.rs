@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 
 use super::{
+    breakpoints::{BreakpointList, BreakpointsEvent},
     immediate::Immediate,
     variables::{VariableTree, variables_header},
 };
@@ -60,10 +61,6 @@ impl DebugPanelKind {
     }
 }
 
-/// Request to show the line of a breakpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OpenBreakpoint(pub std::path::PathBuf, pub usize);
-
 pub struct DebugPanel {
     kind: DebugPanelKind,
     /// Opened by the user, it stays when the program ends.
@@ -72,12 +69,13 @@ pub struct DebugPanel {
     /// The variables, in the panels that show them.
     tree: Option<Entity<VariableTree>>,
     immediate: Option<Entity<Immediate>>,
+    breakpoints: Option<Entity<BreakpointList>>,
     expression: Entity<InputState>,
     focus_handle: FocusHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<OpenBreakpoint> for DebugPanel {}
+impl EventEmitter<BreakpointsEvent> for DebugPanel {}
 impl EventEmitter<PanelEvent> for DebugPanel {}
 
 impl DebugPanel {
@@ -90,7 +88,7 @@ impl DebugPanel {
     ) -> Self {
         let expression =
             cx.new(|cx| InputState::new(window, cx).placeholder("Adicionar expressão"));
-        let subscriptions = [
+        let mut subscriptions = vec![
             cx.observe(&debugger, |_, _, cx| cx.notify()),
             cx.subscribe_in(&expression, window, |this, input, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
@@ -109,16 +107,26 @@ impl DebugPanel {
         let tree = tree.map(|tree| cx.new(|cx| VariableTree::new(tree, debugger.clone(), cx)));
         let immediate = (kind == DebugPanelKind::Immediate)
             .then(|| cx.new(|cx| Immediate::new(debugger.clone(), window, cx)));
+        let breakpoints = (kind == DebugPanelKind::Breakpoints)
+            .then(|| cx.new(|cx| BreakpointList::new(debugger.clone(), window, cx)));
+        subscriptions.extend(breakpoints.as_ref().map(|list| {
+            cx.subscribe(list, |_, _, event: &BreakpointsEvent, cx| cx.emit(event.clone()))
+        }));
         Self {
             kind,
             kept,
             debugger,
             tree,
             immediate,
+            breakpoints,
             expression,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn breakpoints(&self) -> Option<&Entity<BreakpointList>> {
+        self.breakpoints.as_ref()
     }
 
     pub fn kind(&self) -> DebugPanelKind {
@@ -180,47 +188,6 @@ impl DebugPanel {
         };
         frames.into_iter().enumerate().map(render).collect()
     }
-
-    fn render_breakpoints(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let points = self.debugger.read(cx).breakpoints().to_vec();
-        let render = |(index, point): (usize, olaria_core::debug::breakpoint::Breakpoint)| {
-            let name = point.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let label = format!("{name}, linha {}", point.line + 1);
-            let open = OpenBreakpoint(point.path.clone(), point.line);
-            h_flex()
-                .h(ui(26.))
-                .px_2()
-                .gap_2()
-                .child(Icon::new(AppIcon::Breakpoint).small().text_color(accents(cx).breakpoint))
-                .child(
-                    Button::new(("breakpoint", index))
-                        .ghost()
-                        .xsmall()
-                        .label(label.clone())
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(open.clone()))),
-                )
-                .children(point.condition.clone().map(|condition| {
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("quando {condition}"))
-                }))
-                .child(div().flex_1())
-                .child(
-                    Button::new(("delete", index))
-                        .ghost()
-                        .xsmall()
-                        .icon(Icon::new(AppIcon::Dismiss).size(ui(10.)))
-                        .accessibility_label(format!("Remover o ponto de {label}"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.debugger.update(cx, |debugger, cx| {
-                                debugger.toggle_breakpoint(&point.path, point.line, cx);
-                            });
-                        })),
-                )
-                .into_any_element()
-        };
-        points.into_iter().enumerate().map(render).collect()
-    }
 }
 
 impl BasePanel for DebugPanel {
@@ -249,9 +216,10 @@ impl Panel for DebugPanel {
 
 impl Focusable for DebugPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        match &self.immediate {
-            Some(immediate) => immediate.focus_handle(cx),
-            None => self.focus_handle.clone(),
+        match (&self.immediate, &self.breakpoints) {
+            (Some(immediate), _) => immediate.focus_handle(cx),
+            (_, Some(breakpoints)) => breakpoints.focus_handle(cx),
+            _ => self.focus_handle.clone(),
         }
     }
 }
@@ -260,6 +228,9 @@ impl Render for DebugPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(immediate) = &self.immediate {
             return div().size_full().bg(editor_background(cx)).child(immediate.clone());
+        }
+        if let Some(breakpoints) = &self.breakpoints {
+            return div().size_full().bg(editor_background(cx)).child(breakpoints.clone());
         }
         let debugger = self.debugger.read(cx);
         let reason = debugger.stopped().and_then(|stopped| stopped.reason.clone());
@@ -280,10 +251,7 @@ impl Render for DebugPanel {
                 (tree.into_iter().collect(), "Digite uma expressão para acompanhar o valor.")
             }
             DebugPanelKind::CallStack => (self.render_stack(cx), "Nenhuma chamada."),
-            DebugPanelKind::Breakpoints => {
-                (self.render_breakpoints(cx), "Clique na margem do código para criar um ponto.")
-            }
-            DebugPanelKind::Immediate => (Vec::new(), ""),
+            DebugPanelKind::Breakpoints | DebugPanelKind::Immediate => (Vec::new(), ""),
         };
         let needs_stop = matches!(
             self.kind,

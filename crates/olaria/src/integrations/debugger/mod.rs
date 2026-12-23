@@ -5,6 +5,7 @@ mod client;
 mod datatip;
 mod editor;
 mod session;
+mod stops;
 mod tips;
 mod variables;
 
@@ -21,17 +22,19 @@ use gpui_kit::{
 use olaria_core::{
     config::settings::AppDirs,
     debug::{
-        breakpoint::Breakpoint,
+        breakpoint::{Breakpoint, BreakpointId},
         dap::{DapClient, Netcoredbg},
         eval::Variable,
+        hit_rules::Hits,
         visualize::Table,
     },
 };
 
 use crate::views::editor::DocumentPanel;
 use datatip::DataTips;
-pub use editor::expression_at_cursor;
 use editor::{Marks, Values};
+pub use editor::{breakpoint_icon, expression_at_cursor};
+use stops::Step;
 use tips::Tip;
 pub use tips::{Evaluated, Pin};
 pub use variables::{Tree, VariableRow};
@@ -107,6 +110,13 @@ pub struct Session {
     generation: usize,
     /// The values of the last stop, to tell what changed.
     seen: HashMap<String, String>,
+    hits: Hits,
+    /// The breakpoints by the number the debugger gave them.
+    numbers: HashMap<i64, BreakpointId>,
+    /// Line, 1-based, of the ones that have code. `0` in the functions.
+    lines: HashMap<BreakpointId, i64>,
+    /// The step the user asked for, until it ends.
+    step: Option<Step>,
     _events: Task<()>,
 }
 
@@ -238,13 +248,20 @@ impl Debugger {
                 let points = debugger.breakpoints.iter().filter(|point| point.path == path);
                 points.map(|point| point.line).collect()
             };
-            let now = lines(self, &path);
+            let disabled = |debugger: &Self, path: &Path| -> Vec<usize> {
+                let points = debugger.breakpoints.iter();
+                points.filter(|it| it.path == path && !it.enabled).map(|it| it.line).collect()
+            };
+            let (now, off) = (lines(self, &path), disabled(self, &path));
             panel.update(cx, |panel, cx| {
                 panel.set_breakpoint_lines(now, cx);
+                panel.set_disabled_breakpoints(off);
                 cx.observe(&debugger, move |panel, debugger, cx| {
                     let path = panel.document().path().to_path_buf();
-                    let found = lines(debugger.read(cx), &path);
+                    let debugger = debugger.read(cx);
+                    let (found, off) = (lines(debugger, &path), disabled(debugger, &path));
                     panel.set_breakpoint_lines(found, cx);
+                    panel.set_disabled_breakpoints(off);
                 })
                 .detach();
             });

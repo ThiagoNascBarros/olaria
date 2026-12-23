@@ -5,6 +5,7 @@ use std::{ops::Range, path::PathBuf, rc::Rc, time::Duration};
 use gpui_kit::{
     App, Task, WeakEntity, Window,
     assets::IconNamed as _,
+    component::ActiveTheme as _,
     component::input::{
         HoverProvider, InlayHintProvider, LineDecoration, LineDecorationProvider, Rope,
         RopeExt as _,
@@ -12,7 +13,10 @@ use gpui_kit::{
 };
 use lsp_types::{Hover, InlayHint, InlayHintLabel};
 
-use olaria_core::debug::eval::Variable;
+use olaria_core::debug::{
+    breakpoint::{Breakpoint, Glyph},
+    eval::Variable,
+};
 
 use super::{Debugger, Stopped};
 use crate::{assets::AppIcon, theme::accents, views::editor::DocumentPanel};
@@ -50,9 +54,15 @@ impl LineDecorationProvider for Marks {
             .filter(|point| point.path == path && rows.contains(&point.line))
             .filter(|point| current != Some(point.line))
             .map(|point| {
-                LineDecoration::new(point.line)
-                    .with_gutter_icon(AppIcon::Breakpoint.path(), colors.breakpoint)
-                    .with_background(colors.breakpoint.opacity(0.10))
+                let (icon, color) = match debugger.is_unbound(point) {
+                    true => (AppIcon::Warning, cx.theme().warning),
+                    false => (breakpoint_icon(point), colors.breakpoint),
+                };
+                let mark = LineDecoration::new(point.line).with_gutter_icon(icon.path(), color);
+                match point.enabled {
+                    true => mark.with_background(colors.breakpoint.opacity(0.10)),
+                    false => mark,
+                }
             })
             .collect();
         if let Some(line) = current.filter(|line| rows.contains(line)) {
@@ -67,6 +77,16 @@ impl LineDecorationProvider for Marks {
 
     fn has_gutter_icons(&self) -> bool {
         true
+    }
+}
+
+/// The drawing of a breakpoint, the same in the gutter and in the window.
+pub fn breakpoint_icon(point: &Breakpoint) -> AppIcon {
+    match point.glyph() {
+        Glyph::Plain => AppIcon::Breakpoint,
+        Glyph::Conditional => AppIcon::BreakpointConditional,
+        Glyph::Tracepoint => AppIcon::Tracepoint,
+        Glyph::Disabled => AppIcon::BreakpointDisabled,
     }
 }
 

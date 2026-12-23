@@ -17,8 +17,8 @@ use olaria_core::config::settings::{AutoSave, ThemeChoice};
 use super::{Screen, Workspace, run::BuildKind};
 use crate::{
     actions::{
-        Build, Clean, CloseDocument, CloseSolution, ConfigurationManager, Debug, DecreaseScale,
-        EditCondition, ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch,
+        BreakpointCommand, Build, Clean, CloseDocument, CloseSolution, ConfigurationManager, Debug,
+        DecreaseScale, EditCondition, ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch,
         ExplorerSyncActive, FindInFiles, FindReferences, FormatDocument, GoToFile, IncreaseScale,
         ManagePackages, ManageSolutionPackages, NewProject, NewTerminal, OpenFolder, OpenProject,
         Pause, Quit, Rebuild, RenameSymbol, ReplaceInFiles, ResetScale, Run, RunOutside, RunTests,
@@ -363,6 +363,18 @@ impl Workspace {
                 editor.update(cx, |editor, cx| editor.show_tests(window, cx));
             }
         }))
+        .on_action(cx.listener(|this, _: &crate::actions::ToggleBreakpointEnabled, window, cx| {
+            this.change_breakpoint_here(BreakpointCommand::Enable, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &crate::actions::ChangeBreakpoint, window, cx| {
+            this.change_breakpoint(action.line, action.command, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::NewFunctionBreakpoint, window, cx| {
+            this.new_function_breakpoint(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::DeleteAllBreakpoints, _, cx| {
+            this.delete_all_breakpoints(cx);
+        }))
         .on_action(cx.listener(|this, _: &crate::actions::AttachToProcess, window, cx| {
             this.show_attach(window, cx);
         }))
@@ -380,7 +392,7 @@ impl Workspace {
             this.toggle_breakpoint(cx);
         }))
         .on_action(cx.listener(|this, _: &EditCondition, window, cx| {
-            this.edit_condition(window, cx);
+            this.change_breakpoint_here(BreakpointCommand::Settings, window, cx);
         }))
         .on_action(cx.listener(|this, _: &crate::actions::QuickWatch, window, cx| {
             this.quick_watch(window, cx);

@@ -3,6 +3,8 @@
 pub mod api_browser;
 mod attach;
 mod bookmarks_panel;
+mod breakpoint_settings;
+mod breakpoints;
 mod configs;
 pub mod context_menu;
 mod data_bars;
@@ -76,9 +78,11 @@ pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEve
 pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
 pub use attach::{Attach, AttachPanel};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
+pub use breakpoint_settings::{BreakpointSettings, BreakpointSettingsEvent};
+pub use breakpoints::{BreakpointList, BreakpointsEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use data_bars::{MarkdownBar, SchemaBar};
-pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
+pub use debug::{DebugPanel, DebugPanelKind};
 pub use document::{
     ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, Geometry, OverviewLines,
     SaveProblem, geometry, scroll_for,
@@ -194,6 +198,8 @@ pub enum EditorEvent {
     Tasks(TasksEvent),
     /// "Exportar CSV" of a visualizer: the name suggested and the contents.
     ExportCsv(String, String),
+    /// Export or import the breakpoints.
+    Breakpoints(BreakpointsEvent),
     /// Debug a process that is running.
     Attach(olaria_core::support::processes::Process),
     /// Something to do from Class View or the Object Browser.
