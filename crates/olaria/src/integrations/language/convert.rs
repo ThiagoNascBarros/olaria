@@ -9,7 +9,7 @@ use olaria_core::{
     editing::edits::PositionEdit,
     language::{
         csharp::path_to_uri,
-        problem::{Problem, Severity},
+        problem::{Problem, Severity, Source},
     },
     protocol::rpc::{LspClient, RpcError},
     support::fuzzy,
@@ -78,6 +78,10 @@ pub(super) fn to_problem(path: &Path, item: &lsp_types::Diagnostic) -> Problem {
         message: item.message.clone(),
         path: path.to_path_buf(),
         position: (item.range.start.line, item.range.start.character),
+        end: (item.range.end.line, item.range.end.character),
+        source: Source::Live,
+        project: None,
+        help: item.code_description.as_ref().map(|page| page.href.to_string()),
     }
 }
 

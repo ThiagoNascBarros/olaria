@@ -38,7 +38,7 @@ pub(super) struct TaskScan {
 }
 
 /// The project whose folder holds the file, the deepest one.
-fn project_of(solution: &Solution, path: &Path) -> Option<String> {
+pub(super) fn project_of(solution: &Solution, path: &Path) -> Option<String> {
     let projects =
         solution.projects().into_iter().filter(|project| path.starts_with(project.dir()));
     let project = projects.max_by_key(|project| project.dir().components().count())?;

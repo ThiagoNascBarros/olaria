@@ -19,7 +19,7 @@ use crate::views::{
     editorconfig::{EditorConfigEvent, EditorConfigPanel},
 };
 
-const NAME: &str = ".editorconfig";
+pub(super) const NAME: &str = ".editorconfig";
 
 pub(super) fn is_editorconfig(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == NAME)
@@ -133,8 +133,25 @@ impl Workspace {
         .detach();
     }
 
+    /// After something other than the designer wrote `path`, which may not be one of these files.
+    pub(super) fn on_rules_written(
+        &mut self,
+        editor: &Entity<EditorView>,
+        path: &PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !is_editorconfig(path) {
+            return;
+        }
+        if let Some(panel) = editor.read(cx).editorconfig(path, cx) {
+            self.load_editorconfig(&panel, window, cx);
+        }
+        self.on_style_changed(path, cx);
+    }
+
     /// The server reads the rules again, and the open files get their errors by them.
-    fn on_style_changed(&mut self, path: &PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn on_style_changed(&mut self, path: &PathBuf, cx: &mut Context<Self>) {
         if let Some((language, _)) = &self.language {
             language.update(cx, |language, cx| {
                 language.did_change_files(std::slice::from_ref(path));

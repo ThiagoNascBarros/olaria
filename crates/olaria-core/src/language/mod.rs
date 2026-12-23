@@ -13,6 +13,8 @@ pub mod metadata_source;
 pub mod navigation;
 pub mod options;
 pub mod problem;
+pub mod problem_actions;
+pub mod problem_set;
 pub mod razor;
 pub mod refactoring;
 pub mod semantic;

@@ -49,6 +49,8 @@ pub(super) struct RunState {
     /// Error lines already seen, since MSBuild repeats them all in the final summary.
     pub seen: HashSet<String>,
     pub problems: Vec<Problem>,
+    /// Files edited since that build.
+    pub edited: HashSet<PathBuf>,
     pub program: Option<Entity<TerminalPanel>>,
     /// Program in a system terminal window.
     pub outside: Option<Outside>,
@@ -191,6 +193,7 @@ impl Workspace {
         self.run.building = Some(Building(cancel.clone()));
         self.run.awaits_debugger = debug;
         self.run.problems.clear();
+        self.run.edited.clear();
         self.run.seen.clear();
         editor.update(cx, |editor, cx| {
             editor.output().update(cx, |output, cx| output.clear(cx));
@@ -270,19 +273,6 @@ impl Workspace {
             editor.update(cx, |editor, cx| editor.set_busy(None, cx));
         }
         self.update_problems(cx);
-    }
-
-    /// Merges live errors with those from the last build. For a file the C# server is tracking,
-    /// only its own count, since they reflect what was typed afterwards.
-    pub(super) fn update_problems(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = self.editor().cloned() else { return };
-        let mut problems = self.run.problems.clone();
-        if let Some((language, _)) = &self.language {
-            let language = language.read(cx);
-            problems.retain(|problem| !language.covers(&problem.path));
-            problems.extend(language.problems().cloned());
-        }
-        editor.read(cx).problems().clone().update(cx, |panel, cx| panel.set(problems, cx));
     }
 
     pub(super) fn build_solution(

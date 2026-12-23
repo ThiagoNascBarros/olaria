@@ -1,10 +1,10 @@
-//! Ferramentas › Opções do editor › "C#: dicas embutidas" and "C#: CodeLens", with the texts of Visual Studio's
+//! Ferramentas › Opções do editor › the submenus of C#, with the texts of Visual Studio's
 //! Options › Editor de Texto › C# › Avançado (OLARIA-041).
 
 use gpui_kit::Hsla;
 use olaria_core::language::{
     lens::{LensKind, LensOptions},
-    options::{HintDisplay, HintKind, InlayHintOptions},
+    options::{AnalysisScope, HintDisplay, HintKind, InlayHintOptions},
 };
 
 use crate::{
@@ -57,6 +57,17 @@ pub fn code_lens_entries(options: &LensOptions, gray: Hsla) -> Vec<Entry> {
         .map(kind),
     );
     entries
+}
+
+/// "C#: escopo da análise em segundo plano".
+pub fn analysis_entries(current: AnalysisScope, gray: Hsla) -> Vec<Entry> {
+    let scopes = [
+        ("Documentos abertos", AnalysisScope::OpenDocuments),
+        ("Solução inteira", AnalysisScope::Solution),
+    ];
+    let entry =
+        |(label, scope)| item(gray, label, LanguageOption::Analysis(scope), scope == current);
+    scopes.map(entry).into()
 }
 
 pub fn inlay_hint_entries(hints: &InlayHintOptions, gray: Hsla) -> Vec<Entry> {

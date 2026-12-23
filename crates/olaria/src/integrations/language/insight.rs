@@ -12,7 +12,7 @@ use lsp_types::{Diagnostic, InlayHint, NumberOrString};
 use olaria_core::language::{
     csharp::path_to_uri,
     lens::LensOptions,
-    options::{HintDisplay, LanguageOptions, answer},
+    options::{AnalysisScope, HintDisplay, LanguageOptions, answer},
     razor::is_razor,
     semantic::{Legend, SemanticToken},
     signature::SignatureHelp,
@@ -50,6 +50,10 @@ impl Insight {
         self.options.code_lens.clone()
     }
 
+    pub(super) fn analysis(&self) -> AnalysisScope {
+        self.options.analysis
+    }
+
     /// The answer to `workspace/configuration`.
     pub(super) fn configuration(&self, params: &Value) -> Value {
         let items = params["items"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -77,6 +81,7 @@ impl CSharp {
             panel.update(cx, |panel, cx| panel.set_lens_options(lenses.clone(), cx));
         }
         self.notify("workspace/didChangeConfiguration", json!({"settings": null}));
+        self.follow_solution(cx);
         self.refresh_hints(cx);
         self.refresh_colors(cx);
     }

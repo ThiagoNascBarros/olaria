@@ -27,6 +27,7 @@ mod new_item;
 mod new_project;
 mod packages;
 mod preferences;
+mod problems;
 mod project_actions;
 mod project_properties;
 mod refactor;
@@ -329,6 +330,8 @@ impl Workspace {
             EditorEvent::Edited(panel) => {
                 self.on_document_edited(panel, window, cx);
                 self.rescan_tasks_of(panel, cx);
+                let path = panel.read(cx).document().path().to_path_buf();
+                self.on_problem_file_edited(&path, cx);
             }
             EditorEvent::CompareWithSaved(panel) => self.compare_with_saved(panel, window, cx),
             EditorEvent::MarkdownPreview(panel) => editor.update(cx, |editor, cx| {
@@ -366,6 +369,7 @@ impl Workspace {
             }
             EditorEvent::ConfigChosen => self.on_config_chosen(cx),
             EditorEvent::ConfigManager => self.show_config_manager(window, cx),
+            EditorEvent::Problems(event) => self.on_problems_event(event, window, cx),
             EditorEvent::Refactor(request) => self.on_refactor_request(request, window, cx),
             EditorEvent::RefactorPreview(event) => self.on_refactor_preview(event, window, cx),
             EditorEvent::Search(query, scope) => self.search(editor, query.clone(), *scope, cx),

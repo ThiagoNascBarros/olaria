@@ -275,6 +275,7 @@ pub enum LanguageOption {
     Hints(olaria_core::language::options::HintDisplay),
     Hint(olaria_core::language::options::HintKind),
     Lens(olaria_core::language::lens::LensKind),
+    Analysis(olaria_core::language::options::AnalysisScope),
 }
 
 // CodeLens (OLARIA-047): the references of the member at the cursor.
@@ -418,6 +419,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-l", ToggleExplorer, None),
         KeyBinding::new("ctrl-alt-o", ToggleOutput, None),
         KeyBinding::new("ctrl-alt-e", ShowProblems, None),
+        KeyBinding::new("ctrl-\\ ctrl-e", ShowProblems, None),
+        KeyBinding::new("ctrl-\\ e", ShowProblems, None),
         KeyBinding::new("ctrl-shift-c", ShowClassView, None),
         KeyBinding::new("ctrl-alt-j", ShowObjectBrowser, None),
         KeyBinding::new("ctrl-shift-f", FindInFiles, None),
