@@ -461,6 +461,12 @@ pub fn complete(html: &str, offset: usize) -> Vec<Suggestion> {
     };
     match place(html, offset) {
         Some(XmlPlace::Element { .. }) => suggest(&mut ELEMENTS.iter().chain(VOID), Kind::Element),
+        // A component takes its own parameters, which the server knows.
+        Some(XmlPlace::Attribute { element, .. })
+            if element.starts_with(|c: char| c.is_uppercase()) =>
+        {
+            Vec::new()
+        }
         Some(XmlPlace::Attribute { element, existing }) => {
             let names = attributes_of(&element).iter().chain(GLOBAL);
             suggest(
@@ -537,7 +543,7 @@ mod tests {
     fn completes_tags_attributes_and_values() {
         assert!(has("<p><", "div") && has("<inp", "input"));
         assert!(has("<input ", "placeholder") && has("<input ", "class"));
-        assert!(!has("<div ", "placeholder"));
+        assert!(!has("<div ", "placeholder") && labels("<Contador ").is_empty());
         assert!(has("<input type=\"", "checkbox") && !has("<input type=\"", "class"));
         assert!(labels("texto ").is_empty());
         assert!(labels("<input name=\"").is_empty());

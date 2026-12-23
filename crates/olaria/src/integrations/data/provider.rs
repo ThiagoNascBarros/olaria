@@ -17,6 +17,7 @@ use olaria_core::{
 };
 
 use super::DataSupport;
+use crate::integrations::edit_at_cursor;
 
 /// Items shown at most.
 const MAX_ITEMS: usize = 200;
@@ -149,40 +150,15 @@ impl CompletionProvider for DataProvider {
 
 /// `>` of an opening tag adds `</name>` after the cursor; `</` completes the open element.
 fn close_tag(editor: &Entity<EditorState>, cx: &mut App) {
-    let (text, cursor) = {
-        let editor = editor.read(cx);
-        (editor.text().to_string(), editor.cursor())
-    };
-    let (before, after) = text.split_at(cursor.min(text.len()));
-    let (insert, keep_cursor) = if before.ends_with("</") {
-        match xml::element_to_close(before) {
-            Some(name) => (format!("{name}>"), false),
-            None => return,
+    edit_at_cursor(editor, cx, |text, cursor| {
+        let (before, after) = text.split_at_checked(cursor)?;
+        if before.ends_with("</") {
+            let insert = format!("{}>", xml::element_to_close(before)?);
+            let end = cursor + insert.len();
+            return Some((insert, end));
         }
-    } else if let Some(name) = xml::tag_to_close(before, after) {
-        (format!("</{name}>"), true)
-    } else {
-        return;
-    };
-    // The window that holds the editor: the active one first, but tests run several apps
-    // at once and the active window may belong to another.
-    let windows = cx.active_window().into_iter().chain(cx.windows());
-    for window in windows.collect::<Vec<_>>() {
-        let insert = insert.clone();
-        let done = window.update(cx, |_, window, cx| {
-            editor.update(cx, |editor, cx| {
-                let position = editor.text().offset_to_position(cursor);
-                let range = lsp_types::Range::new(position, position);
-                editor.apply_lsp_edits(&vec![TextEdit { range, new_text: insert }], window, cx);
-                if keep_cursor {
-                    editor.set_cursor_position(position, window, cx);
-                }
-            });
-        });
-        if done.is_ok() {
-            return;
-        }
-    }
+        Some((format!("</{}>", xml::tag_to_close(before, after)?), cursor))
+    });
 }
 
 impl HoverProvider for DataProvider {
