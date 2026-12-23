@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::{
     APPLIED, APPLY, App, HOLD, Sources,
-    agent::{self, Update},
+    agent::{self, Greeting, Update},
     mi::{self, Line, quote},
 };
 
@@ -175,6 +175,7 @@ pub struct Adapter {
     app: Option<App>,
     process: i64,
     pipe: String,
+    greeting: Greeting,
     sources: Sources,
     updates: (mpsc::Sender<Change>, mpsc::Receiver<Change>),
     /// Whether the changes wait for the user to ask for them.
@@ -206,6 +207,7 @@ impl Adapter {
             emit,
             process: app.process,
             pipe: app.pipe.clone(),
+            greeting: app.greeting,
             app: Some(app),
             sources,
             updates: mpsc::channel(),
@@ -374,10 +376,11 @@ impl Adapter {
     /// Takes the changes from `dotnet watch` on a thread of its own.
     fn receive_changes(&self) {
         let (pipe, sender) = (self.pipe.clone(), self.updates.0.clone());
+        let greeting = self.greeting;
         let emit = self.emit.clone();
         thread::spawn(move || {
             let served = agent::connect(&pipe).and_then(|mut stream| {
-                agent::serve(&mut stream, |updates| {
+                agent::serve(&mut stream, greeting, |updates| {
                     let (done, result) = mpsc::channel();
                     sender.send(Change(updates, done)).ok();
                     result.recv().unwrap_or_else(|_| Err("O programa terminou.".into()))

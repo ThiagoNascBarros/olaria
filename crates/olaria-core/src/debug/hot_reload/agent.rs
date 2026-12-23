@@ -2,7 +2,8 @@
 //!
 //! Without a debugger, a piece of `dotnet watch` inside the program receives and applies them. The
 //! runtime refuses that while a debugger is attached, so Olaria takes the place of that piece and
-//! hands the changes to the debugger. The format is the one of the SDK 10.
+//! hands the changes to the debugger. The format is the one of the SDK 10, whose greeting changed in
+//! 10.0.300.
 
 use std::{
     io::{self, Read, Write},
@@ -48,12 +49,37 @@ pub(super) fn connect(pipe: &str) -> io::Result<UnixStream> {
     }
 }
 
+/// How the piece that Olaria replaces greets `dotnet watch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Greeting {
+    /// Only the version and what the runtime can do.
+    Bare,
+    /// The type of the message comes before, as in all the others. Since the SDK 10.0.300.
+    Typed,
+}
+
+impl Greeting {
+    /// `piece` is the library that `dotnet watch` puts in the program.
+    pub(super) fn of(piece: &[u8]) -> Self {
+        // The class that writes the type before each message.
+        const WRITER: &[u8] = b"NamedPipeTransport";
+        match piece.windows(WRITER.len()).any(|name| name == WRITER) {
+            true => Self::Typed,
+            false => Self::Bare,
+        }
+    }
+}
+
 /// Applies each change with `apply` until `dotnet watch` closes the pipe.
 pub(super) fn serve(
     stream: &mut (impl Read + Write),
+    greeting: Greeting,
     mut apply: impl FnMut(Vec<Update>) -> Result<(), String>,
 ) -> io::Result<()> {
-    let mut hello = vec![0];
+    let mut hello = match greeting {
+        Greeting::Bare => vec![0],
+        Greeting::Typed => vec![1, 0],
+    };
     write_text(&mut hello, CAPABILITIES);
     stream.write_all(&hello)?;
     loop {
@@ -208,7 +234,7 @@ mod tests {
         let (mut mine, mut watch) = UnixStream::pair().unwrap();
         let serving = thread::spawn(move || {
             let mut seen = Vec::new();
-            serve(&mut mine, |updates| {
+            serve(&mut mine, Greeting::Bare, |updates| {
                 seen.extend(updates);
                 if seen.len() > 1 { Err("não deu".into()) } else { Ok(()) }
             })
@@ -252,10 +278,23 @@ mod tests {
     }
 
     #[test]
+    fn greets_as_each_sdk_expects() {
+        assert_eq!(Greeting::of(b"..PipeListener\0Log.."), Greeting::Bare);
+        assert_eq!(Greeting::of(b"..NamedPipeTransport\0Log.."), Greeting::Typed);
+
+        let (mut mine, mut watch) = UnixStream::pair().unwrap();
+        let serving = thread::spawn(move || serve(&mut mine, Greeting::Typed, |_| Ok(())));
+        assert_eq!([read_byte(&mut watch).unwrap(), read_byte(&mut watch).unwrap()], [1, 0]);
+        assert_eq!(read_text(&mut watch).unwrap(), CAPABILITIES);
+        drop(watch);
+        serving.join().unwrap().unwrap();
+    }
+
+    #[test]
     fn another_format_is_refused() {
         let (mut mine, mut watch) = UnixStream::pair().unwrap();
         watch.write_all(&[2, 9]).unwrap();
-        let error = serve(&mut mine, |_| Ok(())).unwrap_err();
+        let error = serve(&mut mine, Greeting::Bare, |_| Ok(())).unwrap_err();
         assert!(error.to_string().contains("versão 9"));
     }
 }
