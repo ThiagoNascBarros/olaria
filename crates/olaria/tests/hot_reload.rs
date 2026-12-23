@@ -75,7 +75,9 @@ impl Ui {
     /// not see what is saved, and Olaria offers to restart. Returns the text in use.
     fn change_until_applied(&mut self, path: &Path, from: &str) -> String {
         let (mut now, before) = (from.to_owned(), self.applied());
-        for text in ["cozido", "queimado", "seco", "torrado", "assado"] {
+        for (tries, text) in (0..).zip(["cozido", "queimado", "seco", "torrado", "assado"]) {
+            // How long it takes to be ready depends on the machine.
+            std::thread::sleep(Duration::from_secs(5 * tries));
             self.change(path, &format!("\"{now} \""), &format!("\"{text} \""));
             now = text.to_owned();
             let (since, mut is_told) = (Instant::now(), false);
