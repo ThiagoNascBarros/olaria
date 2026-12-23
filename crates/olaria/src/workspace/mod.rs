@@ -182,6 +182,7 @@ impl Workspace {
             Err(error) => (Settings::default(), Some(error)),
         };
         theme::apply(&settings, window, cx);
+        crate::integrations::snippets::install(dirs.snippets_dir(), cx);
         if let Some(error) = error {
             notify_error(format!("Não foi possível ler as preferências: {error}"), window, cx);
         }

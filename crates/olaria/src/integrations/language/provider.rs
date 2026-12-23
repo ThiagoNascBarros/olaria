@@ -12,8 +12,8 @@ use gpui_kit::{
     component::{WindowExt as _, notification::Notification},
 };
 use lsp_types::{
-    CodeAction, CompletionContext, CompletionItem, CompletionResponse, Documentation, Hover,
-    Location, LocationLink,
+    CodeAction, CompletionContext, CompletionItem, CompletionItemKind, CompletionResponse,
+    Documentation, Hover, Location, LocationLink,
 };
 use olaria_core::{
     language::csharp::path_to_uri,
@@ -26,6 +26,7 @@ use super::convert::{
     word_start,
 };
 use super::{CSharp, FileEdits};
+use crate::integrations::snippets::Snippets;
 use crate::views::editor::{
     DocumentEvent,
     visuals::{Reference, ReferenceSource},
@@ -61,6 +62,31 @@ impl Provider {
     }
 }
 
+/// The C# snippets, as completion items that type the shortcut: `Tab` then expands it, as in
+/// Visual Studio.
+fn snippet_completions(cx: &App) -> Vec<CompletionItem> {
+    let Some(store) = Snippets::get(cx) else { return Vec::new() };
+    store
+        .catalog()
+        .for_language("csharp")
+        .into_iter()
+        .filter(|snippet| snippet.kinds.expansion)
+        .filter_map(|snippet| {
+            let shortcut = snippet.shortcut.clone()?;
+            Some(CompletionItem {
+                label: shortcut,
+                kind: Some(CompletionItemKind::SNIPPET),
+                detail: Some(format!("Trecho de código: {}", snippet.title)),
+                documentation: Some(Documentation::String(format!(
+                    "{}\nPressione Tab para inserir.",
+                    snippet.description
+                ))),
+                ..CompletionItem::default()
+            })
+        })
+        .collect()
+}
+
 impl CompletionProvider for Provider {
     fn completions(
         &self,
@@ -75,8 +101,16 @@ impl CompletionProvider for Provider {
         let typed = source[start..end].to_owned();
         let range =
             lsp_types::Range::new(text.offset_to_position(start), text.offset_to_position(end));
+        // After a dot come members, not statements.
+        let snippets = match typed.is_empty() || source[..start].ends_with('.') {
+            true => Vec::new(),
+            false => snippet_completions(cx),
+        };
+        let Some(client) = self.client(text, cx) else {
+            let items = prepare_completions(snippets, &typed, range);
+            return Task::ready(Ok(CompletionResponse::Array(items)));
+        };
         let empty = || Ok(CompletionResponse::Array(Vec::new()));
-        let Some(client) = self.client(text, cx) else { return Task::ready(empty()) };
         let params = position_params(&self.path, text, end);
         cx.spawn(async move |cx| {
             // Right after loading, the server responds empty until it finishes the first analysis.
@@ -90,11 +124,14 @@ impl CompletionProvider for Provider {
                 }
                 cx.background_executor().timer(Duration::from_millis(250)).await;
             }
-            let items = match response {
+            let mut items = match response {
                 Some(CompletionResponse::Array(items)) => items,
                 Some(CompletionResponse::List(list)) => list.items,
                 None => return empty(),
             };
+            // Olaria's snippets take the place of the server's, which Tab would not expand.
+            items.retain(|item| item.kind != Some(CompletionItemKind::SNIPPET));
+            items.extend(snippets);
             let mut items = prepare_completions(items, &typed, range);
             // Documentation comes only on demand; the first item's is the one shown on opening.
             if let Some(first) = items.first_mut()

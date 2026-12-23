@@ -1,6 +1,7 @@
 //! An editor tab.
 
 mod quick;
+mod snippets;
 
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 
@@ -123,6 +124,10 @@ pub struct DocumentPanel {
     pub(super) cursor_memory: CursorMemory,
     /// Selections before a `Ctrl+Alt` press, restored with a new cursor if the press was a click.
     ctrl_alt_press: Option<Vec<Sel>>,
+    /// The fields of the snippet being filled.
+    snippet: Option<snippets::SnippetState>,
+    /// "Inserir trecho", "Envolver com" or the clipboard history, next to the cursor.
+    snippet_popup: Option<snippets::SnippetPopup>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -193,6 +198,8 @@ impl DocumentPanel {
             quick: None,
             cursor_memory: CursorMemory::default(),
             ctrl_alt_press: None,
+            snippet: None,
+            snippet_popup: None,
             document,
             editor,
             saved,
@@ -622,7 +629,11 @@ impl Render for DocumentPanel {
         let this = cx.entity();
         let bar = self.quick_find().cloned();
         let root = self.on_advanced_actions(v_flex(), cx);
+        let root = self.on_snippet_actions(root, cx);
+        let popup = self.render_snippet_popup(cx);
         root.size_full()
+            .key_context(self.snippet_key_context())
+            .children(popup)
             .on_action(cx.listener(|this, _: &input::Search, window, cx| {
                 this.open_quick_find(false, window, cx);
             }))

@@ -132,6 +132,22 @@ fn carets(
     ]
 }
 
+/// Editar › IntelliSense: the snippet commands, whose shortcuts are chords.
+fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
+    let chord = |label: &str, keys: &str, chord| Entry::Chord {
+        icon: AppIcon::Snippet,
+        color: teal,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    vec![
+        chord("Inserir trecho...", "Ctrl+K, Ctrl+X", Chord::InsertSnippet),
+        chord("Envolver com...", "Ctrl+K, Ctrl+S", Chord::SurroundWith),
+    ]
+}
+
 pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
     let colors = accents(cx);
     let (clay, amber, blue, teal, green) =
@@ -366,6 +382,19 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Rename, teal, "Renomear símbolo...", Box::new(RenameSymbol)),
             item(AppIcon::Lightbulb, amber, "Ações rápidas", Box::new(input::ToggleCodeActions)),
             item(AppIcon::Format, teal, "Formatar documento", Box::new(FormatDocument)),
+            line(),
+            submenu(
+                AppIcon::Snippet,
+                teal,
+                "IntelliSense".into(),
+                intellisense(state.has_editor, teal),
+            ),
+            item(
+                AppIcon::ClipboardRing,
+                gray,
+                "Histórico da área de transferência",
+                Box::new(PasteFromClipboardRing),
+            ),
         ],
         vec![
             item(AppIcon::Layer, teal, "Gerenciador de soluções", Box::new(ToggleExplorer)),
@@ -462,6 +491,14 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 Box::new(ManageSolutionPackages),
             ),
             item(AppIcon::Console, gray, "Novo terminal", Box::new(NewTerminal)),
+            Entry::Chord {
+                icon: AppIcon::SnippetManager,
+                color: teal,
+                label: "Gerenciador de trechos de código...".into(),
+                keys: "Ctrl+K, Ctrl+B".into(),
+                action: Box::new(MenuChord(Chord::SnippetManager)),
+                disabled: false,
+            },
             item(AppIcon::Send, blue, "Enviar requisição HTTP", Box::new(SendRequest)),
             line(),
             submenu(AppIcon::DocumentSettings, gray, "Opções do editor".into(), editor_options),
