@@ -22,6 +22,8 @@ mod replace_preview;
 mod response;
 mod run_options;
 mod sdk_picker;
+mod snippet_list;
+pub mod snippet_manager;
 pub mod solution_packages;
 mod split;
 mod startup;
