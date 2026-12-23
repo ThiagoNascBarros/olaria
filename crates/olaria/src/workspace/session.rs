@@ -29,6 +29,7 @@ impl Workspace {
                         text: panel.text(cx).into(),
                         disk_hash: document.disk_hash(),
                     }),
+                    folds: panel.fold_marks(cx),
                 }
             })
             .collect();
@@ -194,6 +195,7 @@ impl Workspace {
                         if let Some(unsaved) = open.unsaved {
                             panel.restore_unsaved(unsaved.text, window, cx);
                         }
+                        panel.restore_folds(&open.folds, cx);
                         panel.go_to(open.cursor, window, cx);
                     });
                     panels.push(panel);

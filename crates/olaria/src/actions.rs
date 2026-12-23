@@ -179,6 +179,21 @@ actions!([
     SkipMatchingCaret,
 ]);
 
+// Edit › Outlining (OLARIA-031), all chords of Ctrl+M, in the code editor.
+actions!([
+    ToggleOutliningExpansion,
+    ToggleAllOutlining,
+    CollapseToDefinitions,
+    CollapseCurrentRegion,
+    ExpandCurrentRegion,
+    HideSelection,
+    StopHidingCurrent,
+    StopOutlining,
+    ToggleStickyScroll,
+    ToggleCollapseRegionsOnOpen,
+    ToggleCollapseUsingsOnOpen,
+]);
+
 /// An Edit › Advanced item whose shortcut is a chord, chosen in the menu. The menu shows only
 /// the first key of a binding, so these items show the whole chord themselves and carry this
 /// unbound action instead.
@@ -193,6 +208,14 @@ pub enum Chord {
     ToggleLineComment,
     SkipMatch,
     JoinLines,
+    ToggleOutliningExpansion,
+    ToggleAllOutlining,
+    CollapseToDefinitions,
+    CollapseCurrent,
+    ExpandCurrent,
+    HideSelection,
+    StopHidingCurrent,
+    StopOutlining,
 }
 
 impl Chord {
@@ -203,6 +226,14 @@ impl Chord {
             Self::ToggleLineComment => Box::new(ToggleLineComment),
             Self::SkipMatch => Box::new(SkipMatchingCaret),
             Self::JoinLines => Box::new(JoinLines),
+            Self::ToggleOutliningExpansion => Box::new(ToggleOutliningExpansion),
+            Self::ToggleAllOutlining => Box::new(ToggleAllOutlining),
+            Self::CollapseToDefinitions => Box::new(CollapseToDefinitions),
+            Self::CollapseCurrent => Box::new(CollapseCurrentRegion),
+            Self::ExpandCurrent => Box::new(ExpandCurrentRegion),
+            Self::HideSelection => Box::new(HideSelection),
+            Self::StopHidingCurrent => Box::new(StopHidingCurrent),
+            Self::StopOutlining => Box::new(StopOutlining),
         }
     }
 }
@@ -373,6 +404,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-<", RemoveLastSecondaryCaret, code),
         KeyBinding::new("shift-alt-,", RemoveLastSecondaryCaret, code),
         KeyBinding::new("ctrl-k ctrl-d", SkipMatchingCaret, code),
+        KeyBinding::new("ctrl-m ctrl-m", ToggleOutliningExpansion, code),
+        KeyBinding::new("ctrl-m ctrl-l", ToggleAllOutlining, code),
+        KeyBinding::new("ctrl-m ctrl-o", CollapseToDefinitions, code),
+        KeyBinding::new("ctrl-m ctrl-s", CollapseCurrentRegion, code),
+        KeyBinding::new("ctrl-m ctrl-e", ExpandCurrentRegion, code),
+        KeyBinding::new("ctrl-m ctrl-h", HideSelection, code),
+        KeyBinding::new("ctrl-m ctrl-u", StopHidingCurrent, code),
+        KeyBinding::new("ctrl-m ctrl-p", StopOutlining, code),
         // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
         // kit uses them to select words, which Ctrl+Shift+←/→ still do).
         KeyBinding::new("shift-alt-left", base::actions::SelectLeft, code),
