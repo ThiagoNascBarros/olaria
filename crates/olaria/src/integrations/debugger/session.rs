@@ -2,14 +2,16 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    io,
     rc::Rc,
 };
 
 use gpui_kit::{Context, SharedString};
 use olaria_core::{
     debug::{
-        dap::{DapEvent, Launch},
+        dap::{DapClient, DapEvent, Launch, Netcoredbg},
         hit_rules::Hits,
+        hot_reload::APPLIED,
         modules,
     },
     protocol::rpc::RpcError,
@@ -23,6 +25,9 @@ use super::{
     stops::{Cause, Step},
 };
 
+/// Receives the events of a debugger, on a thread of its own.
+pub(super) type OnEvent = Box<dyn Fn(DapEvent) + Send>;
+
 impl Debugger {
     /// Starts the program and sends the breakpoints.
     pub fn start(
@@ -34,7 +39,7 @@ impl Debugger {
         let mut arguments = launch.to_json();
         arguments["justMyCode"] = self.options.just_my_code.into();
         arguments["enableStepFiltering"] = self.options.skip_properties.into();
-        self.begin(name.into(), "launch", arguments, cx)
+        self.begin(name.into(), "launch", arguments, Netcoredbg::start, cx)
     }
 
     /// Debugs a process that already exists. With `keeps`, it goes on when the session ends.
@@ -47,7 +52,7 @@ impl Debugger {
     ) -> Result<SessionId, String> {
         let arguments = json!({"processId": process, "justMyCode": self.options.just_my_code,
             "enableStepFiltering": self.options.skip_properties});
-        let id = self.begin(name.into(), "attach", arguments, cx)?;
+        let id = self.begin(name.into(), "attach", arguments, Netcoredbg::start, cx)?;
         if let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) {
             session.process = Some(process);
             if keeps {
@@ -57,17 +62,19 @@ impl Debugger {
         Ok(id)
     }
 
-    fn begin(
+    pub(super) fn begin(
         &mut self,
         name: SharedString,
         command: &str,
         arguments: Value,
+        start: impl FnOnce(&Netcoredbg, OnEvent) -> io::Result<DapClient>,
         cx: &mut Context<Self>,
     ) -> Result<SessionId, String> {
         let (sender, events) = async_channel::unbounded();
-        let client = self.tool.start(move |event| {
+        let on_event = Box::new(move |event| {
             sender.try_send(event).ok();
         });
+        let client = start(&self.tool, on_event);
         let client = Rc::new(client.map_err(|error| error.to_string())?);
         let id = self.number();
         let listening = cx.spawn(async move |this, cx| {
@@ -136,6 +143,7 @@ impl Debugger {
             id,
             name,
             process: None,
+            is_hot: false,
             client,
             thread: None,
             stopped: None,
@@ -281,6 +289,7 @@ impl Debugger {
                 modules::apply(&mut session.modules, &body);
                 cx.notify();
             }
+            APPLIED => self.on_change(id, &body, cx),
             "thread" if session.thread.is_none() => session.thread = body["threadId"].as_i64(),
             "exited" => session.exit_code = body["exitCode"].as_i64(),
             "terminated" => {

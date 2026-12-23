@@ -790,7 +790,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         vec![
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
             item(AppIcon::PlayCircle, green, "Iniciar sem depurar", Box::new(Run)),
-            item(AppIcon::Fire, clay, "Iniciar com Hot Reload", Box::new(Watch)),
+            item(AppIcon::Fire, clay, "Recarga Dinâmica", Box::new(Watch)),
             entry(
                 AppIcon::Pause,
                 blue,
@@ -1030,6 +1030,16 @@ fn debug_options(
             "Mostrar código externo na pilha",
             Box::new(crate::actions::ToggleExternalCode),
             options.show_external_code,
+        ),
+        check(
+            "Recarga Dinâmica: aplicar ao salvar",
+            Box::new(crate::actions::ToggleApplyOnSave),
+            options.apply_on_save,
+        ),
+        check(
+            "Habilitar Recarga Dinâmica no F5",
+            Box::new(crate::actions::ToggleHotReload),
+            options.hot_reload,
         ),
     ]
 }

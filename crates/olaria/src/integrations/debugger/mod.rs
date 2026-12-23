@@ -4,6 +4,7 @@ mod breakpoints;
 mod client;
 mod datatip;
 mod editor;
+mod hot_reload;
 mod run_to;
 mod run_to_click;
 mod session;
@@ -58,6 +59,8 @@ pub enum DebuggerEvent {
     Failed(String),
     /// A text or a collection to show in its own tab.
     Visualize(SharedString, Visual),
+    /// "Recarga Dinâmica" changed the program, or could not.
+    Changed(Changed),
     /// How it ended, in words, and the process if it goes on without the debugger.
     Ended(SessionId, SharedString, Option<i64>),
 }
@@ -68,6 +71,16 @@ pub struct Frame {
     pub name: String,
     /// File and line, 0-based. `None` in code without source.
     pub source: Option<(PathBuf, u32)>,
+}
+
+/// A change applied to the program, or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    pub error: Option<String>,
+    pub files: Vec<String>,
+    pub milliseconds: u64,
+    /// The program was waiting: what it was in the middle of goes on with the old code.
+    pub is_stopped: bool,
 }
 
 /// What a visualizer shows.
@@ -116,6 +129,8 @@ pub struct Session {
     pub name: SharedString,
     /// The process, once it is known.
     pub process: Option<i64>,
+    /// Whether the changes to the code reach it.
+    pub is_hot: bool,
     client: Rc<DapClient>,
     thread: Option<i64>,
     stopped: Option<Stopped>,
@@ -193,6 +208,9 @@ impl Debugger {
     /// The options apply to the programs that start from now on.
     pub fn set_options(&mut self, options: DebuggerOptions, cx: &mut Context<Self>) {
         self.options = options;
+        for session in self.sessions.iter().filter(|session| session.is_hot) {
+            session.hold_changes(!options.apply_on_save, cx);
+        }
         cx.notify();
     }
 

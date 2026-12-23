@@ -396,6 +396,9 @@ actions!([
     ToggleExternalCode,
 ]);
 
+// "Recarga Dinâmica" (OLARIA-054). `Watch` applies the changes, or starts the program with it.
+actions!([ToggleApplyOnSave, ToggleHotReload, RestartHotReload]);
+
 /// "Executar até o Cursor" at a line, 0-based, of the active tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = olaria, no_json)]

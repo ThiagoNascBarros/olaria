@@ -154,7 +154,10 @@ impl ProblemSet {
             if !(known.follows)(path) {
                 return !live_places.contains(&(path.clone(), place(problem)));
             }
-            known.build_only.contains(&problem.code) && !known.edited.contains(path)
+            // "ENC" is about what a running program cannot receive.
+            let is_build_only =
+                known.build_only.contains(&problem.code) || problem.code.starts_with("ENC");
+            is_build_only && !known.edited.contains(path)
         });
         let both = once(current.chain(&live).cloned().collect());
         Self { build, live, both }

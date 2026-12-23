@@ -17,6 +17,7 @@ mod git;
 mod groups;
 pub mod guides;
 pub mod hierarchy;
+mod hot_reload;
 mod immediate;
 mod layout;
 mod layout_state;
@@ -98,6 +99,7 @@ pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};
+pub use hot_reload::HotReloadNotice;
 pub use markdown_preview::MarkdownPreview;
 pub use modules::{ModuleList, RevealFile};
 pub use output::OutputPanel;
@@ -248,6 +250,7 @@ pub struct EditorView {
     busy: Option<&'static str>,
     /// How the last job ended, shown when nothing else is going on.
     note: Option<SharedString>,
+    hot_notice: Option<HotReloadNotice>,
     /// What "Desfazer" in the status bar takes back, for a few seconds.
     undo: Option<SharedString>,
     running: bool,
@@ -440,6 +443,7 @@ impl EditorView {
             sdk: None,
             busy: None,
             note: None,
+            hot_notice: None,
             undo: None,
             running: false,
             running_outside: false,

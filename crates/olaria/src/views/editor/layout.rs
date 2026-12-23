@@ -325,6 +325,7 @@ impl Render for EditorView {
             .size_full()
             .child(self.render_toolbar(cx))
             .children(self.render_debug_location(cx))
+            .children(self.render_hot_notice(cx))
             .child(div().flex_1().min_h_0().px_2().child(self.dock.clone()))
             .child(self.render_status(cx))
     }

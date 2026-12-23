@@ -1,4 +1,4 @@
-//! Web: Hot Reload and `.http` files with a real ASP.NET server.
+//! Web: Recarga Dinâmica and `.http` files with a real ASP.NET server.
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
@@ -96,7 +96,7 @@ fn hot_reload_applies_what_is_saved() {
     ui.open_solution(folder.join("Loja.csproj"));
     ui.double_click("loja.http");
 
-    ui.click("Iniciar com Hot Reload");
+    ui.click("Recarga Dinâmica");
     ui.wait_until("o servidor ouvir", |ui| ui.terminal().contains("Now listening on"));
     ui.double_click("loja.http");
     ui.press("ctrl-alt-r");
