@@ -76,7 +76,7 @@ pub fn lists_compile_items(csproj: &Path) -> bool {
 }
 
 /// The project Start runs, among the `runnable` ones: with [`StartupMode::Single`], the chosen
-/// one while it can still run, otherwise the first; with [`StartupMode::CurrentSelection`], the
+/// one while it can still run, otherwise the first (also what several projects fall back to); with [`StartupMode::CurrentSelection`], the
 /// one around the active file, if it can run.
 pub fn startup_for<'a>(
     runnable: &'a [Project],
@@ -84,7 +84,7 @@ pub fn startup_for<'a>(
     active_file: Option<&Path>,
 ) -> Option<&'a Project> {
     match choice.startup {
-        StartupMode::Single => {
+        StartupMode::Single | StartupMode::Multiple => {
             let chosen = choice.project.as_deref();
             runnable
                 .iter()

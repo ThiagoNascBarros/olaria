@@ -1,6 +1,7 @@
 //! The Olaria window: wires the screens' events to the backend.
 
 mod apis;
+mod attach;
 mod autosave;
 mod cleanup;
 mod clipboard;
@@ -115,6 +116,8 @@ pub struct Workspace {
     menu_bar: Entity<MenuBar>,
     /// System terminal, looked up once.
     system_terminal: Option<SystemTerminal>,
+    /// The last process the debugger was attached to.
+    attached: Option<olaria_core::debug::reattach::Attached>,
     auto_saves: autosave::Scheduled,
     start: Entity<StartView>,
     new_project: Option<Open<NewProjectView>>,
@@ -233,6 +236,7 @@ impl Workspace {
             screen: Screen::Start,
             menu_bar,
             system_terminal: SystemTerminal::find(),
+            attached: None,
             auto_saves: HashMap::new(),
             start,
             new_project: None,
@@ -344,6 +348,7 @@ impl Workspace {
                     self.attach_language(&tab, cx);
                 }
             }
+            EditorEvent::Attach(process) => self.attach(process, window, cx),
             EditorEvent::ExportCsv(name, text) => {
                 self.export_csv(name, text.clone(), window, cx);
             }

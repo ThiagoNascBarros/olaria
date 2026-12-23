@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
 use olaria_core::{
     config::session::RunChoice,
     debug::dap::Launch,
@@ -26,6 +26,7 @@ use olaria_core::{
 };
 
 use super::{Workspace, notify_error};
+use crate::integrations::debugger::SessionId;
 use crate::views::editor::{
     DocumentPanel, EditorView, RunOptions, TerminalCommand, TerminalEvent, TerminalPanel,
 };
@@ -51,20 +52,47 @@ pub(super) struct RunState {
     pub problems: Vec<Problem>,
     /// Files edited since that build.
     pub edited: HashSet<PathBuf>,
-    pub program: Option<Entity<TerminalPanel>>,
-    /// Program in a system terminal window.
-    pub outside: Option<Outside>,
+    pub programs: Vec<Program>,
+    /// Programs in system terminal windows.
+    pub outside: Vec<Outside>,
+    /// Numbers the windows.
+    pub next_outside: usize,
     /// Whether the debugged program has stopped at least once.
     pub has_stopped: bool,
     pub _debugger: Option<Subscription>,
 }
 
+/// A program in a tab.
+pub(super) struct Program {
+    pub terminal: Entity<TerminalPanel>,
+    pub session: Option<SessionId>,
+    /// The process, when the debugger let go of it: nothing else would end it.
+    pub detached: Option<i64>,
+}
+
 /// A program in the system terminal. Dropping it terminates it.
 pub(super) struct Outside {
+    id: usize,
     program: ExternalProgram,
     /// What to debug when the window opens.
-    launch: Option<Launch>,
+    launch: Option<(SharedString, Launch)>,
+    pub session: Option<SessionId>,
+    pub detached: Option<i64>,
     _polling: Task<()>,
+}
+
+/// A project to start.
+#[derive(Debug, Clone)]
+pub(super) struct Starting {
+    pub project: PathBuf,
+    pub profile: Option<String>,
+    pub debugs: bool,
+}
+
+impl Starting {
+    pub fn name(&self) -> SharedString {
+        self.project.file_stem().unwrap_or_default().to_string_lossy().into_owned().into()
+    }
 }
 
 impl Outside {
@@ -132,12 +160,26 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<bool>> {
-        let folder = target.parent().unwrap_or(&target).to_path_buf();
-        let commands: Vec<DotnetCommand> = self
-            .build_steps(&target, cx)
-            .iter()
-            .map(|step| DotnetCommand { arguments: build_args(kind, step), folder: folder.clone() })
-            .collect();
+        self.build_all(kind, &[target], window, cx)
+    }
+
+    /// Builds one target after the other.
+    pub(super) fn build_all(
+        &mut self,
+        kind: BuildKind,
+        targets: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<bool>> {
+        let mut commands = Vec::new();
+        for target in targets {
+            let folder = target.parent().unwrap_or(target);
+            let steps = self.build_steps(target, cx);
+            commands.extend(steps.iter().map(|step| DotnetCommand {
+                arguments: build_args(kind, step),
+                folder: folder.to_path_buf(),
+            }));
+        }
         if commands.is_empty() {
             let message = "Nenhum projeto marcado para compilar nesta configuração.";
             notify_error(message, window, cx);
@@ -297,7 +339,7 @@ impl Workspace {
         }
     }
 
-    /// Builds the chosen project and runs it in a terminal.
+    /// Builds the chosen projects and runs them in terminals.
     ///
     /// With `watch`, `dotnet` watches the files and applies each saved change without restarting.
     pub(super) fn start_program(
@@ -306,58 +348,71 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((choice, project)) = self.startup_choice(window, cx) else { return };
+        let Some(starting) = self.startup_choice(window, cx) else { return };
         if self.run.building.is_some() {
             return;
         }
         self.stop_program(cx);
-        let Some(building) = self.build(BuildKind::Build, project.clone(), window, cx) else {
+        let projects: Vec<_> = starting.iter().map(|item| item.project.clone()).collect();
+        let Some(building) = self.build_all(BuildKind::Build, &projects, window, cx) else {
             return;
         };
-        let step = BuildStep::project(&project, &self.project_config(&project, cx));
         self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
             if !building.await {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
-                let configuration = step.configuration.as_str();
-                let file = project.to_string_lossy().into_owned();
-                let mut arguments: Vec<String> = match watch {
-                    true => ["watch", "--project", &file, "run", "-c", configuration].to_vec(),
-                    false => {
-                        ["run", "--no-build", "-c", configuration, "--project", &file].to_vec()
-                    }
+                for item in &starting {
+                    this.run_without_debugging(item, watch, window, cx);
                 }
-                .into_iter()
-                .map(String::from)
-                .collect();
-                if let Some(platform) = &step.platform {
-                    arguments.push(format!("-p:Platform={platform}"));
-                }
-                match choice.profile {
-                    Some(profile) => arguments.extend(["--launch-profile".into(), profile]),
-                    None => arguments.push("--no-launch-profile".into()),
-                }
-                let name = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                let command = TerminalCommand {
-                    title: name.into(),
-                    folder: project.parent().unwrap_or(&project).to_path_buf(),
-                    program: Some((this.dotnet.program().to_string_lossy().into(), arguments)),
-                    environment: HashMap::from([
-                        ("DOTNET_NOLOGO".into(), "1".into()),
-                        // A change that cannot be applied restarts without asking.
-                        ("DOTNET_WATCH_RESTART_ON_RUDE_EDIT".into(), "1".into()),
-                    ]),
-                };
-                if choice.outside {
-                    this.open_outside(&command, None, window, cx);
-                } else {
-                    this.run.program = this.open_terminal(command, window, cx);
-                }
-                this.update_running(cx);
             })
             .ok();
         }));
+    }
+
+    /// Runs a project already built, with `dotnet run`.
+    pub(super) fn run_without_debugging(
+        &mut self,
+        starting: &Starting,
+        watch: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = &starting.project;
+        let step = BuildStep::project(project, &self.project_config(project, cx));
+        let configuration = step.configuration.as_str();
+        let file = project.to_string_lossy().into_owned();
+        let mut arguments: Vec<String> = match watch {
+            true => ["watch", "--project", &file, "run", "-c", configuration].to_vec(),
+            false => ["run", "--no-build", "-c", configuration, "--project", &file].to_vec(),
+        }
+        .into_iter()
+        .map(String::from)
+        .collect();
+        if let Some(platform) = &step.platform {
+            arguments.push(format!("-p:Platform={platform}"));
+        }
+        match &starting.profile {
+            Some(profile) => arguments.extend(["--launch-profile".into(), profile.clone()]),
+            None => arguments.push("--no-launch-profile".into()),
+        }
+        let command = TerminalCommand {
+            title: starting.name(),
+            folder: project.parent().unwrap_or(project).to_path_buf(),
+            program: Some((self.dotnet.program().to_string_lossy().into(), arguments)),
+            environment: HashMap::from([
+                ("DOTNET_NOLOGO".into(), "1".into()),
+                // A change that cannot be applied restarts without asking.
+                ("DOTNET_WATCH_RESTART_ON_RUDE_EDIT".into(), "1".into()),
+            ]),
+        };
+        let is_outside = self.editor().is_some_and(|editor| editor.read(cx).run_choice().outside);
+        if is_outside {
+            self.open_outside(&command, None, window, cx);
+        } else if let Some(terminal) = self.open_terminal(command, window, cx) {
+            self.run.programs.push(Program { terminal, session: None, detached: None });
+        }
+        self.update_running(cx);
     }
 
     /// Interrupts the build or the running program.
@@ -376,18 +431,31 @@ impl Workspace {
             let debugger = editor.read(cx).debugger().clone();
             debugger.update(cx, |debugger, cx| debugger.stop(cx));
         }
-        if let Some(program) = self.run.program.take() {
-            program.update(cx, |program, cx| program.stop(cx));
+        for program in std::mem::take(&mut self.run.programs) {
+            end_process(program.detached);
+            program.terminal.update(cx, |terminal, cx| terminal.stop(cx));
         }
-        self.run.outside = None;
+        for outside in std::mem::take(&mut self.run.outside) {
+            end_process(outside.detached);
+        }
         self.update_running(cx);
     }
 
+    /// Ends the debugging of one of several programs.
+    fn stop_session(&mut self, session: Option<SessionId>, cx: &mut Context<Self>) {
+        if let (Some(session), Some(editor)) = (session, self.editor()) {
+            let debugger = editor.read(cx).debugger().clone();
+            debugger.update(cx, |debugger, cx| debugger.stop_session(session, cx));
+        }
+    }
+
     pub(super) fn update_running(&mut self, cx: &mut Context<Self>) {
-        let outside = self.run.outside.is_some();
-        let inside = self.run.program.as_ref().is_some_and(|p| p.read(cx).is_running());
+        let outside = !self.run.outside.is_empty();
+        let inside = self.run.programs.iter().any(|program| program.terminal.read(cx).is_running());
         if let Some(editor) = self.editor().cloned() {
-            editor.update(cx, |editor, cx| editor.set_running(inside || outside, outside, cx));
+            let is_debugging = editor.read(cx).debugger().read(cx).is_active();
+            let running = inside || outside || is_debugging;
+            editor.update(cx, |editor, cx| editor.set_running(running, outside, cx));
         }
     }
 
@@ -396,7 +464,7 @@ impl Workspace {
     pub(super) fn open_outside(
         &mut self,
         command: &TerminalCommand,
-        launch: Option<Launch>,
+        launch: Option<(SharedString, Launch)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -415,45 +483,66 @@ impl Workspace {
                 return;
             }
         };
+        self.run.next_outside += 1;
+        let id = self.run.next_outside;
         let polling = cx.spawn_in(window, async move |this, cx| {
             for attempt in 0.. {
                 cx.background_executor().timer(POLL).await;
                 let goes_on = this
-                    .update_in(cx, |this, window, cx| this.poll_outside(attempt, window, cx))
+                    .update_in(cx, |this, window, cx| this.poll_outside(id, attempt, window, cx))
                     .unwrap_or(false);
                 if !goes_on {
                     return;
                 }
             }
         });
-        self.run.outside = Some(Outside { program, launch, _polling: polling });
+        self.run.outside.push(Outside {
+            id,
+            program,
+            launch,
+            session: None,
+            detached: None,
+            _polling: polling,
+        });
     }
 
     /// Watches the window. Returns `false` when there is nothing left to watch.
     fn poll_outside(
         &mut self,
+        id: usize,
         attempt: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(outside) = &mut self.run.outside else { return false };
+        let Some(at) = self.run.outside.iter().position(|outside| outside.id == id) else {
+            return false;
+        };
+        let outside = &mut self.run.outside[at];
         match outside.program.poll() {
             ExternalState::Starting if attempt < OPEN_ATTEMPTS => return true,
             ExternalState::Starting => {
                 notify_error("O terminal do sistema não abriu a tempo.", window, cx);
             }
             ExternalState::Running(device) => {
-                if let Some(launch) = outside.launch.take() {
+                if let Some((name, launch)) = outside.launch.take() {
                     if let Some(editor) = self.editor().cloned() {
                         editor.update(cx, |editor, cx| editor.set_debugging(true, window, cx));
                     }
-                    self.start_debugger(&Launch { terminal: device, ..launch }, window, cx);
+                    let launch = Launch { terminal: device, ..launch };
+                    let session = self.start_debugger(name, &launch, window, cx);
+                    let mut open = self.run.outside.iter_mut();
+                    if let Some(outside) = open.find(|outside| outside.id == id) {
+                        outside.session = session;
+                    }
                 }
                 return true;
             }
             ExternalState::Exited(_) | ExternalState::Closed => {}
         }
-        self.stop_running(cx);
+        let closed = self.run.outside.remove(at);
+        end_process(closed.detached);
+        self.stop_session(closed.session, cx);
+        self.update_running(cx);
         false
     }
 
@@ -528,8 +617,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if *event == TerminalEvent::Exited && self.run.program.as_ref() == Some(panel) {
-            self.stop_running(cx);
+        let at = self.run.programs.iter().position(|program| program.terminal == *panel);
+        if let Some(at) = at.filter(|_| *event == TerminalEvent::Exited) {
+            let closed = self.run.programs.remove(at);
+            end_process(closed.detached);
+            self.stop_session(closed.session, cx);
         }
         if *event == TerminalEvent::CloseRequested {
             panel.update(cx, |panel, cx| panel.stop(cx));
@@ -567,6 +659,13 @@ impl Workspace {
     /// Whether a build, restore or test run is in progress, for tests.
     pub fn is_building(&self) -> bool {
         self.run.building.is_some()
+    }
+}
+
+/// Ends a program that the debugger let go of.
+fn end_process(process: Option<i64>) {
+    if let Some(process) = process {
+        olaria_core::support::processes::end(process);
     }
 }
 

@@ -6,7 +6,7 @@ use gpui_kit::Context;
 use olaria_core::debug::breakpoint::{Breakpoint, line_after_edit};
 use serde_json::{Value, json};
 
-use super::{Debugger, DebuggerEvent, client::request};
+use super::{Debugger, client::request};
 
 impl Debugger {
     pub fn breakpoints(&self) -> &[Breakpoint] {
@@ -112,15 +112,9 @@ impl Debugger {
     }
 
     fn send_breakpoints(&self, path: &Path, cx: &mut Context<Self>) {
-        if let Some(session) = &self.session {
+        for session in &self.sessions {
             let arguments = self.breakpoint_arguments(path);
-            let sending = request(&session.client, "setBreakpoints", arguments);
-            cx.spawn(async move |this, cx| {
-                if let Err(error) = sending.await {
-                    this.update(cx, |_, cx| cx.emit(DebuggerEvent::Log(error.to_string()))).ok();
-                }
-            })
-            .detach();
+            Self::report(request(&session.client, "setBreakpoints", arguments), cx);
         }
     }
 

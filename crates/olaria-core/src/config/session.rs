@@ -49,6 +49,7 @@ impl Session {
         self.documents.iter_mut().for_each(|document| moved(&mut document.path));
         self.active.iter_mut().for_each(moved);
         self.run.project.iter_mut().for_each(moved);
+        self.run.several.iter_mut().for_each(|item| moved(&mut item.project));
         self.unloaded.iter_mut().for_each(moved);
         self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
         self.tips.iter_mut().for_each(|tip| moved(&mut tip.path));
@@ -64,6 +65,7 @@ impl Session {
         self.active = self.active.take().filter(|active| !active.starts_with(path));
         self.breakpoints.retain(|point| !point.path.starts_with(path));
         self.tips.retain(|tip| !tip.path.starts_with(path));
+        self.run.several.retain(|item| !item.project.starts_with(path));
         self.bookmarks.forget_under(path);
         if let Some(layout) = &mut self.layout {
             layout.forget_under(path);
@@ -79,6 +81,36 @@ pub enum StartupMode {
     Single,
     /// The project of the file being edited, as Visual Studio's "Seleção atual".
     CurrentSelection,
+    /// The projects in `RunChoice::several`, together.
+    Multiple,
+}
+
+/// What Start does with one of several startup projects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StartupAction {
+    #[default]
+    None,
+    Start,
+    StartWithoutDebugging,
+}
+
+impl StartupAction {
+    pub const ALL: [Self; 3] = [Self::None, Self::Start, Self::StartWithoutDebugging];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Nenhum",
+            Self::Start => "Iniciar",
+            Self::StartWithoutDebugging => "Iniciar sem depurar",
+        }
+    }
+}
+
+/// One of several startup projects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupProject {
+    pub project: PathBuf,
+    pub action: StartupAction,
 }
 
 /// What the Start button runs.
@@ -87,6 +119,9 @@ pub enum StartupMode {
 pub struct RunChoice {
     pub project: Option<PathBuf>,
     pub startup: StartupMode,
+    /// What to do with each project under [`StartupMode::Multiple`], in the order they start.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub several: Vec<StartupProject>,
     pub profile: Option<String>,
     /// Read by older versions; [`RunChoice::configuration`] takes its place.
     pub release: bool,
@@ -108,6 +143,12 @@ impl RunChoice {
         let platform =
             self.platform.clone().unwrap_or_else(|| crate::dotnet::configs::ANY_CPU.to_owned());
         crate::dotnet::configs::BuildConfig { configuration, platform }
+    }
+
+    /// The projects that start together, or nothing in the other modes.
+    pub fn started_together(&self) -> impl Iterator<Item = &StartupProject> {
+        let is_multiple = self.startup == StartupMode::Multiple;
+        self.several.iter().filter(move |item| is_multiple && item.action != StartupAction::None)
     }
 
     pub fn set_build_config(&mut self, config: &crate::dotnet::configs::BuildConfig) {
@@ -235,6 +276,25 @@ mod tests {
         assert_eq!(choice.startup, StartupMode::Single);
         assert!(choice.release);
         assert_eq!(choice.project, Some("/p/Loja.Cli/Loja.Cli.csproj".into()));
+    }
+
+    #[test]
+    fn several_projects_start_together_only_in_their_mode() {
+        let item = |name: &str, action| StartupProject { project: name.into(), action };
+        let mut choice = RunChoice {
+            several: vec![
+                item("/p/Api.csproj", StartupAction::Start),
+                item("/p/Cli.csproj", StartupAction::None),
+                item("/p/Worker.csproj", StartupAction::StartWithoutDebugging),
+            ],
+            ..RunChoice::default()
+        };
+        assert_eq!(choice.started_together().count(), 0);
+        choice.startup = StartupMode::Multiple;
+        let names: Vec<_> = choice.started_together().map(|item| item.project.clone()).collect();
+        assert_eq!(names, [PathBuf::from("/p/Api.csproj"), "/p/Worker.csproj".into()]);
+        let saved = serde_json::to_string(&choice).unwrap();
+        assert_eq!(serde_json::from_str::<RunChoice>(&saved).unwrap(), choice);
     }
 
     #[test]

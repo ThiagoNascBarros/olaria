@@ -96,7 +96,7 @@ impl Debugger {
                 let result = line.and_then(|line| {
                     let mut result = line.result.clone()?;
                     // What is inside is only there while the program stays where it was.
-                    if line.generation != self.generation {
+                    if line.generation != self.generation() {
                         result.reference = 0;
                     }
                     Some(result)
@@ -126,7 +126,8 @@ impl Debugger {
                         .map(|child| (child, depth + 1, format!("{path}.{}", child.name))),
                 );
             }
-            let before = self.seen.get(&format!("{frame}/{path}"));
+            let seen = self.session().map(|session| &session.seen);
+            let before = seen.and_then(|seen| seen.get(&format!("{frame}/{path}")));
             let changed = stopped.is_some() && before.is_some_and(|it| *it != variable.value);
             rows.push(VariableRow {
                 variable: variable.clone(),
@@ -148,8 +149,9 @@ impl Debugger {
         let mut trees = vec![Tree::Autos, Tree::Locals, Tree::Watch];
         trees.extend(self.pins.iter().map(|pin| Tree::Pin(pin.id)));
         let rows: Vec<_> = trees.into_iter().flat_map(|tree| self.rows(tree)).collect();
+        let Some(session) = self.session_mut() else { return };
         for row in rows.into_iter().filter(|row| !row.variable.is_error()) {
-            self.seen.insert(format!("{frame}/{}", row.path), row.variable.value);
+            session.seen.insert(format!("{frame}/{}", row.path), row.variable.value);
         }
     }
 
@@ -164,7 +166,7 @@ impl Debugger {
 
     /// Fetches the fields of expanded variables that have not arrived yet, one level at a time.
     pub(super) fn load_expanded(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else { return };
+        let Some(session) = self.session() else { return };
         let Some(stopped) = &session.stopped else { return };
         let mut trees = vec![Tree::Autos, Tree::Locals, Tree::Watch, Tree::Tip];
         trees.extend(self.pins.iter().map(|pin| Tree::Pin(pin.id)));
@@ -176,11 +178,11 @@ impl Debugger {
             .map(|row| row.variable)
             .find(|variable| !stopped.children.contains_key(&variable.reference));
         let Some(variable) = missing else { return };
-        let (client, generation) = (session.client.clone(), self.generation);
+        let (client, generation) = (session.client.clone(), self.generation());
         cx.spawn(async move |this, cx| {
             let children = load_children(&client, &variable).await;
             this.update(cx, |this, cx| {
-                if this.generation != generation {
+                if this.generation() != generation {
                     return;
                 }
                 if let Some(stopped) = this.stopped_mut() {
@@ -211,12 +213,12 @@ impl Debugger {
     }
 
     pub(super) fn evaluate_watches(&mut self, cx: &mut Context<Self>) {
-        let generation = self.generation;
+        let generation = self.generation();
         let evaluating = self.evaluate_all(self.watches.clone());
         cx.spawn(async move |this, cx| {
             let watches = evaluating.await;
             this.update(cx, |this, cx| {
-                if this.generation == generation
+                if this.generation() == generation
                     && let Some(stopped) = this.stopped_mut()
                 {
                     stopped.watches = watches;
@@ -233,7 +235,7 @@ impl Debugger {
     pub(super) fn evaluate_autos(&mut self, cx: &mut Context<Self>) {
         let Some(stopped) = self.stopped() else { return };
         let Some((path, line)) = stopped.location().cloned() else { return };
-        let (generation, frame) = (self.generation, stopped.frame);
+        let (generation, frame) = (self.generation(), stopped.frame);
         let finding = cx.background_spawn(async move { autos_of(&path, line as usize) });
         cx.spawn(async move |this, cx| {
             let expressions = finding.await;
@@ -244,7 +246,7 @@ impl Debugger {
             // Not declared yet, or out of scope.
             autos.retain(|variable| !variable.is_error());
             this.update(cx, |this, cx| {
-                if this.generation == generation
+                if this.generation() == generation
                     && let Some(stopped) =
                         this.stopped_mut().filter(|stopped| stopped.frame == frame)
                 {
@@ -285,7 +287,7 @@ impl Debugger {
         expression: &str,
         context: &str,
     ) -> Option<impl Future<Output = Result<Variable, RpcError>> + use<>> {
-        let session = self.session.as_ref()?;
+        let session = self.session()?;
         let stopped = session.stopped.as_ref()?;
         let frame = stopped.frames.get(stopped.frame)?.id;
         let arguments = json!({"expression": expression, "frameId": frame, "context": context});
@@ -301,7 +303,7 @@ impl Debugger {
         value: &str,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), String>> {
-        let target = self.session.as_ref().and_then(|session| {
+        let target = self.session().and_then(|session| {
             let stopped = session.stopped.as_ref()?;
             Some((session.client.clone(), stopped.frames.get(stopped.frame)?.id))
         });
@@ -338,7 +340,7 @@ impl Debugger {
         if let Some(text) = variable.text() {
             return cx.emit(DebuggerEvent::Visualize(title, Visual::Text(text)));
         }
-        let Some(session) = &self.session else { return };
+        let Some(session) = self.session() else { return };
         let (client, variable) = (session.client.clone(), variable.clone());
         cx.spawn(async move |this, cx| {
             let (items, more, _) = load_items(&client, &variable, MAX_ROWS).await;

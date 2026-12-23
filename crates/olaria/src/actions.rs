@@ -383,6 +383,12 @@ pub struct ShowDebugWindow(pub DebugPanelKind);
 // "Inspeção Rápida": watches the expression at the cursor (OLARIA-049).
 actions!([QuickWatch]);
 
+// Running programs and several at once (OLARIA-052). `StopProcess` ends only the one in the bar.
+actions!([AttachToProcess, ReattachToProcess, DetachAll, StopProcess]);
+
+/// The bar with the program and the call being looked at.
+pub const DEBUG_LOCATION: &str = "DebugLocation";
+
 /// The code editor of a tab with a snippet being filled.
 /// The code editor while "Informações de Parâmetro" is open, and with overloads to choose from.
 pub const SIGNATURE: &str = "SignatureHelp > Input && mode == editor";
@@ -460,6 +466,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-f10", Watch, None),
         KeyBinding::new("ctrl-alt-r", SendRequest, None),
         KeyBinding::new("shift-f5", Stop, None),
+        KeyBinding::new("shift-f5", StopProcess, Some(DEBUG_LOCATION)),
+        KeyBinding::new("ctrl-alt-pause", Pause, None),
+        KeyBinding::new("ctrl-alt-p", AttachToProcess, None),
+        KeyBinding::new("shift-alt-p", ReattachToProcess, None),
         KeyBinding::new("f9", ToggleBreakpoint, None),
         KeyBinding::new("alt-f9 c", EditCondition, None),
         KeyBinding::new("shift-f9", QuickWatch, None),

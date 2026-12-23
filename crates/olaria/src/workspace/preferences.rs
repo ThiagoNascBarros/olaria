@@ -104,6 +104,10 @@ impl Workspace {
                 .editor()
                 .and_then(|editor| editor.read(cx).active())
                 .is_none_or(|panel| panel.read(cx).is_outlining()),
+            is_debugging: self
+                .editor()
+                .is_some_and(|editor| editor.read(cx).debugger().read(cx).is_active()),
+            attached: self.attached.as_ref().map(|attached| attached.name.clone()),
         }
     }
 

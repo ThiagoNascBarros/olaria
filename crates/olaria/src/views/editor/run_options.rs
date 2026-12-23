@@ -144,6 +144,7 @@ impl EditorView {
             checked,
             change,
         };
+        let is_single = choice.startup != StartupMode::Multiple;
         let projects = self.run_options.projects.iter().map(|project| {
             let change = RunChoice {
                 project: Some(project.file.clone()),
@@ -151,7 +152,8 @@ impl EditorView {
                 startup: StartupMode::Single,
                 ..choice.clone()
             };
-            item(project.name.clone(), choice.project.as_ref() == Some(&project.file), change)
+            let is_chosen = is_single && choice.project.as_ref() == Some(&project.file);
+            item(project.name.clone(), is_chosen, change)
         });
         let projects: Vec<_> = projects.collect();
         let profiles = self.profiles().into_iter().map(|profile| {
@@ -162,9 +164,14 @@ impl EditorView {
 
         let project = projects.iter().find(|project| project.checked);
         let project = project.map(|project| project.label.clone());
+        let project = match is_single {
+            true => project,
+            false => (!self.starting().is_empty()).then(|| "Vários projetos".into()),
+        };
         let is_active = self.running || self.busy.is_some();
         let debugger = self.debugger.read(cx);
         let (is_debugging, is_stopped) = (debugger.is_active(), debugger.stopped().is_some());
+        let is_running = debugger.sessions().iter().any(|session| !session.is_stopped());
         let lists = self.render_config_lists(cx);
         let command =
             |id: &'static str, icon: AppIcon, label: &'static str, action: Box<dyn Action>| {
@@ -184,7 +191,7 @@ impl EditorView {
                 let label = project.clone().unwrap_or_default();
                 bar.child(menu("run-project", label, "Projeto de inicialização", projects))
             })
-            .when(profiles.len() > 1, |bar| {
+            .when(profiles.len() > 1 && is_single, |bar| {
                 let label = choice.profile.clone().unwrap_or_default().into();
                 bar.child(menu("run-profile", label, "Perfil de execução", profiles))
             })
@@ -220,8 +227,8 @@ impl EditorView {
             })
             .when(is_debugging, |bar| {
                 bar.child(
-                    command("pause", AppIcon::Pause, "Pausar", Box::new(Pause))
-                        .disabled(is_stopped),
+                    command("pause", AppIcon::Pause, "Pausar (Ctrl+Alt+Break)", Box::new(Pause))
+                        .disabled(!is_running),
                 )
             })
             .when(is_active, |bar| {

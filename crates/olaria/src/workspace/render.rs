@@ -363,6 +363,16 @@ impl Workspace {
                 editor.update(cx, |editor, cx| editor.show_tests(window, cx));
             }
         }))
+        .on_action(cx.listener(|this, _: &crate::actions::AttachToProcess, window, cx| {
+            this.show_attach(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::ReattachToProcess, window, cx| {
+            this.reattach(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &crate::actions::DetachAll, _, cx| this.detach_all(cx)))
+        .on_action(cx.listener(|this, _: &crate::actions::StopProcess, _, cx| {
+            this.stop_current(cx);
+        }))
         .on_action(cx.listener(|this, _: &StepOver, _, cx| this.step("next", cx)))
         .on_action(cx.listener(|this, _: &StepInto, _, cx| this.step("stepIn", cx)))
         .on_action(cx.listener(|this, _: &StepOut, _, cx| this.step("stepOut", cx)))

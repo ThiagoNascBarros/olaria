@@ -132,14 +132,14 @@ impl Debugger {
         if self.pins.is_empty() {
             return;
         }
-        let generation = self.generation;
+        let generation = self.generation();
         let ids: Vec<_> = self.pins.iter().map(|pin| pin.id).collect();
         let expressions = self.pins.iter().map(|pin| pin.tip.expression.clone()).collect();
         let evaluating = self.evaluate_all(expressions);
         cx.spawn(async move |this, cx| {
             let values = evaluating.await;
             this.update(cx, |this, cx| {
-                if this.generation != generation {
+                if this.generation() != generation {
                     return;
                 }
                 for (id, value) in ids.into_iter().zip(values) {
@@ -176,7 +176,7 @@ impl Debugger {
             return;
         }
         self.next_id += 1;
-        let (id, generation) = (self.next_id, self.generation);
+        let (id, generation) = (self.next_id, self.generation());
         self.immediate.push(Evaluated { id, text, result: None, generation });
         cx.notify();
         if self.stopped().is_none() {

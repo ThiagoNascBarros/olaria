@@ -8,10 +8,11 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
+    time::{Duration, Instant},
 };
 
 use rustix::process::{Pid, Signal, kill_process};
@@ -37,11 +38,13 @@ const ARCHIVE: (&str, &str) = (
 #[derive(Debug, Clone)]
 pub struct Netcoredbg {
     dir: PathBuf,
+    /// How many debuggers are still letting go of a program.
+    leaving: Arc<AtomicUsize>,
 }
 
 impl Netcoredbg {
     pub fn new(tools_dir: &Path) -> Self {
-        Self { dir: tools_dir.join(format!("netcoredbg-{VERSION}")) }
+        Self { dir: tools_dir.join(format!("netcoredbg-{VERSION}")), leaving: Arc::default() }
     }
 
     fn program(&self) -> PathBuf {
@@ -87,9 +90,17 @@ impl Netcoredbg {
         }
     }
 
+    /// Whether some program is still being let go: attaching to it before the end hangs.
+    pub fn is_leaving(&self) -> bool {
+        self.leaving.load(Ordering::Relaxed) > 0
+    }
+
     /// Starts the debugger. `on_event` runs on the reader thread, so it should only forward.
     pub fn start(&self, on_event: impl Fn(DapEvent) + Send + 'static) -> io::Result<DapClient> {
-        DapClient::start(Command::new(self.program()).arg("--interpreter=vscode"), on_event)
+        let mut command = Command::new(self.program());
+        let mut client = DapClient::start(command.arg("--interpreter=vscode"), on_event)?;
+        client.leaving = self.leaving.clone();
+        Ok(client)
     }
 }
 
@@ -158,12 +169,19 @@ struct Shared {
     debuggee: Option<Pid>,
 }
 
-/// A debug session. Dropping it terminates the debugged program and the debugger.
+/// How long the debugger has to let go of a program it was attached to.
+const DETACH_TIME: Duration = Duration::from_secs(10);
+
+/// A debug session. Dropping it terminates the debugged program and the debugger, unless the
+/// program was already running on its own: then the debugger just lets go of it.
 pub struct DapClient {
     outgoing: mpsc::Sender<Value>,
     shared: Arc<Mutex<Shared>>,
     next_id: AtomicI64,
-    child: Child,
+    /// Whether the program outlives the session.
+    keeps_debuggee: AtomicBool,
+    leaving: Arc<AtomicUsize>,
+    child: Option<Child>,
 }
 
 impl DapClient {
@@ -197,7 +215,19 @@ impl DapClient {
             }
             on_event(DapEvent::Closed);
         });
-        Ok(Self { outgoing, shared, next_id: AtomicI64::new(1), child })
+        Ok(Self {
+            outgoing,
+            shared,
+            next_id: AtomicI64::new(1),
+            keeps_debuggee: AtomicBool::new(false),
+            leaving: Arc::default(),
+            child: Some(child),
+        })
+    }
+
+    /// The program was running before this session and goes on after it.
+    pub fn keep_debuggee(&self) {
+        self.keeps_debuggee.store(true, Ordering::Relaxed);
     }
 
     /// Sends a request. `reply` runs on the reader thread, or right here if the debugger crashed.
@@ -224,12 +254,29 @@ impl DapClient {
 
 impl Drop for DapClient {
     fn drop(&mut self) {
+        let Some(mut child) = self.child.take() else { return };
+        if self.keeps_debuggee.load(Ordering::Relaxed) {
+            // Killing the debugger would leave the program frozen: it has to let go first.
+            self.request("disconnect", json!({"terminateDebuggee": false}), |_| {});
+            let leaving = self.leaving.clone();
+            leaving.fetch_add(1, Ordering::Relaxed);
+            thread::spawn(move || {
+                let started = Instant::now();
+                while matches!(child.try_wait(), Ok(None)) && started.elapsed() < DETACH_TIME {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                child.kill().ok();
+                child.wait().ok();
+                leaving.fetch_sub(1, Ordering::Relaxed);
+            });
+            return;
+        }
         // Terminating only the debugger would leave the program running on its own.
         if let Some(debuggee) = lock(&self.shared).debuggee.take() {
             kill_process(debuggee, Signal::KILL).ok();
         }
-        self.child.kill().ok();
-        self.child.wait().ok();
+        child.kill().ok();
+        child.wait().ok();
     }
 }
 

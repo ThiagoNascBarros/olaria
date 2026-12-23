@@ -1,11 +1,13 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
 pub mod api_browser;
+mod attach;
 mod bookmarks_panel;
 mod configs;
 pub mod context_menu;
 mod data_bars;
 mod debug;
+mod debug_location;
 mod document;
 mod explorer;
 mod find;
@@ -72,6 +74,7 @@ use olaria_core::{
 pub use crate::views::editorconfig::{EditorConfigEvent, EditorConfigPanel};
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
+pub use attach::{Attach, AttachPanel};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use data_bars::{MarkdownBar, SchemaBar};
@@ -191,6 +194,8 @@ pub enum EditorEvent {
     Tasks(TasksEvent),
     /// "Exportar CSV" of a visualizer: the name suggested and the contents.
     ExportCsv(String, String),
+    /// Debug a process that is running.
+    Attach(olaria_core::support::processes::Process),
     /// Something to do from Class View or the Object Browser.
     Api(Entity<ApiBrowser>, ApiEvent),
 }
@@ -261,6 +266,8 @@ pub struct EditorView {
     apis: api_browser::ApiPanels,
     /// The open visualizers of the debugger.
     visualizers: Vec<(gpui_kit::WeakEntity<VisualizerPanel>, Subscription)>,
+    /// "Anexar ao Processo", while its tab is open.
+    attach: Option<(gpui_kit::WeakEntity<AttachPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
     _subscriptions: [Subscription; 8],
@@ -437,6 +444,7 @@ impl EditorView {
             marks,
             apis: Default::default(),
             visualizers: Vec::new(),
+            attach: None,
             previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }

@@ -47,6 +47,9 @@ pub struct MenuState {
     pub word_wrap: bool,
     /// Whether the tab with the focus has outlining on (Ctrl+M, Ctrl+P turns it off).
     pub outlining: bool,
+    pub is_debugging: bool,
+    /// The program "Reanexar" goes back to.
+    pub attached: Option<String>,
 }
 
 /// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
@@ -786,8 +789,41 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
             item(AppIcon::PlayCircle, green, "Iniciar sem depurar", Box::new(Run)),
             item(AppIcon::Fire, clay, "Iniciar com Hot Reload", Box::new(Watch)),
-            item(AppIcon::Pause, blue, "Pausar", Box::new(Pause)),
+            entry(
+                AppIcon::Pause,
+                blue,
+                "Interromper tudo",
+                Box::new(Pause),
+                !state.is_debugging,
+                false,
+            ),
             item(AppIcon::Stop, red, "Parar", Box::new(Stop)),
+            line(),
+            item(
+                AppIcon::PlugConnected,
+                blue,
+                "Anexar ao Processo...",
+                Box::new(crate::actions::AttachToProcess),
+            ),
+            entry(
+                AppIcon::PlugConnected,
+                blue,
+                &match &state.attached {
+                    Some(name) => format!("Reanexar a {name}"),
+                    None => "Reanexar ao Processo".to_owned(),
+                },
+                Box::new(crate::actions::ReattachToProcess),
+                state.attached.is_none(),
+                false,
+            ),
+            entry(
+                AppIcon::PlugDisconnected,
+                gray,
+                "Desanexar Tudo",
+                Box::new(crate::actions::DetachAll),
+                !state.is_debugging,
+                false,
+            ),
             line(),
             submenu(
                 AppIcon::Console,

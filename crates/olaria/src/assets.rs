@@ -108,6 +108,7 @@ app_icons! {
     CodeCs => "code-cs-rectangle",
     DocumentCs => "document-cs",
     PlugConnected => "plug-connected",
+    PlugDisconnected => "plug-disconnected",
     NumberedList => "text-number-list-ltr",
     DocumentTable => "document-table",
     Code => "code",

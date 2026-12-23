@@ -5,22 +5,26 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use gpui_kit::{AppContext as _, AsyncWindowContext, Context, Entity, WeakEntity, Window};
+use gpui_kit::{
+    AppContext as _, AsyncWindowContext, Context, Entity, SharedString, WeakEntity, Window,
+};
 use olaria_core::{
-    config::session::RunChoice,
     debug::dap::Launch,
     dotnet::msbuild::{self, LaunchProfile},
 };
 
-use super::{Workspace, notify_error, run::BuildKind};
+use super::{
+    Workspace, notify_error,
+    run::{BuildKind, Program, Starting},
+};
 use crate::{
     dialogs::ask_text,
-    integrations::debugger::{Debugger, DebuggerEvent, expression_at_cursor},
+    integrations::debugger::{Debugger, DebuggerEvent, SessionId, expression_at_cursor},
     views::editor::{DebugPanelKind, TerminalCommand},
 };
 
 impl Workspace {
-    fn debugger(&self, cx: &gpui_kit::App) -> Option<Entity<Debugger>> {
+    pub(super) fn debugger(&self, cx: &gpui_kit::App) -> Option<Entity<Debugger>> {
         Some(self.editor()?.read(cx).debugger().clone())
     }
 
@@ -30,45 +34,66 @@ impl Workspace {
         if debugger.read(cx).is_active() {
             return debugger.update(cx, |debugger, cx| debugger.resume("continue", cx));
         }
-        let Some((choice, project)) = self.startup_choice(window, cx) else { return };
+        let Some(starting) = self.startup_choice(window, cx) else { return };
         if self.run.building.is_some() {
             return;
         }
         self.stop_program(cx);
-        let Some(building) = self.build(BuildKind::Build, project.clone(), window, cx) else {
+        let projects: Vec<_> = starting.iter().map(|item| item.project.clone()).collect();
+        let Some(building) = self.build_all(BuildKind::Build, &projects, window, cx) else {
             return;
         };
         self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
             if !building.await {
                 return;
             }
-            if !Self::ensure_debugger(&this, &debugger, cx).await {
+            let debugs = starting.iter().any(|item| item.debugs);
+            if debugs && !Self::ensure_debugger(&this, &debugger, cx).await {
                 return;
             }
-            let Ok(dotnet) = this.read_with(cx, |this, _| this.dotnet.clone()) else { return };
-            let Ok(config) = this.read_with(cx, |this, cx| this.project_config(&project, cx))
-            else {
+            // Prepared before starting any, so they start together.
+            let mut ready = Vec::new();
+            for item in starting {
+                if !item.debugs {
+                    ready.push((item, None));
+                    continue;
+                }
+                let Ok((dotnet, config)) = this.read_with(cx, |this, cx| {
+                    (this.dotnet.clone(), this.project_config(&item.project, cx))
+                }) else {
+                    return;
+                };
+                let preparing = cx.background_spawn({
+                    let (profile, project) = (item.profile.clone(), item.project.clone());
+                    async move {
+                        let profile = profile.map(|name| msbuild::launch_profile(&project, &name));
+                        let target = msbuild::target_path(&dotnet, &project, &config);
+                        target.map(|target| (target, profile.unwrap_or_default()))
+                    }
+                });
+                let error = match preparing.await {
+                    Ok((target, _)) if target.as_os_str().is_empty() => {
+                        "Escolha uma única versão do .NET no projeto para depurar.".to_owned()
+                    }
+                    Ok(prepared) => {
+                        ready.push((item, Some(prepared)));
+                        continue;
+                    }
+                    Err(error) => error.to_string(),
+                };
+                cx.update(|window, cx| notify_error(error, window, cx)).ok();
                 return;
-            };
-            let preparing = cx.background_spawn({
-                let (choice, project) = (choice.clone(), project.clone());
-                async move {
-                    let profile =
-                        choice.profile.map(|name| msbuild::launch_profile(&project, &name));
-                    let target = msbuild::target_path(&dotnet, &project, &config);
-                    target.map(|target| (target, profile.unwrap_or_default()))
+            }
+            this.update_in(cx, |this, window, cx| {
+                // Another program may have been started while these were being prepared.
+                this.stop_running(cx);
+                this.run.has_stopped = false;
+                for (item, prepared) in ready {
+                    match prepared {
+                        Some((target, profile)) => this.launch(&item, target, profile, window, cx),
+                        None => this.run_without_debugging(&item, false, window, cx),
+                    }
                 }
-            });
-            let prepared = preparing.await;
-            this.update_in(cx, |this, window, cx| match prepared {
-                Ok((target, _)) if target.as_os_str().is_empty() => {
-                    let message = "Escolha uma única versão do .NET no projeto para depurar.";
-                    notify_error(message, window, cx);
-                }
-                Ok((target, profile)) => {
-                    this.launch(&choice, &project, target, profile, window, cx);
-                }
-                Err(error) => notify_error(error.to_string(), window, cx),
             })
             .ok();
         }));
@@ -95,24 +120,22 @@ impl Workspace {
 
     fn launch(
         &mut self,
-        choice: &RunChoice,
-        project: &Path,
+        starting: &Starting,
         target: PathBuf,
         profile: LaunchProfile,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Another program may have been started while this one was being prepared.
-        self.stop_running(cx);
         let Some(editor) = self.editor().cloned() else { return };
-        let folder = project.parent().unwrap_or(project).to_path_buf();
-        let name = project.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let is_outside = editor.read(cx).run_choice().outside;
+        let folder = starting.project.parent().unwrap_or(&starting.project).to_path_buf();
+        let name = starting.name();
         // Whoever holds the terminal just waits: the program is started by the debugger and uses this
         // terminal. Ctrl+C ends the waiting process, and with it the debugging session.
         let command = TerminalCommand {
-            title: name.into(),
+            title: name.clone(),
             folder: folder.clone(),
-            program: (!choice.outside).then(|| ("sleep".into(), vec!["infinity".into()])),
+            program: (!is_outside).then(|| ("sleep".into(), vec!["infinity".into()])),
             environment: HashMap::new(),
         };
         let mut arguments = vec![target.into_os_string()];
@@ -124,9 +147,8 @@ impl Workspace {
             environment: profile.environment,
             terminal: PathBuf::new(),
         };
-        self.run.has_stopped = false;
-        if choice.outside {
-            self.open_outside(&command, Some(launch), window, cx);
+        if is_outside {
+            self.open_outside(&command, Some((name, launch)), window, cx);
             return self.update_running(cx);
         }
         let terminal = editor.update(cx, |editor, cx| {
@@ -138,39 +160,58 @@ impl Workspace {
             // The terminal itself shows why it did not open.
             return editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
         };
-        self.run.program = Some(terminal);
-        self.start_debugger(&Launch { terminal: device, ..launch }, window, cx);
+        let launch = Launch { terminal: device, ..launch };
+        let session = self.start_debugger(name, &launch, window, cx);
+        if session.is_some() {
+            self.run.programs.push(Program { terminal, session, detached: None });
+        }
         self.update_running(cx);
     }
 
     pub(super) fn start_debugger(
         &mut self,
+        name: SharedString,
         launch: &Launch,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(editor) = self.editor().cloned() else { return };
-        let debugger = editor.read(cx).debugger().clone();
-        let started = debugger.update(cx, |debugger, cx| debugger.start(launch, cx));
-        if let Err(error) = started {
-            self.stop_program(cx);
-            editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
-            notify_error(format!("Não foi possível iniciar o depurador: {error}"), window, cx);
-        }
+    ) -> Option<SessionId> {
+        let debugger = self.debugger(cx)?;
+        let started = debugger.update(cx, |debugger, cx| debugger.start(name, launch, cx));
+        self.check_started(started, window, cx)
     }
 
-    /// Project and options chosen in the toolbar. Warns if there is nothing to start.
+    /// Warns about a debugger that did not start.
+    pub(super) fn check_started(
+        &mut self,
+        started: Result<SessionId, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<SessionId> {
+        let error = match started {
+            Ok(session) => return Some(session),
+            Err(error) => error,
+        };
+        self.stop_program(cx);
+        if let Some(editor) = self.editor().cloned() {
+            editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
+        }
+        notify_error(format!("Não foi possível iniciar o depurador: {error}"), window, cx);
+        None
+    }
+
+    /// Projects and options chosen in the toolbar. Warns if there is nothing to start.
     pub(super) fn startup_choice(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(RunChoice, PathBuf)> {
-        let choice = self.editor()?.read(cx).run_choice().clone();
-        let Some(project) = choice.project.clone() else {
+    ) -> Option<Vec<Starting>> {
+        let starting = self.editor()?.read(cx).starting();
+        if starting.is_empty() {
             notify_error("Esta solução não tem um projeto executável.", window, cx);
             return None;
-        };
-        Some((choice, project))
+        }
+        let item = |(project, profile, debugs)| Starting { project, profile, debugs };
+        Some(starting.into_iter().map(item).collect())
     }
 
     pub(super) fn on_debugger_event(
@@ -199,16 +240,41 @@ impl Workspace {
                     editor.show_visualizer(title.clone(), visual.clone(), window, cx);
                 });
             }
+            DebuggerEvent::Failed(message) => notify_error(message.clone(), window, cx),
             DebuggerEvent::Log(line) => self.log(line.clone(), cx),
-            DebuggerEvent::Ended(message) => {
-                if let Some(program) = self.run.program.take() {
-                    program.update(cx, |program, cx| program.finish(message.clone(), cx));
+            DebuggerEvent::Ended(session, message, detached) => {
+                self.on_session_ended(*session, message, *detached, cx);
+                if !editor.read(cx).debugger().read(cx).is_active() {
+                    editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
                 }
-                if let Some(outside) = self.run.outside.take() {
-                    outside.finish(message);
-                }
-                editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
                 self.update_running(cx);
+            }
+        }
+    }
+
+    /// Ends the program of the session, or keeps an eye on it if the debugger only let go of it.
+    fn on_session_ended(
+        &mut self,
+        session: SessionId,
+        message: &SharedString,
+        detached: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        let programs = &mut self.run.programs;
+        if let Some(at) = programs.iter().position(|it| it.session == Some(session)) {
+            programs[at].session = None;
+            programs[at].detached = detached;
+            if detached.is_none() {
+                let terminal = programs.remove(at).terminal;
+                terminal.update(cx, |terminal, cx| terminal.finish(message.clone(), cx));
+            }
+        }
+        let outside = &mut self.run.outside;
+        if let Some(at) = outside.iter().position(|it| it.session == Some(session)) {
+            outside[at].session = None;
+            outside[at].detached = detached;
+            if detached.is_none() {
+                outside.remove(at).finish(message);
             }
         }
     }
