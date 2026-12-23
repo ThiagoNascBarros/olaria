@@ -286,6 +286,7 @@ impl Workspace {
                                 .update(cx, |explorer, cx| explorer.reveal(new.clone(), cx));
                         });
                     }
+                    this.navigation.remap(&old, &new);
                     if let Some((language, _)) = &this.language {
                         language.read(cx).did_rename_files(&[(old.clone(), new.clone())]);
                     }
