@@ -103,7 +103,7 @@ pub use explorer::{
 };
 pub use find::{FindEvent, FindPanel};
 pub use git::{
-    AfterCommit, CommitRequest, DiffPanel, DiffSource, GitEvent, GitPanel, change_color,
+    AfterCommit, Blocked, CommitRequest, DiffPanel, DiffSource, GitEvent, GitPanel, change_color,
 };
 pub use git_tabs::GitSource;
 pub use groups::DocumentTab;
@@ -312,7 +312,7 @@ pub struct EditorView {
     attach: Option<(gpui_kit::WeakEntity<AttachPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 8],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -348,6 +348,8 @@ impl EditorView {
         let tokens = olaria_core::editing::tasks::default_tokens();
         let marks = marks::Marks::new(solution.root.clone(), tokens, window, cx);
         let subscriptions = [
+            // The branches also drop from the status bar.
+            cx.observe(&git, |_, _, cx| cx.notify()),
             cx.subscribe(&git, |_, _, event: &GitEvent, cx| {
                 cx.emit(EditorEvent::Git(event.clone()));
             }),
@@ -440,7 +442,7 @@ impl EditorView {
                 cx.notify();
             }
         });
-        let [a, b, c, d, e, f] = subscriptions;
+        let [a, b, c, d, e, f, g] = subscriptions;
         Self {
             solution,
             debugger,
@@ -492,7 +494,7 @@ impl EditorView {
             attach: None,
             parallel_stacks: None,
             previews: Vec::new(),
-            _subscriptions: [a, b, c, d, e, f, layout],
+            _subscriptions: [a, b, c, d, e, f, g, layout],
         }
     }
 

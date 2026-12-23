@@ -4,7 +4,7 @@ use std::{ffi::OsString, os::unix::ffi::OsStringExt as _, path::PathBuf};
 
 use jiff::Timestamp;
 
-use super::model::{Branch, Change, ChangeKind, Commit, Status};
+use super::model::{Change, ChangeKind, Commit, Status};
 
 pub(super) fn parse_status(output: &[u8]) -> Status {
     let mut status = Status { has_commits: true, ..Status::default() };
@@ -78,29 +78,6 @@ fn add_change(status: &mut Status, states: &[u8], path: PathBuf, original: Optio
         let original = original.filter(|_| kind == ChangeKind::Renamed);
         status.changes.push(Change { path, original, kind });
     }
-}
-
-pub(super) fn parse_branches(text: &str) -> Vec<Branch> {
-    let mut branches: Vec<Branch> = Vec::new();
-    for line in text.lines() {
-        let mut fields = line.split('\0');
-        let (Some(head), Some(name), Some(symref)) = (fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        if let Some(name) = name.strip_prefix("refs/heads/") {
-            let is_current = head == "*";
-            branches.push(Branch { name: name.to_owned(), is_current, is_remote: false });
-        } else if let Some((_, name)) =
-            name.strip_prefix("refs/remotes/").and_then(|name| name.split_once('/'))
-            // `origin/HEAD` is just an alias for another one.
-            && symref.is_empty()
-            && !branches.iter().any(|branch| branch.name == name)
-        {
-            branches.push(Branch { name: name.to_owned(), is_current: false, is_remote: true });
-        }
-    }
-    branches
 }
 
 pub(super) fn parse_log(text: &str) -> Vec<Commit> {

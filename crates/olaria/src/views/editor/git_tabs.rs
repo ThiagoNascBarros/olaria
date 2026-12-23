@@ -6,7 +6,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, Window,
     component::dock::{DockPlacement, panel_handle},
 };
-use olaria_core::vcs::git::{Branch, Configuration, Repository, Stash, Status};
+use olaria_core::vcs::git::{Configuration, Repository, Stash, Status};
 
 use super::{DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent};
 use crate::views::{
@@ -28,12 +28,12 @@ impl EditorView {
     pub fn set_git(
         &mut self,
         status: Option<Status>,
-        branches: Vec<Branch>,
         stashes: Vec<Stash>,
         source: Option<GitSource>,
         cx: &mut Context<Self>,
     ) {
-        self.git.update(cx, |git, cx| git.set(status, branches, stashes, cx));
+        let repository = source.as_ref().map(|it| it.repository.clone());
+        self.git.update(cx, |git, cx| git.set(status, stashes, repository, cx));
         let head = |source: &Option<GitSource>| {
             source.as_ref().and_then(|it| it.state.lines().next().map(str::to_owned))
         };

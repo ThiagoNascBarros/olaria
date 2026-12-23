@@ -24,6 +24,7 @@ use crate::{
     },
     assets::AppIcon,
     theme::{EDITOR_ZOOMS, accents, ui},
+    views::branch_picker::{PickerPlace, branch_popover},
 };
 
 impl EditorView {
@@ -263,12 +264,18 @@ impl EditorView {
         let sdk = self.render_sdk(cx);
         let branch = self.git.read(cx).status().map(|status| {
             let name = status.branch.clone().unwrap_or_else(|| "sem branch".into());
-            h_flex()
-                .gap_1()
-                .child(Icon::new(AppIcon::Branch).xsmall())
-                .child(name)
-                .when(status.ahead > 0, |label| label.child(format!("↑{}", status.ahead)))
-                .when(status.behind > 0, |label| label.child(format!("↓{}", status.behind)))
+            let label = [("↑", status.ahead), ("↓", status.behind)]
+                .into_iter()
+                .filter(|(_, count)| *count > 0)
+                .fold(name, |name, (arrow, count)| format!("{name} {arrow}{count}"));
+            let button = Button::new("status-branch")
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(AppIcon::Branch))
+                .label(label)
+                .accessibility_label("Branch atual")
+                .tooltip("Branches");
+            branch_popover(self.git.read(cx).picker(), PickerPlace::StatusBar, button, cx)
         });
         let Some(active) = self.active.as_ref().map(|active| active.read(cx)) else {
             return bar
