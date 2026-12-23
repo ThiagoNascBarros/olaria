@@ -19,7 +19,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::assets::AppIcon;
+use crate::{assets::AppIcon, theme::ui_px};
 
 /// A row of a menu.
 pub enum Entry {
@@ -86,7 +86,9 @@ impl MenuBar {
         }
         let context = self.previous_focus.clone();
         let menu = PopupMenu::build(window, cx, |menu, window, cx| {
-            let menu = menu.accessibility_label(definition.name);
+            // The kit stops at half the window, which hides the end of the longest menus.
+            let height = window.viewport_size().height - ui_px(48., cx);
+            let menu = menu.accessibility_label(definition.name).max_h(height);
             let menu = match context {
                 Some(context) => menu.action_context(context),
                 None => menu,

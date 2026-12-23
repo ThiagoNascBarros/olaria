@@ -4,7 +4,10 @@ use gpui_kit::{
     Action, App, KeyBinding, NoAction, actions, base,
     component::{input, menu},
 };
-use olaria_core::config::settings::{AutoSave, MapWidth, ScrollbarMode};
+use olaria_core::{
+    config::settings::{AutoSave, MapWidth, ScrollbarMode},
+    language::refactoring::Refactoring,
+};
 
 actions!([
     NewProject,
@@ -89,6 +92,11 @@ actions!([
     ShowCallHierarchy,
     ShowTypeHierarchy,
 ]);
+
+/// Editar › Refatorar (OLARIA-043), on the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct Refactor(pub Refactoring);
 
 /// One of the "Abas e Janelas" options, from the "Janela" menu until the Options screen exists.
 #[derive(Debug, Clone, PartialEq, Action)]
@@ -259,6 +267,7 @@ pub struct SetLanguageOption(pub LanguageOption);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageOption {
     SemanticColors,
+    PreviewRefactorings,
     Hints(olaria_core::language::options::HintDisplay),
     Hint(olaria_core::language::options::HintKind),
 }
@@ -301,6 +310,7 @@ pub enum Chord {
     ShowTaskList,
     QuickInfo,
     CallHierarchy,
+    Refactor(Refactoring),
 }
 
 impl Chord {
@@ -331,6 +341,7 @@ impl Chord {
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
             Self::CallHierarchy => Box::new(ShowCallHierarchy),
+            Self::Refactor(refactoring) => Box::new(Refactor(refactoring)),
             Self::QuickInfo => Box::new(input::ShowHover),
         }
     }
@@ -431,6 +442,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-home", PromotePreview, None),
         KeyBinding::new("ctrl-tab", PreviousUsedTab, None),
         // Only in the code: in the tree, F2 renames the file.
+        // The menus show the last one.
+        KeyBinding::new("ctrl-r ctrl-r", RenameSymbol, Some(CODE_EDITOR)),
         KeyBinding::new("f2", RenameSymbol, Some("Input")),
         KeyBinding::new("shift-f12", FindReferences, None),
         KeyBinding::new("shift-alt-f", FormatDocument, None),
@@ -534,6 +547,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-f12", GoToImplementation, code),
         KeyBinding::new("alt-home", GoToBase, code),
         KeyBinding::new("ctrl-k ctrl-t", ShowCallHierarchy, code),
+        KeyBinding::new("ctrl-r ctrl-m", Refactor(Refactoring::ExtractMethod), code),
+        KeyBinding::new("ctrl-r ctrl-i", Refactor(Refactoring::ExtractInterface), code),
+        KeyBinding::new("ctrl-r ctrl-e", Refactor(Refactoring::EncapsulateField), code),
         // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
         // kit uses them to select words, which Ctrl+Shift+←/→ still do).
         KeyBinding::new("shift-alt-left", base::actions::SelectLeft, code),

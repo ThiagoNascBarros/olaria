@@ -4,6 +4,7 @@ mod convert;
 mod insight;
 mod navigate;
 mod provider;
+mod refactor;
 
 use std::{
     collections::HashMap,
@@ -41,6 +42,7 @@ use convert::{file_edits, position_params, request, to_position_edit, to_problem
 use insight::{Insight, with_code_link};
 pub use navigate::Destination;
 use provider::Provider;
+pub use refactor::plan;
 
 const MAX_COMPLETIONS: usize = 100;
 /// How long renaming a file waits for the server to say which references change.
@@ -75,6 +77,8 @@ pub struct CSharp {
     client: Option<Arc<LspClient>>,
     status: LanguageStatus,
     documents: HashMap<PathBuf, OpenDocument>,
+    /// The file whose text at the server is, for a moment, that of a refactoring under way.
+    drafting: Option<PathBuf>,
     insight: Insight,
     _task: Task<()>,
 }
@@ -155,6 +159,7 @@ impl CSharp {
             client: None,
             status: if installed { LanguageStatus::Loading } else { LanguageStatus::Installing },
             documents: HashMap::new(),
+            drafting: None,
             insight: Insight::new(options),
             _task: task,
         }
@@ -256,6 +261,7 @@ impl CSharp {
             panel.set_reference_source(Some(provider.clone()));
             panel.set_signature_source(Some(provider.clone()));
             panel.set_semantic_source(Some(provider.clone()), cx);
+            panel.set_refactoring_source(Some(provider.clone()));
             let service = provider.service.clone();
             panel.set_navigable(Rc::new(move |cx| {
                 service.read_with(cx, |service, _| service.is_ready()).unwrap_or_default()
@@ -343,6 +349,13 @@ impl CSharp {
 
     /// Makes sure the server knows this text. Must come before any request about it.
     fn sync(&mut self, path: &Path, text: &str) {
+        // Late requests, such as the colors, must not take the draft away; it ends with a sync.
+        if self.drafting.as_deref() != Some(path) {
+            self.send(path, text);
+        }
+    }
+
+    fn send(&mut self, path: &Path, text: &str) {
         let Some(document) = self.documents.get_mut(path) else { return };
         if *document.sent == *text {
             return;

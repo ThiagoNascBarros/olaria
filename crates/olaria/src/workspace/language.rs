@@ -2,9 +2,7 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::{
-    App, AppContext as _, Context, Entity, SharedString, Window, component::WindowExt as _,
-};
+use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
 use olaria_core::{
     editing::{
         document::{Document, IfChanged},
@@ -15,7 +13,6 @@ use olaria_core::{
 
 use super::{Workspace, notify_error};
 use crate::{
-    dialogs::ask_text,
     integrations::language::{CSharp, FileEdits, LanguageEvent, LanguageStatus, OpenTexts},
     views::editor::{DocumentPanel, EditorView},
 };
@@ -112,35 +109,6 @@ impl Workspace {
         let active = self.editor()?.read(cx).active()?;
         let panel = active.read(cx).peeked_code(window, cx).unwrap_or_else(|| active.clone());
         Some((self.language.as_ref()?.0.clone(), panel))
-    }
-
-    pub(super) fn rename_symbol(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((language, panel)) = self.language_target(window, cx) else { return };
-        if window.has_active_dialog(cx) {
-            return;
-        }
-        let current = panel.read(cx).word_at_cursor(cx);
-        if current.is_empty() {
-            return;
-        }
-        cx.spawn_in(window, async move |this, cx| {
-            let title = format!("Renomear {current}");
-            let Some(name) = ask_text(title, "Renomear", current.clone(), cx).await else { return };
-            if name.is_empty() || name == current {
-                return;
-            }
-            let (request, before) = language.read_with(cx, |language, cx| {
-                (language.rename(&panel, name, cx), language.open_texts(cx))
-            });
-            let Some(request) = request else { return };
-            let result = request.await;
-            this.update_in(cx, |this, window, cx| match result {
-                Ok(edits) => this.apply_file_edits(edits, &before, window, cx),
-                Err(error) => notify_error(error.to_string(), window, cx),
-            })
-            .ok();
-        })
-        .detach();
     }
 
     pub(super) fn find_references(&mut self, window: &mut Window, cx: &mut Context<Self>) {

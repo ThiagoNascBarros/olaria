@@ -75,7 +75,7 @@ impl CSharp {
         self.status == LanguageStatus::Ready
     }
 
-    fn ready_client(&self) -> Option<Arc<LspClient>> {
+    pub(super) fn ready_client(&self) -> Option<Arc<LspClient>> {
         self.client.clone().filter(|_| self.is_ready())
     }
 

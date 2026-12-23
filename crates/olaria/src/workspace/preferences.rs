@@ -90,6 +90,11 @@ impl Workspace {
         MenuState {
             has_editor: self.screen == Screen::Editor,
             settings: self.settings.clone(),
+            refactorings: self
+                .editor()
+                .and_then(|editor| editor.read(cx).active())
+                .map(|panel| panel.read(cx).refactorings())
+                .unwrap_or_default(),
             runs_outside: self.editor().is_some_and(|editor| editor.read(cx).run_choice().outside),
             word_wrap: self
                 .editor()

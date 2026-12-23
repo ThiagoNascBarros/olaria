@@ -174,8 +174,8 @@ impl EditorView {
                 DocumentEvent::PeekPromoted(path, position) => {
                     cx.emit(EditorEvent::OpenAt(path.clone(), *position));
                 }
-                DocumentEvent::ApplyEdits(edits, before) => {
-                    cx.emit(EditorEvent::ApplyEdits(edits.clone(), before.clone()));
+                DocumentEvent::Refactor(request) => {
+                    cx.emit(EditorEvent::Refactor(request.clone()));
                 }
                 DocumentEvent::GutterClicked(line) if panel.read(cx).is_http() => {
                     cx.emit(EditorEvent::SendRequest(panel, *line));

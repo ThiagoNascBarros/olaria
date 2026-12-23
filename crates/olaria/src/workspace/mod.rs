@@ -26,6 +26,7 @@ mod packages;
 mod preferences;
 mod project_actions;
 mod project_properties;
+mod refactor;
 mod rename;
 mod render;
 mod replace;
@@ -358,9 +359,8 @@ impl Workspace {
             }
             EditorEvent::ConfigChosen => self.on_config_chosen(cx),
             EditorEvent::ConfigManager => self.show_config_manager(window, cx),
-            EditorEvent::ApplyEdits(edits, before) => {
-                self.apply_file_edits(edits.clone(), before, window, cx);
-            }
+            EditorEvent::Refactor(request) => self.on_refactor_request(request, window, cx),
+            EditorEvent::RefactorPreview(event) => self.on_refactor_preview(event, window, cx),
             EditorEvent::Search(query, scope) => self.search(editor, query.clone(), *scope, cx),
             EditorEvent::PreviewReplace { query, replacement, scope } => {
                 self.preview_replace(editor, query.clone(), replacement.clone(), *scope, cx);

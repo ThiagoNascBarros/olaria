@@ -54,24 +54,25 @@ fn read_sources(targets: &[Target], unsaved: &HashMap<PathBuf, String>) -> Vec<P
 
 impl Workspace {
     pub(super) fn definition_actions(root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        root.on_action(cx.listener(|this, _: &PeekDefinition, window, cx| {
-            this.peek_definition(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &GoToImplementation, window, cx| {
-            this.go_to_related(Destination::Implementation, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &GoToBase, window, cx| {
-            this.go_to_related(Destination::Base, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &GoToTypeDefinition, window, cx| {
-            this.go_to_related(Destination::TypeDefinition, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ShowCallHierarchy, window, cx| {
-            this.show_hierarchy(false, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ShowTypeHierarchy, window, cx| {
-            this.show_hierarchy(true, window, cx);
-        }))
+        Self::refactor_actions(root, cx)
+            .on_action(cx.listener(|this, _: &PeekDefinition, window, cx| {
+                this.peek_definition(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &GoToImplementation, window, cx| {
+                this.go_to_related(Destination::Implementation, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &GoToBase, window, cx| {
+                this.go_to_related(Destination::Base, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &GoToTypeDefinition, window, cx| {
+                this.go_to_related(Destination::TypeDefinition, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowCallHierarchy, window, cx| {
+                this.show_hierarchy(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowTypeHierarchy, window, cx| {
+                this.show_hierarchy(true, window, cx);
+            }))
     }
 
     /// Asks about the symbol at the cursor and hands over the places found. Problems and finding

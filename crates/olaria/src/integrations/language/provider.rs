@@ -16,19 +16,19 @@ use lsp_types::{
     Documentation, Hover, Location, LocationLink,
 };
 use olaria_core::{
-    language::csharp::path_to_uri,
+    language::{
+        edit_plan::{Operation, operations},
+        refactoring::Refactoring,
+    },
     protocol::rpc::{LspClient, RpcError},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::convert::{
-    file_edits, position_params, prepare_completions, request, utf16_offset, utf16_position,
-    word_start,
-};
-use super::{CSharp, FileEdits, cancellable};
+use super::convert::{position_params, prepare_completions, request, utf16_offset, word_start};
+use super::{CSharp, cancellable, refactor::code_action_params};
 use crate::integrations::snippets::Snippets;
 use crate::views::editor::{
-    DocumentEvent,
+    DocumentEvent, RefactorRequest,
     visuals::{Reference, ReferenceSource},
 };
 
@@ -233,14 +233,7 @@ impl CodeActionProvider for Provider {
     ) -> Task<Result<Vec<CodeAction>>> {
         let text = &state.read(cx).text().clone();
         let Some(client) = self.client(text, cx) else { return Task::ready(Ok(Vec::new())) };
-        let params = json!({
-            "textDocument": {"uri": path_to_uri(&self.path)},
-            "range": {
-                "start": utf16_position(text, range.start),
-                "end": utf16_position(text, range.end),
-            },
-            "context": {"diagnostics": []},
-        });
+        let params = code_action_params(&self.path, text, range);
         cx.spawn(async move |_| {
             let actions = request(&client, "textDocument/codeAction", params).await?;
             let mut actions: Vec<CodeAction> =
@@ -259,6 +252,21 @@ impl CodeActionProvider for Provider {
         window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<()>> {
+        // These do more than the server's edits: a new name to choose, a file for the interface.
+        let known = serde_json::to_value(&action)
+            .ok()
+            .and_then(|action| Refactoring::ALL.into_iter().find(|it| it.matches(&action)));
+        if let Some(refactoring) = known {
+            let open = self.service.read_with(cx, |service, _| {
+                service.documents.get(&self.path).map(|open| open.panel.clone())
+            });
+            let Some(panel) = open.ok().flatten() else { return Task::ready(Ok(())) };
+            return cx.spawn(async move |cx| {
+                panel.update(cx, |_, cx| {
+                    cx.emit(DocumentEvent::Refactor(RefactorRequest::Run(refactoring)));
+                })
+            });
+        }
         let window = window.window_handle();
         let provider = Self { service: self.service.clone(), path: self.path.clone() };
         // The kit calls this from inside an editor update, and reading it here would crash the
@@ -271,14 +279,18 @@ impl CodeActionProvider for Provider {
                 (provider.client(&text, cx), before.unwrap_or_default())
             });
             let Some(client) = client else { return Ok(()) };
+            let title = SharedString::from(action.title.clone());
             let result = resolve(&client, action).await;
             let problem = match result {
-                Ok(edits) if edits.is_empty() => "Esta ação não tem o que mudar aqui.".to_owned(),
-                Ok(edits) => {
+                Ok(operations) if operations.is_empty() => {
+                    "Esta ação não tem o que mudar aqui.".to_owned()
+                }
+                Ok(operations) => {
                     service.update(cx, |service, cx| {
                         let open = service.documents.get(path);
                         if let Some(panel) = open.and_then(|open| open.panel.upgrade()) {
-                            let event = DocumentEvent::ApplyEdits(edits, before);
+                            let event = RefactorRequest::Apply(title, operations, before);
+                            let event = DocumentEvent::Refactor(event);
                             panel.update(cx, |_, cx| cx.emit(event));
                         }
                     })?;
@@ -296,8 +308,8 @@ impl CodeActionProvider for Provider {
     }
 }
 
-/// Asks the server for the edits of a chosen action.
-pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<FileEdits> {
+/// Asks the server for what a chosen action changes.
+pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<Vec<Operation>> {
     let edit = match action.edit {
         Some(edit) => Some(edit),
         None => {
@@ -317,7 +329,8 @@ pub(super) async fn resolve(client: &LspClient, action: CodeAction) -> Result<Fi
             serde_json::from_value::<CodeAction>(resolved)?.edit
         }
     };
-    edit.map(file_edits).transpose().map(Option::unwrap_or_default)
+    let Some(edit) = edit else { return Ok(Vec::new()) };
+    Ok(operations(&serde_json::to_value(edit)?)?)
 }
 
 pub(super) fn has_nested(action: &CodeAction) -> bool {
