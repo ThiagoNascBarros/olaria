@@ -6,7 +6,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, Window,
     component::dock::{DockPlacement, panel_handle},
 };
-use olaria_core::vcs::git::{Branch, Repository, Status};
+use olaria_core::vcs::git::{Branch, Repository, Stash, Status};
 
 use super::{DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent};
 use crate::views::git_repository::GitRepositoryPanel;
@@ -17,6 +17,8 @@ pub struct GitSource {
     pub repository: Repository,
     /// From [`Repository::references_state`]. Starts with the commit that is checked out.
     pub state: String,
+    /// From [`Repository::index_state`]: what is staged.
+    pub index: String,
 }
 
 impl EditorView {
@@ -24,16 +26,22 @@ impl EditorView {
         &mut self,
         status: Option<Status>,
         branches: Vec<Branch>,
+        stashes: Vec<Stash>,
         source: Option<GitSource>,
         cx: &mut Context<Self>,
     ) {
-        self.git.update(cx, |git, cx| git.set(status, branches, cx));
+        self.git.update(cx, |git, cx| git.set(status, branches, stashes, cx));
         let head = |source: &Option<GitSource>| {
             source.as_ref().and_then(|it| it.state.lines().next().map(str::to_owned))
         };
         if head(&self.git_source) != head(&source) {
             for (panel, _) in &self.documents {
                 panel.update(cx, |panel, cx| panel.refresh_blame(Duration::ZERO, cx));
+            }
+        }
+        if self.git_source.as_ref().map(|it| &it.index) != source.as_ref().map(|it| &it.index) {
+            for (panel, _) in &self.documents {
+                panel.update(cx, |panel, cx| panel.load_index(cx));
             }
         }
         self.git_source = source;

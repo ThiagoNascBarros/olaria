@@ -11,22 +11,26 @@ use std::{
 mod blame;
 mod compare;
 mod graph;
+mod hunks;
 mod log;
 mod model;
 mod parse;
 mod refs;
 mod show;
+mod stash;
 #[cfg(test)]
 mod testing;
 
 pub use blame::{Blame, History};
 pub use compare::{Comparison, MAX_COMPARE_SIZE, Side, compare_files, count_changes};
 pub use graph::{Edge, Graph, GraphRow};
+pub use hunks::{Block, LineAction, Lines, blocks};
 pub use log::{LogEntry, LogMatch, LogQuery, LogScope};
 pub use model::*;
 use parse::{parse_branches, parse_log, parse_status};
 pub use refs::{LocalBranch, References, RemoteBranch, Tag};
 pub use show::CommitDetails;
+pub use stash::{Stash, StashScope};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
@@ -109,6 +113,13 @@ impl Repository {
     pub fn commit(&self, message: &str) -> Result<(), GitError> {
         let mut git = command(&self.root);
         git.args(["commit", "--file=-"]);
+        with_input(git, message.as_bytes()).map(drop)
+    }
+
+    /// Redoes the last commit with this message and what is staged.
+    pub fn amend(&self, message: &str) -> Result<(), GitError> {
+        let mut git = command(&self.root);
+        git.args(["commit", "--amend", "--allow-empty", "--file=-"]);
         with_input(git, message.as_bytes()).map(drop)
     }
 
@@ -202,13 +213,17 @@ impl Repository {
 
     /// Changes in a file, in patch format.
     pub fn diff(&self, change: &Change, staged: bool) -> Result<String, GitError> {
+        Ok(String::from_utf8_lossy(&self.diff_bytes(change, staged)?).into_owned())
+    }
+
+    fn diff_bytes(&self, change: &Change, staged: bool) -> Result<Vec<u8>, GitError> {
         if change.kind == ChangeKind::Untracked {
             let mut arguments = diff_arguments(&["diff", "--no-index"]);
             arguments.extend(["--".into(), "/dev/null".into(), change.path.clone().into()]);
             let output = command(&self.root).args(arguments).output().map_err(spawn_error)?;
             // With `--no-index`, exiting with 1 only means the files differ.
             return match output.status.code() {
-                Some(0 | 1) => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+                Some(0 | 1) => Ok(output.stdout),
                 _ => Err(GitError::Failed(message(&output))),
             };
         }
@@ -219,16 +234,31 @@ impl Repository {
         arguments.push("--".into());
         arguments.extend(change.original.clone().map(Into::into));
         arguments.push(change.path.clone().into());
-        Ok(String::from_utf8_lossy(&self.run(arguments)?).into_owned())
+        self.run(arguments)
+    }
+
+    /// The path of a file from the root of the repository.
+    fn relative(&self, path: &Path) -> Option<PathBuf> {
+        if let Ok(relative) = path.strip_prefix(&self.root) {
+            return Some(relative.to_path_buf());
+        }
+        let canonical = path.canonicalize().ok()?;
+        canonical.strip_prefix(&self.root).ok().map(Path::to_path_buf)
     }
 
     /// The file as it is in the last commit; `None` when Git does not track it.
     pub fn head_text(&self, path: &Path) -> Result<Option<String>, GitError> {
-        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        let relative =
-            path.strip_prefix(&self.root).or_else(|_| canonical.strip_prefix(&self.root));
-        let Ok(relative) = relative else { return Ok(None) };
-        let spec = format!("HEAD:{}", relative.to_string_lossy());
+        self.text_at("HEAD", path)
+    }
+
+    /// The file as it is staged, or as in the last commit when it is not.
+    pub fn index_text(&self, path: &Path) -> Result<Option<String>, GitError> {
+        self.text_at("", path)
+    }
+
+    fn text_at(&self, version: &str, path: &Path) -> Result<Option<String>, GitError> {
+        let Some(relative) = self.relative(path) else { return Ok(None) };
+        let spec = format!("{version}:{}", relative.to_string_lossy());
         let output = command(&self.root).args(["show", "--end-of-options", &spec]).output();
         match output {
             Ok(output) if output.status.success() => {
@@ -237,6 +267,22 @@ impl Repository {
             Ok(_) => Ok(None),
             Err(error) => Err(spawn_error(error)),
         }
+    }
+
+    /// Changes whenever something is staged or unstaged.
+    pub fn index_state(&self) -> Result<String, GitError> {
+        let output = self.run(["rev-parse", "--git-path", "index"])?;
+        let path = output.strip_suffix(b"\n").unwrap_or(&output);
+        // Before the first `git add` there is no index.
+        let file = std::fs::metadata(self.root.join(OsStr::from_bytes(path))).ok();
+        Ok(file
+            .map_or_else(String::new, |file| format!("{:?} {}", file.modified().ok(), file.len())))
+    }
+
+    /// The whole message of the last commit.
+    pub fn last_message(&self) -> Result<String, GitError> {
+        let output = self.run(["log", "--max-count=1", "--format=%B"])?;
+        Ok(String::from_utf8_lossy(&output).trim().to_owned())
     }
 
     /// Changes a commit introduced.
@@ -477,5 +523,25 @@ mod tests {
     fn folder_without_repository_is_not_an_error() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Repository::find(dir.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn the_last_commit_can_be_redone() {
+        let sandbox = testing::Sandbox::new();
+        let git = &sandbox.repository;
+        sandbox.commit("a.cs", "um\n", "Início");
+        sandbox.commit("a.cs", "dois\n", "Dois\n\nCorpo");
+        assert_eq!(git.last_message().unwrap(), "Dois\n\nCorpo");
+        let before = git.index_state().unwrap();
+        sandbox.write("a.cs", "dois e meio\n");
+        git.stage(&["a.cs".into()]).unwrap();
+        assert_ne!(git.index_state().unwrap(), before);
+        let file = sandbox.path().join("a.cs");
+        assert_eq!(git.index_text(&file).unwrap().as_deref(), Some("dois e meio\n"));
+        assert_eq!(git.head_text(&file).unwrap().as_deref(), Some("dois\n"));
+        git.amend("Dois e meio").unwrap();
+        let subjects: Vec<_> = git.log(10).unwrap().into_iter().map(|it| it.subject).collect();
+        assert_eq!(subjects, ["Dois e meio", "Início"]);
+        assert_eq!(git.head_text(&file).unwrap().as_deref(), Some("dois e meio\n"));
     }
 }

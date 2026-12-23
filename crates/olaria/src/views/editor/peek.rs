@@ -538,6 +538,7 @@ impl DocumentPanel {
     ) -> Option<Entity<PeekView>> {
         let line = self.cursor(cx).0 - 1;
         let line_height = self.editor.read(cx).line_height()?;
+        self.close_change(window, cx);
         self.close_breakpoint_settings(window, cx);
         let visuals = self.visual_options().clone();
         let view = cx.new(|cx| PeekView::new(&visuals, line_height, cx));
@@ -564,6 +565,7 @@ impl DocumentPanel {
     pub(super) fn make_room(&self, cx: &mut Context<Self>) {
         let mut inlays: Vec<_> = self.peek.iter().map(|peek| (peek.line as usize, ROWS)).collect();
         inlays.extend(self.strip.iter().map(|strip| (strip.line, strip.rows)));
+        inlays.extend(self.changes.peek.iter().map(|peek| (peek.line(), peek.rows)));
         let lenses = self.lens.lines();
         let room = (!inlays.is_empty() || !lenses.is_empty()).then_some(Room { inlays, lenses });
         self.editor.update(cx, |editor, cx| {
@@ -608,7 +610,12 @@ impl DocumentPanel {
             let top = padding + height * row as f32 + editor.scroll_offset().y;
             Some((top, height * rows as f32, view))
         };
-        let places = [peek, strip].into_iter().flatten().filter_map(place);
+        let change = self
+            .changes
+            .peek
+            .as_ref()
+            .map(|peek| (peek.line(), peek.rows, peek.view.clone().into()));
+        let places = [peek, strip, change].into_iter().flatten().filter_map(place);
         layer.children(places.map(|(top, height, view)| {
             // Clear of the scrollbar.
             div().absolute().top(top).h(height).left_0().right(ui(SCROLLBAR)).child(view)
@@ -635,6 +642,7 @@ impl DocumentPanel {
     ) {
         let Some(line_height) = self.editor.read(cx).line_height() else { return };
         self.close_peek(window, cx);
+        self.close_change(window, cx);
         let rows = (ui_px(breakpoint_settings::HEIGHT, cx) / line_height).ceil() as usize;
         let view = cx.new(|cx| BreakpointSettings::new(debugger.clone(), point, window, cx));
         let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {

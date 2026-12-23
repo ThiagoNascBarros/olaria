@@ -135,6 +135,8 @@ actions!([
     NextReference,
     PreviousReference,
     ToggleWordWrap,
+    NextChange,
+    PreviousChange,
     ToggleDefaultWordWrap,
     ToggleWhitespace,
     ToggleWrapGlyphs,
@@ -576,6 +578,8 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-e ctrl-w", ToggleWordWrap, Some("Input")),
         KeyBinding::new("alt-z", ToggleWordWrap, Some("Input")),
+        KeyBinding::new("alt-f5", NextChange, None),
+        KeyBinding::new("shift-alt-f5", PreviousChange, None),
         KeyBinding::new("ctrl-r ctrl-w", ToggleWhitespace, Some("Input")),
         KeyBinding::new("ctrl-]", GoToMatchingBrace, Some("Input")),
         KeyBinding::new("ctrl-[", NoAction, Some("Input")),

@@ -127,8 +127,18 @@ pub struct EditorColors {
     pub wrap_glyph: Hsla,
     /// Marks on the scrollbar (OLARIA-035).
     pub overview: OverviewColors,
+    /// Changes since the staged version, in the margin (OLARIA-058).
+    pub changes: ChangeColors,
     /// Blocks of the map: keyword, type, comment, string, number and other text.
     pub minimap: [Hsla; 6],
+}
+
+/// Bars in the margin, as in Visual Studio.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChangeColors {
+    pub added: Hsla,
+    pub modified: Hsla,
+    pub deleted: Hsla,
 }
 
 /// Colors of the marks on the scrollbar, as in Visual Studio's enhanced scrollbar.
@@ -183,6 +193,11 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
             guide: hex(0x4A4945FF),
             trailing: hex(0xF0605A40),
             wrap_glyph: hex(0x75726AFF),
+            changes: ChangeColors {
+                added: hex(0x6CC26EFF),
+                modified: hex(0x4A90D9FF),
+                deleted: hex(0xF0605AFF),
+            },
             overview: OverviewColors {
                 unsaved: hex(0xE5C07BFF),
                 git: hex(0x4A90D9FF),
@@ -212,6 +227,11 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
             guide: hex(0xD1CEC1FF),
             trailing: hex(0xB3261E30),
             wrap_glyph: hex(0x9A968AFF),
+            changes: ChangeColors {
+                added: hex(0x2E8B3DFF),
+                modified: hex(0x0B66BFFF),
+                deleted: hex(0xC50F1FFF),
+            },
             overview: OverviewColors {
                 unsaved: hex(0xD4A017FF),
                 git: hex(0x0B66BFFF),
