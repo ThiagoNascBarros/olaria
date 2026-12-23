@@ -35,6 +35,10 @@ impl Workspace {
             return;
         }
         theme::apply(&self.settings, window, cx);
+        if let Some((language, _)) = &self.language {
+            let options = self.settings.language.clone();
+            language.update(cx, |language, cx| language.set_options(options, cx));
+        }
         if let Some(editor) = self.editor().cloned() {
             let settings = self.settings.clone();
             let ratio = f32::from(settings.app_scale) / f32::from(before.app_scale.max(1));

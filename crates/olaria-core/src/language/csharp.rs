@@ -67,6 +67,9 @@ pub fn initialize_params(root: &Path) -> Value {
         "capabilities": {
             "workspace": {
                 "configuration": true,
+                "didChangeConfiguration": {"dynamicRegistration": true},
+                "inlayHint": {"refreshSupport": true},
+                "semanticTokens": {"refreshSupport": true},
                 "diagnostics": {"refreshSupport": true},
                 "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]},
                 // Without dynamic registration, the server itself watches the project files.
@@ -88,6 +91,22 @@ pub fn initialize_params(root: &Path) -> Value {
                     "resolveSupport": {"properties": ["documentation", "detail", "textEdit"]},
                 }},
                 "hover": {"contentFormat": ["markdown", "plaintext"]},
+                "signatureHelp": {
+                    "contextSupport": true,
+                    "signatureInformation": {
+                        "documentationFormat": ["markdown", "plaintext"],
+                        "parameterInformation": {"labelOffsetSupport": true},
+                        "activeParameterSupport": true,
+                    },
+                },
+                "inlayHint": {"dynamicRegistration": false},
+                "semanticTokens": {
+                    "requests": {"range": true, "full": false},
+                    "tokenTypes": [],
+                    "tokenModifiers": ["static", "deprecated", "ReassignedVariable"],
+                    "formats": ["relative"],
+                    "augmentsSyntaxTokens": true,
+                },
                 "definition": {"linkSupport": false},
                 "rename": {"prepareSupport": false},
                 "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},

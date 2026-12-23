@@ -11,11 +11,11 @@ use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     App, AppContext as _, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement as _, Pixels, Point, Render, ScrollEvent, SharedString, Styled as _,
-    Subscription, Window, canvas,
+    InteractiveElement as _, IntoElement, KeyUpEvent, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
+    SharedString, Styled as _, Subscription, Window, canvas,
     component::{
-        ActiveTheme as _, Icon, Sizable as _,
+        ActiveTheme as _, Icon, Sizable as _, Theme,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
@@ -50,15 +50,17 @@ use super::{
     QuickScope, guides,
     multi_edit::CursorMemory,
     response::SendMarks,
+    semantic::SemanticState,
+    signature_help::SignatureState,
     split::Split,
     visuals::{SCAN_DELAY, Visuals},
 };
 use crate::{
     actions::{
         CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext, FindPrevious,
-        GoToMatchingBrace, HideSelection, NextReference, PreviousReference, StopHidingCurrent,
-        StopOutlining, ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion,
-        ToggleWordWrap,
+        GoToMatchingBrace, HideSelection, HoldInlayHints, NextReference, PreviousReference,
+        StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
+        ToggleOutliningExpansion, ToggleWordWrap,
     },
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
@@ -91,6 +93,8 @@ pub enum DocumentEvent {
     FindElsewhere(FindElsewhere),
     /// The cursor moved, by typing, a click or a command.
     CursorMoved,
+    /// `Alt+F1` was pressed or released: the inlay hints show while it is held.
+    HoldHints(bool),
     /// "Prévia lado a lado" of a Markdown file.
     MarkdownPreview,
     /// An edit replaced `removed` lines from `line` (starting at 0) with `added` lines.
@@ -155,7 +159,11 @@ pub struct DocumentPanel {
     snippet_popup: Option<snippets::SnippetPopup>,
     /// The JSON, YAML, XML or Markdown editor of the file and the bar above the text.
     data: Option<data::DataParts>,
-    _subscriptions: [Subscription; 2],
+    pub(super) semantic: SemanticState,
+    pub(super) signature: SignatureState,
+    /// `Alt+F1` is down in this tab.
+    holding_hints: bool,
+    _subscriptions: [Subscription; 3],
 }
 
 /// How the document's tab looks and behaves.
@@ -202,6 +210,8 @@ impl DocumentPanel {
                         cx.emit(DocumentEvent::Promoted);
                     }
                     this.schedule_scan(SCAN_DELAY, cx);
+                    this.semantic_after_edit(cx);
+                    this.signature_after_edit(cx);
                     this.schedule_outline(cx);
                     this.report_lines_changed(cx);
                     this.update_dirty(cx);
@@ -211,16 +221,22 @@ impl DocumentPanel {
                     cx.emit(DocumentEvent::Edited);
                 }
                 InputEvent::Focus => cx.emit(DocumentEvent::Activated),
-                InputEvent::Blur | InputEvent::PressEnter { .. } => {}
+                InputEvent::Blur => {
+                    this.close_signature(cx);
+                    this.hold_hints(false, cx);
+                }
+                InputEvent::PressEnter { .. } => {}
             }),
             // There is no cursor event; the editor only reports that something changed.
             cx.observe(&editor, |this, _, cx| {
                 this.on_editor_notified(cx);
+                this.semantic_after_scroll(cx);
                 this.update_cursor_mark(cx);
                 this.sync_fold_candidates(cx);
                 this.report_folds(cx);
                 cx.notify();
             }),
+            cx.observe_global::<Theme>(|this, cx| this.refresh_semantic(cx)),
         ];
         let overview = overview::Overview::new(&editor, cx);
         let mut this = Self {
@@ -240,6 +256,9 @@ impl DocumentPanel {
             snippet: None,
             snippet_popup: None,
             data: None,
+            semantic: SemanticState::new(),
+            signature: SignatureState::new(saved.len()),
+            holding_hints: false,
             document,
             editor,
             saved,
@@ -606,6 +625,13 @@ impl DocumentPanel {
             })
     }
 
+    /// `Alt+F1` shows the inlay hints while held.
+    fn hold_hints(&mut self, holding: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.holding_hints, holding) != holding {
+            cx.emit(DocumentEvent::HoldHints(holding));
+        }
+    }
+
     fn update_dirty(&mut self, cx: &mut Context<Self>) {
         let rope = self.editor.read(cx).text();
         self.dirty = rope.len() != self.saved.len() || *rope != *self.saved;
@@ -707,10 +733,25 @@ impl Render for DocumentPanel {
         let root = self.on_advanced_actions(v_flex(), cx);
         let root = self.on_snippet_actions(root, cx);
         let root = self.on_data_actions(root, cx);
+        let root = self.on_signature_actions(root, cx);
         let popup = self.render_snippet_popup(cx);
+        let signature = self.render_signature(cx);
+        let context = format!("{} {}", self.snippet_key_context(), self.signature_key_context(cx));
         root.size_full()
-            .key_context(self.snippet_key_context())
+            .key_context(context.trim_end())
             .children(popup)
+            .children(signature)
+            .on_action(cx.listener(|this, _: &HoldInlayHints, _, cx| this.hold_hints(true, cx)))
+            .on_key_up(cx.listener(|this, event: &KeyUpEvent, _, cx| {
+                if event.keystroke.key == "f1" {
+                    this.hold_hints(false, cx);
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
+                if !event.modifiers.alt {
+                    this.hold_hints(false, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &input::Search, window, cx| {
                 this.open_quick_find(false, window, cx);
             }))

@@ -1,5 +1,7 @@
 //! What each menu shows.
 
+mod language;
+
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
@@ -199,7 +201,7 @@ fn bookmarks(enabled: bool, blue: Hsla) -> Vec<Entry> {
     ]
 }
 
-/// Editar › IntelliSense: the snippet commands, whose shortcuts are chords.
+/// Editar › IntelliSense: what the server knows, and the snippet commands with chord shortcuts.
 fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
     let chord = |label: &str, keys: &str, chord| Entry::Chord {
         icon: AppIcon::Snippet,
@@ -210,6 +212,23 @@ fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
         disabled: !enabled,
     };
     vec![
+        Entry::Chord {
+            icon: AppIcon::Info,
+            color: teal,
+            label: "Informações Rápidas".into(),
+            keys: "Ctrl+K, Ctrl+I".into(),
+            action: Box::new(MenuChord(Chord::QuickInfo)),
+            disabled: !enabled,
+        },
+        Entry::Item {
+            icon: AppIcon::Info,
+            color: teal,
+            label: "Informações de Parâmetro".into(),
+            action: Box::new(ShowParameterInfo),
+            checked: false,
+            disabled: !enabled,
+        },
+        Entry::Separator,
         chord("Inserir trecho...", "Ctrl+K, Ctrl+X", Chord::InsertSnippet),
         chord("Envolver com...", "Ctrl+K, Ctrl+S", Chord::SurroundWith),
     ]
@@ -325,6 +344,20 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
     ];
     // Until the Options screen exists, the editor options live in Ferramentas.
     let editor_options = vec![
+        submenu(
+            AppIcon::Info,
+            teal,
+            "C#: dicas embutidas".into(),
+            language::inlay_hint_entries(&state.settings.language.inlay_hints, gray),
+        ),
+        option(
+            AppIcon::Braces,
+            teal,
+            "C#: cores semânticas",
+            Box::new(SetLanguageOption(LanguageOption::SemanticColors)),
+            state.settings.language.semantic_colors,
+        ),
+        line(),
         option(
             AppIcon::TextWrap,
             blue,

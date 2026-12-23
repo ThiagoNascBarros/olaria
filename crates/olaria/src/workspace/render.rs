@@ -228,7 +228,10 @@ impl Render for Workspace {
             .when(self.screen == Screen::Editor, |root| {
                 Self::compare_actions(
                     Self::mark_actions(
-                        Self::editor_actions(Self::window_actions(root, cx), cx),
+                        Self::editor_actions(
+                            Self::language_option_actions(Self::window_actions(root, cx), cx),
+                            cx,
+                        ),
                         cx,
                     ),
                     cx,

@@ -65,28 +65,41 @@ impl LineDecorationProvider for Marks {
     }
 }
 
-/// Variable values inline in the code, while the program is stopped.
+/// Variable values inline in the code, while the program is stopped, with the hints of the
+/// language.
 pub(super) struct Values {
     pub(super) debugger: WeakEntity<Debugger>,
     pub(super) panel: WeakEntity<DocumentPanel>,
     pub(super) inner: Option<Rc<dyn HoverProvider>>,
+    pub(super) hints: Option<Rc<dyn InlayHintProvider>>,
 }
 
 impl InlayHintProvider for Values {
     fn inlay_hints(
         &self,
         text: &Rope,
-        _: Range<usize>,
-        _: &mut Window,
+        range: Range<usize>,
+        window: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<Vec<InlayHint>>> {
-        let Some(path) = document_path(&self.panel, cx) else {
-            return Task::ready(Ok(Vec::new()));
-        };
-        let Some(debugger) = self.debugger.upgrade() else { return Task::ready(Ok(Vec::new())) };
-        let Some(stopped) = debugger.read(cx).stopped() else { return Task::ready(Ok(Vec::new())) };
+        let values = self.value_hints(text, cx);
+        let Some(hints) = &self.hints else { return Task::ready(Ok(values)) };
+        let hints = hints.inlay_hints(text, range, window, cx);
+        cx.spawn(async move |_| {
+            let mut hints = hints.await.unwrap_or_default();
+            hints.extend(values);
+            Ok(hints)
+        })
+    }
+}
+
+impl Values {
+    fn value_hints(&self, text: &Rope, cx: &App) -> Vec<InlayHint> {
+        let Some(path) = document_path(&self.panel, cx) else { return Vec::new() };
+        let Some(debugger) = self.debugger.upgrade() else { return Vec::new() };
+        let Some(stopped) = debugger.read(cx).stopped() else { return Vec::new() };
         let Some((_, line)) = stopped.location().filter(|(at, _)| *at == path) else {
-            return Task::ready(Ok(Vec::new()));
+            return Vec::new();
         };
         let source = text.to_string();
         let hints = inline_values(&source, *line as usize, &stopped.locals);
@@ -100,7 +113,7 @@ impl InlayHintProvider for Values {
             padding_right: None,
             data: None,
         });
-        Task::ready(Ok(hints.collect()))
+        hints.collect()
     }
 }
 
