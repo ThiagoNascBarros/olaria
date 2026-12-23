@@ -31,6 +31,8 @@ pub struct Session {
     pub unloaded: Vec<PathBuf>,
     /// "Mostrar projetos descarregados" of a solution filter.
     pub show_unloaded: bool,
+    /// The bookmarks of the solution, with their folders.
+    pub bookmarks: crate::editing::bookmarks::Bookmarks,
 }
 
 impl Session {
@@ -46,6 +48,7 @@ impl Session {
         self.run.project.iter_mut().for_each(moved);
         self.unloaded.iter_mut().for_each(moved);
         self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
+        self.bookmarks.remap_paths(from, to);
         if let Some(layout) = &mut self.layout {
             layout.remap_paths(from, to);
         }
@@ -56,6 +59,7 @@ impl Session {
         self.documents.retain(|document| !document.path.starts_with(path));
         self.active = self.active.take().filter(|active| !active.starts_with(path));
         self.breakpoints.retain(|point| !point.path.starts_with(path));
+        self.bookmarks.forget_under(path);
         if let Some(layout) = &mut self.layout {
             layout.forget_under(path);
         }
