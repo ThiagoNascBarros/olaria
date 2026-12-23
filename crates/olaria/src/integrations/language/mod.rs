@@ -1,6 +1,7 @@
 //! Connects the editor to the C# server: completions, navigation, errors and refactoring.
 
 mod convert;
+mod insight;
 mod provider;
 
 use std::{
@@ -26,6 +27,7 @@ use olaria_core::{
     editing::edits::PositionEdit,
     language::{
         csharp::{self, RoslynServer, path_to_uri, uri_to_path},
+        options::LanguageOptions,
         problem::Problem,
     },
     navigation::{Symbol, symbols},
@@ -35,6 +37,7 @@ use serde_json::{Value, json};
 
 use crate::views::editor::{DocumentEvent, DocumentPanel};
 use convert::{file_edits, position_params, request, to_position_edit, to_problem};
+use insight::{Insight, with_code_link};
 use provider::Provider;
 
 const MAX_COMPLETIONS: usize = 100;
@@ -70,6 +73,7 @@ pub struct CSharp {
     client: Option<Arc<LspClient>>,
     status: LanguageStatus,
     documents: HashMap<PathBuf, OpenDocument>,
+    insight: Insight,
     _task: Task<()>,
 }
 
@@ -77,7 +81,13 @@ impl EventEmitter<LanguageEvent> for CSharp {}
 
 impl CSharp {
     /// Installs the server if needed and loads the solution into it.
-    pub fn new(solution: Solution, dotnet: Dotnet, dirs: &AppDirs, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        solution: Solution,
+        dotnet: Dotnet,
+        dirs: &AppDirs,
+        options: LanguageOptions,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let server = RoslynServer::new(&dirs.tools_dir());
         let installed = server.is_installed();
         let state = dirs.state.clone();
@@ -117,12 +127,16 @@ impl CSharp {
             let initializing =
                 request(&client, "initialize", csharp::initialize_params(&solution.root));
             match initializing.await {
-                Ok(_) => {
+                Ok(initialized) => {
                     client.notify("initialized", json!({}));
                     if let Some((method, params)) = opening {
                         client.notify(method, params);
                     }
-                    this.update(cx, |this, cx| this.connected(client, cx)).ok();
+                    this.update(cx, |this, cx| {
+                        this.insight.connected(&initialized);
+                        this.connected(client, cx);
+                    })
+                    .ok();
                 }
                 Err(error) => {
                     this.update(cx, |this, cx| this.fail(error.to_string(), cx)).ok();
@@ -139,6 +153,7 @@ impl CSharp {
             client: None,
             status: if installed { LanguageStatus::Loading } else { LanguageStatus::Installing },
             documents: HashMap::new(),
+            insight: Insight::new(options),
             _task: task,
         }
     }
@@ -185,10 +200,14 @@ impl CSharp {
             Incoming::Notification { method, params } => self.on_notification(&method, &params, cx),
             Incoming::Request { id, method, params } => {
                 let result = match method.as_str() {
-                    // No preference for any of the items: the server's default applies.
-                    "workspace/configuration" => {
-                        let items = params["items"].as_array().map_or(0, Vec::len);
-                        json!(vec![Value::Null; items])
+                    "workspace/configuration" => self.insight.configuration(&params),
+                    "workspace/inlayHint/refresh" => {
+                        self.refresh_hints(cx);
+                        Value::Null
+                    }
+                    "workspace/semanticTokens/refresh" => {
+                        self.refresh_colors(cx);
+                        Value::Null
                     }
                     "workspace/diagnostic/refresh" => {
                         self.refresh_all(cx);
@@ -231,12 +250,17 @@ impl CSharp {
         }
         let provider = Rc::new(Provider { service: cx.weak_entity(), path: path.clone() });
         let show_document = panel.downgrade();
-        panel.update(cx, |panel, _| panel.set_reference_source(Some(provider.clone())));
+        panel.update(cx, |panel, cx| {
+            panel.set_reference_source(Some(provider.clone()));
+            panel.set_signature_source(Some(provider.clone()));
+            panel.set_semantic_source(Some(provider.clone()), cx);
+        });
         panel.read(cx).editor().clone().update(cx, |editor, _| {
             let lsp = editor.lsp_mut();
             lsp.completion_provider = Some(provider.clone());
             lsp.hover_provider = Some(provider.clone());
             lsp.definition_provider = Some(provider.clone());
+            lsp.inlay_hint_provider = Some(provider.clone());
             lsp.code_action_providers = vec![provider];
             lsp.show_document = Some(Rc::new(move |params, _, cx| {
                 let Some(path) = uri_to_path(params.uri.as_str()) else { return false };
@@ -251,10 +275,10 @@ impl CSharp {
         let subscriptions = [
             cx.subscribe(panel, {
                 let path = path.clone();
-                move |this, panel, event: &DocumentEvent, cx| {
-                    if matches!(event, DocumentEvent::Edited) {
-                        this.on_edited(&path, &panel, cx);
-                    }
+                move |this, panel, event: &DocumentEvent, cx| match event {
+                    DocumentEvent::Edited => this.on_edited(&path, &panel, cx),
+                    DocumentEvent::HoldHints(held) => this.hold_hints(*held, cx),
+                    _ => {}
                 }
             }),
             cx.observe_release(panel, {
@@ -372,7 +396,14 @@ impl CSharp {
         });
         document.problems = items.iter().map(|item| to_problem(path, item)).collect();
         if let Some(panel) = document.panel.upgrade() {
-            panel.update(cx, |panel, cx| panel.set_diagnostics(items, cx));
+            let items = items.into_iter().map(with_code_link).collect();
+            panel.update(cx, |panel, cx| {
+                panel.set_diagnostics(items, cx);
+                // Until it checks the file, Roslyn does not tell the project's own types apart, and
+                // has no hints for calls to them.
+                panel.refresh_semantic(cx);
+                panel.editor().clone().update(cx, |editor, cx| editor.refresh(cx));
+            });
         }
         cx.emit(LanguageEvent::Problems);
     }

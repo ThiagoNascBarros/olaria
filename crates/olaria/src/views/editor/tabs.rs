@@ -153,6 +153,8 @@ impl EditorView {
                 }
                 DocumentEvent::Zoom(larger) => cx.emit(EditorEvent::Zoom(*larger)),
                 DocumentEvent::Promoted | DocumentEvent::FoldsChanged => cx.notify(),
+                // The C# service listens to it.
+                DocumentEvent::HoldHints(_) => {}
                 DocumentEvent::FindElsewhere(next) => {
                     cx.emit(EditorEvent::FindElsewhere(panel, next.clone()));
                 }

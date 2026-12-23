@@ -24,7 +24,8 @@ impl Workspace {
     pub(super) fn start_language(&mut self, editor: &Entity<EditorView>, cx: &mut Context<Self>) {
         let solution = editor.read(cx).solution().clone();
         let dotnet = self.language_dotnet(cx);
-        let language = cx.new(|cx| CSharp::new(solution, dotnet, &self.dirs, cx));
+        let options = self.settings.language.clone();
+        let language = cx.new(|cx| CSharp::new(solution, dotnet, &self.dirs, options, cx));
         let editor = editor.downgrade();
         let subscriptions = [
             cx.observe(&language, {

@@ -14,6 +14,7 @@ mod files;
 mod git;
 mod go_to_all;
 mod language;
+mod language_options;
 mod marks;
 mod moving;
 mod navigation;

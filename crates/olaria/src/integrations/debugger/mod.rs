@@ -252,7 +252,8 @@ impl Debugger {
             editor.create_line_decorations_collection(Rc::new(marks), cx);
             let lsp = editor.lsp_mut();
             let inner = lsp.hover_provider.take();
-            let values = Rc::new(Values { debugger, panel: panel.clone(), inner });
+            let hints = lsp.inlay_hint_provider.take();
+            let values = Rc::new(Values { debugger, panel: panel.clone(), inner, hints });
             lsp.hover_provider = Some(values.clone());
             lsp.inlay_hint_provider = Some(values);
             editor.text().clone()

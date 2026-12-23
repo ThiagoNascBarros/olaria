@@ -25,7 +25,7 @@ use super::convert::{
     file_edits, position_params, prepare_completions, request, utf16_offset, utf16_position,
     word_start,
 };
-use super::{CSharp, FileEdits};
+use super::{CSharp, FileEdits, cancellable};
 use crate::integrations::snippets::Snippets;
 use crate::views::editor::{
     DocumentEvent,
@@ -40,7 +40,7 @@ pub(super) struct Provider {
 impl Provider {
     /// The server, already holding the file's current text. The editor makes requests before announcing
     /// that the text changed, and the response would be about the previous text.
-    fn client(&self, text: &Rope, cx: &mut App) -> Option<Arc<LspClient>> {
+    pub(super) fn client(&self, text: &Rope, cx: &mut App) -> Option<Arc<LspClient>> {
         let text = text.to_string();
         self.service
             .update(cx, |service, _| {
@@ -50,7 +50,8 @@ impl Provider {
             .ok()?
     }
 
-    fn ask(
+    /// Dropping the future before the answer cancels the request.
+    pub(super) fn ask(
         &self,
         method: &str,
         text: &Rope,
@@ -58,7 +59,7 @@ impl Provider {
         cx: &mut App,
     ) -> Option<impl Future<Output = Result<Value, RpcError>> + use<>> {
         let params = position_params(&self.path, text, offset);
-        Some(request(&*self.client(text, cx)?, method, params))
+        Some(cancellable(self.client(text, cx)?, method, params))
     }
 }
 

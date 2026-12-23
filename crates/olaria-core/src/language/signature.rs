@@ -47,14 +47,12 @@ impl SignatureHelp {
         self.selected = (self.selected + if forward { 1 } else { count - 1 }) % count;
     }
 
-    /// Keeps the overload the user chose with the arrows while they type the same call.
-    pub fn keep_choice(&mut self, before: &Self) {
+    /// Whether `other` has the same overloads, only with another parameter being typed.
+    pub fn is_same_call(&self, other: &Self) -> bool {
         let labels = |help: &Self| -> Vec<String> {
             help.signatures.iter().map(|signature| signature.label.clone()).collect()
         };
-        if labels(self) == labels(before) {
-            self.selected = before.selected;
-        }
+        labels(self) == labels(other)
     }
 }
 
@@ -310,20 +308,21 @@ mod tests {
     }
 
     #[test]
-    fn the_arrows_go_around_and_the_choice_survives_typing() {
+    fn the_arrows_go_around() {
         let mut help = SignatureHelp::parse(&roslyn()).unwrap();
         help.step(true);
         assert_eq!(help.selected, 0);
         help.step(false);
         assert_eq!(help.selected, 1);
-        help.step(true);
+    }
 
-        let mut typed = SignatureHelp::parse(&roslyn()).unwrap();
-        typed.keep_choice(&help);
-        assert_eq!(typed.selected, 0);
-        let mut other =
-            SignatureHelp::parse(&json!({"signatures": [{"label": "void A()"}]})).unwrap();
-        other.keep_choice(&help);
-        assert_eq!(other.selected, 0);
+    #[test]
+    fn typing_the_next_argument_is_the_same_call() {
+        let help = SignatureHelp::parse(&roslyn()).unwrap();
+        let mut before = roslyn();
+        before["activeParameter"] = json!(0);
+        assert!(help.is_same_call(&SignatureHelp::parse(&before).unwrap()));
+        let other = SignatureHelp::parse(&json!({"signatures": [{"label": "void A()"}]}));
+        assert!(!help.is_same_call(&other.unwrap()));
     }
 }

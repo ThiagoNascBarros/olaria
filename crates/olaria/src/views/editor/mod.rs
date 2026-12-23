@@ -27,6 +27,8 @@ mod replace_preview;
 mod response;
 mod run_options;
 mod sdk_picker;
+pub mod semantic;
+pub mod signature_help;
 mod snippet_list;
 pub mod snippet_manager;
 pub mod solution_packages;

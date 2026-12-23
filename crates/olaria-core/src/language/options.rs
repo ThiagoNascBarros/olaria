@@ -72,6 +72,40 @@ impl Default for InlayHintOptions {
     }
 }
 
+/// One box of the inlay hint options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintKind {
+    LiteralParameters,
+    ObjectCreationParameters,
+    IndexerParameters,
+    OtherParameters,
+    SuppressDifferOnlyBySuffix,
+    SuppressMatchMethodIntent,
+    SuppressMatchArgumentName,
+    VariableTypes,
+    LambdaParameterTypes,
+    ImplicitObjectCreation,
+    CollectionExpressions,
+}
+
+impl InlayHintOptions {
+    pub fn kind_mut(&mut self, kind: HintKind) -> &mut bool {
+        match kind {
+            HintKind::LiteralParameters => &mut self.literal_parameters,
+            HintKind::ObjectCreationParameters => &mut self.object_creation_parameters,
+            HintKind::IndexerParameters => &mut self.indexer_parameters,
+            HintKind::OtherParameters => &mut self.other_parameters,
+            HintKind::SuppressDifferOnlyBySuffix => &mut self.suppress_differ_only_by_suffix,
+            HintKind::SuppressMatchMethodIntent => &mut self.suppress_match_method_intent,
+            HintKind::SuppressMatchArgumentName => &mut self.suppress_match_argument_name,
+            HintKind::VariableTypes => &mut self.variable_types,
+            HintKind::LambdaParameterTypes => &mut self.lambda_parameter_types,
+            HintKind::ImplicitObjectCreation => &mut self.implicit_object_creation,
+            HintKind::CollectionExpressions => &mut self.collection_expressions,
+        }
+    }
+}
+
 /// Answers the `items` of a `workspace/configuration` request, in order. `null` where Olaria has
 /// no opinion, which leaves the server's default.
 pub fn answer(items: &[Value], options: &LanguageOptions) -> Vec<Value> {
@@ -180,39 +214,34 @@ mod tests {
 
     #[test]
     fn every_box_has_its_own_section() {
-        type Field = fn(&mut InlayHintOptions) -> &mut bool;
-        let boxes: [(&str, Field); 11] = [
-            ("dotnet_enable_inlay_hints_for_literal_parameters", |o| &mut o.literal_parameters),
-            ("dotnet_enable_inlay_hints_for_object_creation_parameters", |o| {
-                &mut o.object_creation_parameters
-            }),
-            ("dotnet_enable_inlay_hints_for_indexer_parameters", |o| &mut o.indexer_parameters),
-            ("dotnet_enable_inlay_hints_for_other_parameters", |o| &mut o.other_parameters),
-            ("dotnet_suppress_inlay_hints_for_parameters_that_differ_only_by_suffix", |o| {
-                &mut o.suppress_differ_only_by_suffix
-            }),
-            ("dotnet_suppress_inlay_hints_for_parameters_that_match_method_intent", |o| {
-                &mut o.suppress_match_method_intent
-            }),
-            ("dotnet_suppress_inlay_hints_for_parameters_that_match_argument_name", |o| {
-                &mut o.suppress_match_argument_name
-            }),
-            ("csharp_enable_inlay_hints_for_implicit_variable_types", |o| &mut o.variable_types),
-            ("csharp_enable_inlay_hints_for_lambda_parameter_types", |o| {
-                &mut o.lambda_parameter_types
-            }),
-            ("csharp_enable_inlay_hints_for_implicit_object_creation", |o| {
-                &mut o.implicit_object_creation
-            }),
-            ("csharp_enable_inlay_hints_for_collection_expressions", |o| {
-                &mut o.collection_expressions
-            }),
+        use HintKind::*;
+        let boxes = [
+            ("dotnet_enable_inlay_hints_for_literal_parameters", LiteralParameters),
+            ("dotnet_enable_inlay_hints_for_object_creation_parameters", ObjectCreationParameters),
+            ("dotnet_enable_inlay_hints_for_indexer_parameters", IndexerParameters),
+            ("dotnet_enable_inlay_hints_for_other_parameters", OtherParameters),
+            (
+                "dotnet_suppress_inlay_hints_for_parameters_that_differ_only_by_suffix",
+                SuppressDifferOnlyBySuffix,
+            ),
+            (
+                "dotnet_suppress_inlay_hints_for_parameters_that_match_method_intent",
+                SuppressMatchMethodIntent,
+            ),
+            (
+                "dotnet_suppress_inlay_hints_for_parameters_that_match_argument_name",
+                SuppressMatchArgumentName,
+            ),
+            ("csharp_enable_inlay_hints_for_implicit_variable_types", VariableTypes),
+            ("csharp_enable_inlay_hints_for_lambda_parameter_types", LambdaParameterTypes),
+            ("csharp_enable_inlay_hints_for_implicit_object_creation", ImplicitObjectCreation),
+            ("csharp_enable_inlay_hints_for_collection_expressions", CollectionExpressions),
         ];
-        for (name, field) in boxes {
+        for (name, kind) in boxes {
             let section = format!("csharp|inlay_hints.{name}");
             for value in [true, false] {
                 let mut options = LanguageOptions::default();
-                *field(&mut options.inlay_hints) = value;
+                *options.inlay_hints.kind_mut(kind) = value;
                 assert_eq!(ask(&options, &[&section]), [json!(value)], "{name}");
             }
         }

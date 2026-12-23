@@ -344,3 +344,198 @@ fn go_to_all_lists_types_and_members() {
     ui.wait_until("as propriedades do arquivo aparecerem", |ui| ui.shows("Parcelas : int"));
     ui.shot("244-documento-atual");
 }
+
+const DESCONTO: &str = r#"namespace Loja;
+
+/// <summary>Uma promoção da loja.</summary>
+public class Desconto
+{
+    private decimal limite = 100;
+
+    /// <summary>Aplica uma taxa de desconto a um valor.</summary>
+    /// <param name="valor">O valor sem desconto.</param>
+    /// <param name="taxa">A taxa, de 0 a 1.</param>
+    /// <returns>O valor com desconto.</returns>
+    public decimal Aplicar(decimal valor, decimal taxa) => valor > limite ? valor - valor * taxa : valor;
+
+    /// <inheritdoc cref="Aplicar(decimal, decimal)"/>
+    public decimal Aplicar(decimal valor) => Aplicar(valor, 0.1m);
+
+    [Obsolete("Use Aplicar")]
+    public decimal Antigo(decimal valor) => valor;
+
+    public void Mostrar()
+    {
+        var total = Aplicar(250, 0.2m);
+        var antigo = Antigo(10);
+        Console.WriteLine($"{total} e {antigo}\n");
+    }
+}
+"#;
+
+impl Ui {
+    fn code_panel(&mut self) -> gpui_kit::Entity<olaria::views::editor::DocumentPanel> {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.read(cx).editor().unwrap().read(cx).active().unwrap().clone())
+    }
+
+    /// Puts the cursor right after the first `text`.
+    fn go_after(&mut self, text: &str) {
+        let panel = self.code_panel();
+        self.with(|window, cx| {
+            let source = panel.read(cx).text(cx);
+            let before = &source[..source.find(text).unwrap() + text.len()];
+            let line = before.matches('\n').count() as u32;
+            let column = before.rsplit('\n').next().unwrap().chars().count() as u32;
+            panel.update(cx, |panel, cx| panel.go_to((line, column), window, cx));
+        });
+        self.settle();
+    }
+
+    /// Room that a hint takes just before `text`, in pixels.
+    fn hint_width(&mut self, text: &str) -> f32 {
+        let panel = self.code_panel();
+        self.with(|_, cx| {
+            let editor = panel.read(cx).editor().read(cx);
+            let at = editor.value().find(text).unwrap();
+            let x = |offset: usize| {
+                f32::from(editor.range_to_bounds(&(offset..offset + 1)).unwrap().left())
+            };
+            // Without a hint, all letters are as wide as the next one.
+            (x(at + 1) - x(at - 1)) - 2. * (x(at + 2) - x(at + 1))
+        })
+    }
+
+    fn set_language_option(&mut self, option: olaria::actions::LanguageOption) {
+        self.act(olaria::actions::SetLanguageOption(option));
+    }
+
+    fn colored_texts(&mut self) -> Vec<String> {
+        let panel = self.code_panel();
+        self.with(|_, cx| {
+            let panel = panel.read(cx);
+            let text = panel.text(cx);
+            panel.semantic_ranges(cx).into_iter().map(|range| text[range].to_owned()).collect()
+        })
+    }
+}
+
+/// Quick info, parameter info, inlay hints and semantic colors (OLARIA-041).
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn code_explains_itself() {
+    use olaria::actions::LanguageOption;
+    use olaria_core::language::options::{HintDisplay, HintKind};
+
+    let (mut ui, folder) = open_shop_with(&[("Desconto.cs", DESCONTO)]);
+    ui.double_click("Desconto.cs");
+    let file = folder.join("Desconto.cs");
+
+    // Colors, once the server has checked the file.
+    ui.wait_until("as cores semânticas chegarem", |ui| {
+        let texts = ui.colored_texts();
+        ["Desconto", "Aplicar", "limite", "taxa", "total", "Antigo"]
+            .iter()
+            .all(|name| texts.iter().any(|text| text == name))
+    });
+    ui.act(olaria::actions::UseLightTheme);
+    ui.shot("403-cores-semanticas-claro");
+    ui.act(olaria::actions::UseDarkTheme);
+    ui.shot("404-cores-semanticas-escuro");
+    ui.set_language_option(LanguageOption::SemanticColors);
+    ui.wait_until("as cores saírem", |ui| ui.colored_texts().is_empty());
+    ui.set_language_option(LanguageOption::SemanticColors);
+    ui.wait_until("as cores voltarem", |ui| !ui.colored_texts().is_empty());
+
+    // Hints: literals by default, the type of `var` after ticking its box.
+    ui.wait_until("a dica do literal aparecer", |ui| ui.hint_width("250, 0.2m") > 20.);
+    assert!(ui.hint_width("total = Aplicar").abs() < 1.);
+    ui.set_language_option(LanguageOption::Hint(HintKind::VariableTypes));
+    ui.wait_until("a dica do tipo aparecer", |ui| ui.hint_width("total = Aplicar") > 20.);
+    ui.go_after("void Mostrar()\n    {");
+    ui.shot("402-dicas-embutidas");
+    // The cursor goes over the hint in one step, and copying leaves it out.
+    ui.go_after("var total = Aplicar");
+    ui.press("right");
+    ui.press("right");
+    let (_, cursor) = ui.text_and_cursor();
+    assert_eq!(cursor.1, "        var total = Aplicar(2".len() as u32 + 1);
+    ui.press("home");
+    ui.press("shift-end");
+    ui.press("ctrl-c");
+    let copied = ui.with(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+    assert_eq!(copied.trim(), "var total = Aplicar(250, 0.2m);");
+
+    ui.set_language_option(LanguageOption::Hints(HintDisplay::WhilePressed));
+    ui.wait_until("as dicas saírem", |ui| ui.hint_width("250, 0.2m") < 1.);
+    ui.hold_alt_f1(true);
+    ui.wait_until("as dicas aparecerem com a tecla", |ui| ui.hint_width("250, 0.2m") > 20.);
+    ui.hold_alt_f1(false);
+    ui.wait_until("as dicas saírem ao soltar", |ui| ui.hint_width("250, 0.2m") < 1.);
+
+    // Quick info from the keyboard.
+    ui.go_after("var total = Apl");
+    ui.press("ctrl-k ctrl-i");
+    let panel = ui.code_panel();
+    ui.wait_until("as informações rápidas abrirem", |ui| {
+        ui.with(|_, cx| {
+            let editor = panel.read(cx).editor().read(cx);
+            editor.hover_popover().is_some_and(|popover| {
+                let text = format!("{:?}", popover.hover.contents);
+                text.contains("decimal Desconto.Aplicar")
+                    && text.contains("Aplica uma taxa de desconto")
+                    && text.contains("O valor com desconto")
+            })
+        })
+    });
+    ui.shot("400-informacoes-rapidas");
+    ui.press("escape");
+
+    // Parameter info while typing a call.
+    ui.go_after("{antigo}\\n\");");
+    ui.press("enter");
+    ui.type_text("Aplicar(");
+    let active = |ui: &mut Ui| {
+        let panel = ui.code_panel();
+        ui.with(|_, cx| {
+            let help = panel.read(cx).signature_help()?;
+            let signature = help.current();
+            Some((help.signatures.len(), signature.label[signature.active.clone()?].to_owned()))
+        })
+    };
+    ui.wait_until("a ajuda abrir", |ui| active(ui) == Some((2, "decimal valor".into())));
+    ui.type_text("250, ");
+    ui.wait_until("a vírgula avançar", |ui| active(ui) == Some((2, "decimal taxa".into())));
+    ui.settle();
+    ui.shot("401-informacoes-de-parametro");
+    ui.press("escape");
+    ui.press("escape");
+    assert_eq!(active(&mut ui), None);
+
+    // An error links to its page, only in the editor.
+    ui.restore(&file, &DESCONTO.replace("Antigo(10)", "Sumiu(10)"));
+    ui.wait_until("o erro aparecer", |ui| ui.errors().contains(&"CS0103".to_owned()));
+    let linked = ui.with(|_, cx| {
+        let editor = panel.read(cx).editor().read(cx);
+        let mut messages = editor.diagnostics().unwrap().iter().map(|item| item.message.clone());
+        messages.any(|message| message.starts_with("[CS0103](https://learn.microsoft.com/"))
+    });
+    assert!(linked);
+}
+
+impl Ui {
+    fn hold_alt_f1(&mut self, down: bool) {
+        use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput};
+        let keystroke = Keystroke::parse("alt-f1").unwrap();
+        let event = match down {
+            true => PlatformInput::KeyDown(KeyDownEvent {
+                keystroke,
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            false => PlatformInput::KeyUp(KeyUpEvent { keystroke }),
+        };
+        self.with(|window, cx| window.dispatch_event(event, cx));
+        self.settle();
+    }
+}

@@ -236,6 +236,22 @@ actions!([
 // Comparing files (OLARIA-040): the editor's menu, on the active document.
 actions!([CompareWithSaved]);
 
+// Editar › IntelliSense: "Informações de Parâmetro" and its popup, and the inlay hints that show
+// while the keys are held.
+actions!([ShowParameterInfo, CloseParameterInfo, NextOverload, PreviousOverload, HoldInlayHints,]);
+
+/// An option of C# to turn on or off (Options › Editor de Texto › C#).
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetLanguageOption(pub LanguageOption);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanguageOption {
+    SemanticColors,
+    Hints(olaria_core::language::options::HintDisplay),
+    Hint(olaria_core::language::options::HintKind),
+}
+
 // The Markdown editor (OLARIA-039): preview and formatting.
 actions!([ShowMarkdownPreview, MarkdownBold, MarkdownItalic]);
 
@@ -272,6 +288,7 @@ pub enum Chord {
     ClearBookmarks,
     ShowBookmarks,
     ShowTaskList,
+    QuickInfo,
 }
 
 impl Chord {
@@ -301,6 +318,7 @@ impl Chord {
             Self::ClearBookmarks => Box::new(ClearBookmarks),
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
+            Self::QuickInfo => Box::new(input::ShowHover),
         }
     }
 }
@@ -309,6 +327,10 @@ impl Chord {
 pub const CODE_EDITOR: &str = "Input && mode == editor";
 
 /// The code editor of a tab with a snippet being filled.
+/// The code editor while "Informações de Parâmetro" is open, and with overloads to choose from.
+pub const SIGNATURE: &str = "SignatureHelp > Input && mode == editor";
+pub const OVERLOADS: &str = "Overloads > Input && mode == editor";
+
 pub const SNIPPET: &str = "Snippet > Input && mode == editor";
 
 /// Interface size, as a percentage.
@@ -490,6 +512,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-i", MarkdownItalic, code),
         KeyBinding::new("ctrl-k ctrl-s", SurroundWith, code),
         KeyBinding::new("ctrl-shift-v", PasteFromClipboardRing, code),
+        KeyBinding::new("ctrl-k ctrl-i", input::ShowHover, code),
+        KeyBinding::new("ctrl-shift-space", ShowParameterInfo, code),
+        KeyBinding::new("alt-f1", HoldInlayHints, code),
         // As in Visual Studio, Shift+Alt+←/→ widen a block of cursors one column at a time (the
         // kit uses them to select words, which Ctrl+Shift+←/→ still do).
         KeyBinding::new("shift-alt-left", base::actions::SelectLeft, code),
@@ -502,6 +527,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousSnippetField, snippet),
         KeyBinding::new("enter", FinishSnippet, snippet),
         KeyBinding::new("escape", LeaveSnippet, snippet),
+    ]);
+    // "Informações de Parâmetro" is open.
+    cx.bind_keys([
+        KeyBinding::new("escape", CloseParameterInfo, Some(SIGNATURE)),
+        KeyBinding::new("up", PreviousOverload, Some(OVERLOADS)),
+        KeyBinding::new("down", NextOverload, Some(OVERLOADS)),
     ]);
     cx.bind_keys([KeyBinding::new("ctrl-k ctrl-b", OpenSnippetManager, None)]);
     // Bookmarks and the Task List, from anywhere (VS: Ctrl+K, Ctrl+K and friends; Ctrl+\, Ctrl+T).
