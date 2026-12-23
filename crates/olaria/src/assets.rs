@@ -125,6 +125,7 @@ app_icons! {
     Whitespace => "text-paragraph",
     Ruler => "ruler",
     Highlight => "highlight",
+    Map => "map",
     BracesCheckmark => "braces-checkmark",
     Settings => "settings",
     Reset => "arrow-counterclockwise",

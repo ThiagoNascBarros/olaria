@@ -4,7 +4,7 @@ use gpui_kit::{
     Action, App, KeyBinding, NoAction, actions, base,
     component::{input, menu},
 };
-use olaria_core::config::settings::AutoSave;
+use olaria_core::config::settings::{AutoSave, MapWidth, ScrollbarMode};
 
 actions!([
     NewProject,
@@ -125,6 +125,24 @@ actions!([
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]
 pub struct SetShowWhitespace(pub bool);
+
+// The scrollbar of the code (OLARIA-035).
+actions!([
+    ToggleMapPreview,
+    ToggleScrollbarChanges,
+    ToggleScrollbarMarks,
+    ToggleScrollbarBreakpoints,
+    ToggleScrollbarCursor,
+]);
+
+/// "Usar modo de barra" or "Usar modo de mapa".
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetScrollbarMode(pub ScrollbarMode);
+
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetMapWidth(pub MapWidth);
 
 /// Adds a column guide, or removes it if it is there.
 #[derive(Debug, Clone, PartialEq, Action)]
