@@ -19,6 +19,10 @@ impl DocumentPanel {
     }
 
     /// `JsonSerializer [descompilado]`.
+    pub(in super::super) fn is_metadata(&self) -> bool {
+        self.metadata.is_some()
+    }
+
     pub(super) fn metadata_title(&self) -> Option<SharedString> {
         let metadata = self.metadata.as_ref()?;
         let name = self.name();

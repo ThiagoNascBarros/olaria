@@ -9,7 +9,7 @@ use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render,
     ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
     WeakEntity, Window, canvas,
     component::{
@@ -463,8 +463,8 @@ impl Render for PeekView {
     }
 }
 
-/// Top of the element that holds the editor, in the window, as last drawn.
-pub(super) type CodeTop = Rc<Cell<Option<Pixels>>>;
+/// Top left of the element that holds the editor, in the window, as last drawn.
+pub(super) type CodeTop = Rc<Cell<Option<Point<Pixels>>>>;
 
 /// The peek of a tab and the line it is below, starting at 0.
 pub(super) struct Peek {
@@ -473,13 +473,18 @@ pub(super) struct Peek {
     _events: Subscription,
 }
 
+/// The rows without text: below the line of a peek and above each member with CodeLens.
 struct Room {
-    line: usize,
+    peek: Option<usize>,
+    lenses: Vec<u32>,
 }
 
 impl SpacerProvider for Room {
     fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
-        lines.contains(&self.line).then(|| Spacer::below(self.line, ROWS)).into_iter().collect()
+        let peek = self.peek.filter(|line| lines.contains(line));
+        let lenses = self.lenses.iter().map(|line| *line as usize);
+        let lenses = lenses.filter(|line| lines.contains(line)).map(|line| Spacer::above(line, 1));
+        peek.map(|line| Spacer::below(line, ROWS)).into_iter().chain(lenses).collect()
     }
 }
 
@@ -549,8 +554,10 @@ impl DocumentPanel {
         cx.notify();
     }
 
-    fn make_room(&self, cx: &mut Context<Self>) {
-        let room = self.peek.as_ref().map(|peek| Room { line: peek.line as usize });
+    pub(super) fn make_room(&self, cx: &mut Context<Self>) {
+        let peek = self.peek.as_ref().map(|peek| peek.line as usize);
+        let lenses = self.lens.lines();
+        let room = (peek.is_some() || !lenses.is_empty()).then_some(Room { peek, lenses });
         self.editor.update(cx, |editor, cx| {
             editor.set_spacer_provider(room.map(|room| Rc::new(room) as Rc<_>), cx);
         });
@@ -573,7 +580,7 @@ impl DocumentPanel {
     pub(super) fn render_peek(&self, cx: &App) -> Div {
         let area = self.code_top.clone();
         let layer = div().absolute().top_0().left_0().size_full().overflow_hidden().child(
-            canvas(move |bounds, _, _| area.set(Some(bounds.top())), |_, _, _, _| {})
+            canvas(move |bounds, _, _| area.set(Some(bounds.origin)), |_, _, _, _| {})
                 .absolute()
                 .size_full(),
         );
@@ -583,7 +590,7 @@ impl DocumentPanel {
             let map = editor.display_map();
             let rows = map.buffer_line_to_display_row(line)
                 + map.visible_wrap_row_count_for_buffer_line(line);
-            let padding = editor.input_bounds().top() - self.code_top.get()?;
+            let padding = editor.input_bounds().top() - self.code_top.get()?.y;
             let top = padding + height * rows as f32 + editor.scroll_offset().y;
             Some((top, height * ROWS as f32, peek.view.clone()))
         });

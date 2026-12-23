@@ -139,6 +139,11 @@ impl Document {
         self.disk_hash = hash;
     }
 
+    /// The bytes the file would have if `text` were saved now.
+    pub fn encoded(&self, text: &str) -> Vec<u8> {
+        encode(text, self.encoding, self.line_ending)
+    }
+
     /// Saves the text in the file's original format.
     ///
     /// With [`IfChanged::Fail`], refuses to overwrite an external change. A write made by
@@ -156,7 +161,7 @@ impl Document {
                 Err(error) => return Err(io_error(error)),
             }
         }
-        let bytes = encode(text, self.encoding, self.line_ending);
+        let bytes = self.encoded(text);
         write_atomic(&self.path, &bytes).map_err(io_error)?;
         self.disk_hash = hash(&bytes);
         Ok(())

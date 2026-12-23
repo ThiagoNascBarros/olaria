@@ -3,6 +3,7 @@
 mod cleanup;
 mod convert;
 mod insight;
+mod lens;
 mod library;
 mod navigate;
 mod provider;
@@ -220,6 +221,10 @@ impl CSharp {
                 let result = match method.as_str() {
                     _ if about_razor.is_some() => about_razor.unwrap_or_default(),
                     "workspace/configuration" => self.insight.configuration(&params),
+                    "workspace/codeLens/refresh" => {
+                        self.refresh_lenses(cx);
+                        Value::Null
+                    }
                     "workspace/inlayHint/refresh" => {
                         self.refresh_hints(cx);
                         Value::Null
@@ -250,6 +255,7 @@ impl CSharp {
                 self.status = LanguageStatus::Ready;
                 // This request is also what makes the server return full completions.
                 self.refresh_all(cx);
+                self.refresh_lenses(cx);
                 cx.notify();
             }
             "workspace/_roslyn_projectNeedsRestore" => {
@@ -315,6 +321,10 @@ impl CSharp {
             return;
         }
         let path = panel.read(cx).document().path().to_path_buf();
+        let lenses = Rc::new(lens::Lenses { service: cx.weak_entity(), path: path.clone() });
+        // The options are here, and this service is being updated.
+        let options = self.insight.lens_options();
+        panel.update(cx, |panel, cx| panel.set_lens_source(Some(lenses), options, cx));
         let subscriptions = [
             cx.subscribe(panel, {
                 let path = path.clone();

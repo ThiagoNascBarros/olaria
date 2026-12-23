@@ -274,7 +274,11 @@ pub enum LanguageOption {
     PackageSources,
     Hints(olaria_core::language::options::HintDisplay),
     Hint(olaria_core::language::options::HintKind),
+    Lens(olaria_core::language::lens::LensKind),
 }
+
+// CodeLens (OLARIA-047): the references of the member at the cursor.
+actions!([ShowLensReferences]);
 
 // Limpeza de Código (OLARIA-044).
 actions!([RunCleanup, CleanupOnSave, ConfigureCleanup]);
@@ -540,6 +544,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-<", RemoveLastSecondaryCaret, code),
         KeyBinding::new("shift-alt-,", RemoveLastSecondaryCaret, code),
         KeyBinding::new("ctrl-k ctrl-e", RunCleanup, code),
+        KeyBinding::new("alt-2", ShowLensReferences, code),
         KeyBinding::new("ctrl-k ctrl-d", SkipMatchingCaret, code),
         KeyBinding::new("ctrl-m ctrl-m", ToggleOutliningExpansion, code),
         KeyBinding::new("ctrl-m ctrl-l", ToggleAllOutlining, code),

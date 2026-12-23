@@ -109,7 +109,7 @@ impl DocumentPanel {
         let (editor, links) = DocumentPanel::build_view_editor(parts, window, cx);
         let (selection, scroll) = {
             let top = self.editor().read(cx);
-            (top.selected_range(), top.scroll_offset())
+            (top.selected_range(), self.scroll_of_code(cx))
         };
         editor.update(cx, |editor, cx| {
             editor.set_selected_range(selection, cx);

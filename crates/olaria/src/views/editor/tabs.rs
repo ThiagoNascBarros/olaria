@@ -14,7 +14,10 @@ use olaria_core::{
     editing::{document::Document, editorconfig::EditorStyle},
 };
 
-use super::{DocumentEvent, DocumentPanel, EditorEvent, EditorView, groups::DocumentTab};
+use super::{
+    DiffSource, DocumentEvent, DocumentPanel, EditorEvent, EditorView, GitEvent, TestsEvent,
+    groups::DocumentTab,
+};
 
 impl EditorView {
     /// Text being edited in files with unsaved changes.
@@ -168,6 +171,13 @@ impl EditorView {
                 DocumentEvent::CloseRequested => cx.emit(EditorEvent::CloseRequested(panel)),
                 DocumentEvent::Open(path, position) => {
                     cx.emit(EditorEvent::Preview(path.clone(), Some(*position), OpenSource::GoTo));
+                }
+                DocumentEvent::ShowCommit(commit) => {
+                    let source = DiffSource::Commit(commit.clone());
+                    cx.emit(EditorEvent::Git(GitEvent::ShowDiff(source)));
+                }
+                DocumentEvent::RunTests(tests) => {
+                    cx.emit(EditorEvent::Tests(TestsEvent::Run(tests.clone())));
                 }
                 DocumentEvent::PeekShown(code) => cx.emit(EditorEvent::PeekShown(code.clone())),
                 DocumentEvent::PeekEdited => cx.emit(EditorEvent::PeekEdited(panel)),
