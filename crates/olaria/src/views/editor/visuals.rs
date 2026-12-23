@@ -152,6 +152,10 @@ impl Visuals {
 }
 
 impl DocumentPanel {
+    pub(super) fn visuals_language(&self) -> &'static str {
+        self.visuals.language
+    }
+
     pub fn visual_options(&self) -> &EditorVisuals {
         &self.visuals.options
     }

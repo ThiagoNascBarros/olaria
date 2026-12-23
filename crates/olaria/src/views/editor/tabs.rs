@@ -145,7 +145,7 @@ impl EditorView {
                     cx.emit(EditorEvent::ResolveSave(panel, *choice));
                 }
                 DocumentEvent::Zoom(larger) => cx.emit(EditorEvent::Zoom(*larger)),
-                DocumentEvent::Promoted => cx.notify(),
+                DocumentEvent::Promoted | DocumentEvent::FoldsChanged => cx.notify(),
                 DocumentEvent::FindElsewhere(next) => {
                     cx.emit(EditorEvent::FindElsewhere(panel, next.clone()));
                 }
