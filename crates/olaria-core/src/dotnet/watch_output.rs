@@ -32,7 +32,10 @@ pub fn last_change(output: &str) -> (usize, Option<Outcome>) {
         () if says("Unable to apply changes due to compilation errors") => {
             Some(Outcome::Broken(problems()))
         }
-        () if says("No C# changes to apply") => Some(Outcome::Unchanged),
+        // The second one is from the SDK 10.0.300 on.
+        () if says("No C# changes to apply") || says("No managed code changes to apply") => {
+            Some(Outcome::Unchanged)
+        }
         () => None,
     };
     (changes, outcome)
@@ -42,7 +45,13 @@ fn problem(line: &str) -> Option<Problem> {
     let line = line
         .strip_prefix("dotnet watch")
         .map_or(line, |line| line.split_once(':').map_or(line, |(_, line)| line));
-    parse_diagnostic(line.trim())
+    let line = line.trim();
+    // Newer SDKs say the project first: `[Loja (net10.0)] /loja/Program.cs(8,15): error ...`.
+    let line = match line.strip_prefix('[').and_then(|line| line.split_once(")] ")) {
+        Some((_, line)) => line,
+        None => line,
+    };
+    parse_diagnostic(line)
 }
 
 #[cfg(test)]
@@ -88,5 +97,21 @@ dotnet watch : No C# changes to apply.
 "
         );
         assert_eq!(last_change(&same), (3, Some(Outcome::Unchanged)));
+    }
+
+    #[test]
+    fn the_words_of_newer_sdks() {
+        let same = format!("{START}dotnet watch : No managed code changes to apply.\n");
+        assert_eq!(last_change(&same), (1, Some(Outcome::Unchanged)));
+
+        let rude = format!(
+            "{START}dotnet watch : [Loja (net10.0)] /loja/Program.cs(8,15): error ENC0014: Updating it.
+  ? Do you want to restart your app? Yes (y) / No (n) / Always (a) / Never (v)
+"
+        );
+        let (_, outcome) = last_change(&rude);
+        let Some(Outcome::NeedsRestart(problems)) = outcome else { panic!("{outcome:?}") };
+        assert_eq!(problems[0].code, "ENC0014");
+        assert!(problems[0].path.ends_with("loja/Program.cs"));
     }
 }
