@@ -240,6 +240,9 @@ impl EditorView {
         if self.git_repository().is_some_and(|open| is(open.entity_id())) {
             return self.close_git_repository(window, cx);
         }
+        if self.pulls().is_some_and(|open| is(open.entity_id())) {
+            return self.close_pulls(window, cx);
+        }
         if self.range().is_some_and(|open| is(open.entity_id())) {
             return self.close_range(window, cx);
         }

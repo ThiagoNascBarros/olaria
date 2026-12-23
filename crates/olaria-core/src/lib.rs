@@ -9,6 +9,7 @@ pub mod diagnostics;
 pub mod dotnet;
 pub mod editing;
 pub mod files;
+pub mod hosting;
 pub mod http;
 pub mod language;
 pub mod navigation;

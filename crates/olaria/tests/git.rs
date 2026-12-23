@@ -11,6 +11,8 @@ mod commit_actions;
 mod common;
 #[path = "git/file_history.rs"]
 mod file_history;
+#[path = "git/github.rs"]
+mod github;
 #[path = "git/merge.rs"]
 mod merge;
 #[path = "git/network.rs"]

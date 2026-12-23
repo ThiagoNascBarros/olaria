@@ -55,7 +55,7 @@ impl Workspace {
                     editor.update(cx, |editor, cx| editor.show_range(range, window, cx));
                 }
             }
-            _ => {}
+            event => self.on_pulls_event(event, window, cx),
         }
     }
 

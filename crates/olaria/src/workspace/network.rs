@@ -259,6 +259,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let has_upstream = has_upstream(editor, cx);
+        self.git.sends = !self.is_git_running();
         self.run_git_online("Enviando...", false, window, cx, move |git, network| {
             git.push(network, has_upstream)
         });
@@ -273,6 +274,7 @@ impl Workspace {
     ) {
         let has_upstream = has_upstream(editor, cx);
         let options = self.settings.git;
+        self.git.sends = !self.is_git_running();
         self.run_git_online("Sincronizando...", true, window, cx, move |git, network| {
             if has_upstream {
                 git.pull(network, options.rebase_on_pull, options.prune)?;

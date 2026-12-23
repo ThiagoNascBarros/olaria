@@ -59,6 +59,7 @@ impl EditorView {
         }
         self.refresh_git_repository(cx);
         self.refresh_range(cx);
+        self.refresh_pulls(cx);
         // The branch also shows in the status bar.
         cx.notify();
     }
