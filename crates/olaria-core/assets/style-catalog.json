@@ -1,0 +1,806 @@
+[
+  {
+    "page": "CodeStyle",
+    "group": "Preferências de 'this.'",
+    "preferences": [
+      {
+        "key": "dotnet_style_qualification_for_field",
+        "title": "Qualificar acesso a campo com 'this'",
+        "rule": "IDE0009",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "this.total = 0;"},
+          {"value": "false", "label": "Não", "example": "total = 0;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_qualification_for_property",
+        "title": "Qualificar acesso a propriedade com 'this'",
+        "rule": "IDE0009",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "this.Id = 0;"},
+          {"value": "false", "label": "Não", "example": "Id = 0;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_qualification_for_method",
+        "title": "Qualificar acesso a método com 'this'",
+        "rule": "IDE0009",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "this.Somar();"},
+          {"value": "false", "label": "Não", "example": "Somar();"}
+        ]
+      },
+      {
+        "key": "dotnet_style_qualification_for_event",
+        "title": "Qualificar acesso a evento com 'this'",
+        "rule": "IDE0009",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "this.Vendido += Ao;"},
+          {"value": "false", "label": "Não", "example": "Vendido += Ao;"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Preferências de tipo predefinido",
+    "preferences": [
+      {
+        "key": "dotnet_style_predefined_type_for_locals_parameters_members",
+        "title": "Em locais, membros e parâmetros",
+        "rule": "IDE0049",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Preferir tipo predefinido", "example": "private int total;"},
+          {"value": "false", "label": "Preferir tipo da estrutura", "example": "private Int32 total;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_predefined_type_for_member_access",
+        "title": "Em expressões de acesso a membro",
+        "rule": "IDE0049",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Preferir tipo predefinido", "example": "var maior = int.MaxValue;"},
+          {"value": "false", "label": "Preferir tipo da estrutura", "example": "var maior = Int32.MaxValue;"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Preferências de 'var'",
+    "preferences": [
+      {
+        "key": "csharp_style_var_for_built_in_types",
+        "title": "Para tipos internos",
+        "rule": "IDE0007",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Preferir 'var'", "example": "var total = 5;"},
+          {"value": "false", "label": "Preferir tipo explícito", "example": "int total = 5;"}
+        ]
+      },
+      {
+        "key": "csharp_style_var_when_type_is_apparent",
+        "title": "Quando o tipo é evidente",
+        "rule": "IDE0007",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Preferir 'var'", "example": "var venda = new Venda();"},
+          {"value": "false", "label": "Preferir tipo explícito", "example": "Venda venda = new Venda();"}
+        ]
+      },
+      {
+        "key": "csharp_style_var_elsewhere",
+        "title": "Em outros lugares",
+        "rule": "IDE0007",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Preferir 'var'", "example": "var venda = Buscar(id);"},
+          {"value": "false", "label": "Preferir tipo explícito", "example": "Venda venda = Buscar(id);"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Preferências de bloco de código",
+    "preferences": [
+      {
+        "key": "csharp_prefer_braces",
+        "title": "Preferir chaves",
+        "rule": "IDE0011",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "if (vazio)\n{\n    return;\n}"},
+          {"value": "when_multiline", "label": "Quando em várias linhas", "example": "if (vazio) return;"},
+          {"value": "false", "label": "Não", "example": "if (vazio) return;"}
+        ]
+      },
+      {
+        "key": "csharp_prefer_simple_using_statement",
+        "title": "Preferir instrução 'using' simples",
+        "rule": "IDE0063",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "using var arquivo = Abrir();\nLer(arquivo);"},
+          {"value": "false", "label": "Não", "example": "using (var arquivo = Abrir())\n{\n    Ler(arquivo);\n}"}
+        ]
+      },
+      {
+        "key": "csharp_style_namespace_declarations",
+        "title": "Declarações de namespace",
+        "rule": "IDE0161",
+        "default": "block_scoped",
+        "choices": [
+          {"value": "file_scoped", "label": "Com escopo de arquivo", "example": "namespace Loja;\n\npublic class Venda;"},
+          {"value": "block_scoped", "label": "Com escopo de bloco", "example": "namespace Loja\n{\n    public class Venda;\n}"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_top_level_statements",
+        "title": "Preferir instruções de nível superior",
+        "rule": "IDE0210",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "Console.WriteLine(\"Olá\");"},
+          {"value": "false", "label": "Não", "example": "class Program\n{\n    static void Main() => Console.WriteLine(\"Olá\");\n}"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_primary_constructors",
+        "title": "Preferir construtores primários",
+        "rule": "IDE0290",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "class Caixa(ILog log);"},
+          {"value": "false", "label": "Não", "example": "class Caixa\n{\n    private readonly ILog log;\n    public Caixa(ILog log) { this.log = log; }\n}"}
+        ]
+      },
+      {
+        "key": "csharp_using_directive_placement",
+        "title": "Local das diretivas 'using'",
+        "rule": "IDE0065",
+        "default": "outside_namespace",
+        "choices": [
+          {"value": "outside_namespace", "label": "Fora do namespace", "example": "using System.Text;\n\nnamespace Loja;"},
+          {"value": "inside_namespace", "label": "Dentro do namespace", "example": "namespace Loja;\n\nusing System.Text;"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Preferências de modificador",
+    "preferences": [
+      {
+        "key": "dotnet_style_require_accessibility_modifiers",
+        "title": "Exigir modificadores de acessibilidade",
+        "rule": "IDE0040",
+        "default": "for_non_interface_members",
+        "choices": [
+          {"value": "for_non_interface_members", "label": "Exceto em interfaces", "example": "private int total;"},
+          {"value": "always", "label": "Sempre", "example": "private int total;"},
+          {"value": "omit_if_default", "label": "Omitir se for o padrão", "example": "int total;"},
+          {"value": "never", "label": "Nunca", "example": "int total;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_readonly_field",
+        "title": "Preferir campos somente leitura",
+        "rule": "IDE0044",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "private readonly int limite = 5;"},
+          {"value": "false", "label": "Não", "example": "private int limite = 5;"}
+        ]
+      },
+      {
+        "key": "csharp_prefer_static_local_function",
+        "title": "Preferir função local estática",
+        "rule": "IDE0062",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "static int Dobro(int n) => n * 2;"},
+          {"value": "false", "label": "Não", "example": "int Dobro(int n) => n * 2;"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_readonly_struct",
+        "title": "Preferir 'struct' somente leitura",
+        "rule": "IDE0250",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "readonly struct Preco { }"},
+          {"value": "false", "label": "Não", "example": "struct Preco { }"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Membros com corpo de expressão",
+    "preferences": [
+      {
+        "key": "csharp_style_expression_bodied_methods",
+        "title": "Em métodos",
+        "rule": "IDE0022",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "int Somar() => a + b;"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "int Somar() => a + b;"},
+          {"value": "false", "label": "Nunca", "example": "int Somar() { return a + b; }"}
+        ]
+      },
+      {
+        "key": "csharp_style_expression_bodied_constructors",
+        "title": "Em construtores",
+        "rule": "IDE0021",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "Venda(int id) => Id = id;"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "Venda(int id) => Id = id;"},
+          {"value": "false", "label": "Nunca", "example": "Venda(int id) { Id = id; }"}
+        ]
+      },
+      {
+        "key": "csharp_style_expression_bodied_operators",
+        "title": "Em operadores",
+        "rule": "IDE0024",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "operator +(A a, B b) => Somar(a, b);"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "operator +(A a, B b) => Somar(a, b);"},
+          {"value": "false", "label": "Nunca", "example": "operator +(A a, B b) { return Somar(a, b); }"}
+        ]
+      },
+      {
+        "key": "csharp_style_expression_bodied_properties",
+        "title": "Em propriedades",
+        "rule": "IDE0025",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "int Total => total;"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "int Total => total;"},
+          {"value": "false", "label": "Nunca", "example": "int Total { get { return total; } }"}
+        ]
+      },
+      {
+        "key": "csharp_style_expression_bodied_indexers",
+        "title": "Em indexadores",
+        "rule": "IDE0026",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "Item this[int i] => itens[i];"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "Item this[int i] => itens[i];"},
+          {"value": "false", "label": "Nunca", "example": "Item this[int i] { get { return itens[i]; } }"}
+        ]
+      },
+      {
+        "key": "csharp_style_expression_bodied_accessors",
+        "title": "Em acessadores",
+        "rule": "IDE0027",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "get => total;"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "get => total;"},
+          {"value": "false", "label": "Nunca", "example": "get { return total; }"}
+        ]
+      },
+      {
+        "key": "csharp_style_expression_bodied_lambdas",
+        "title": "Em lambdas",
+        "rule": "IDE0053",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "x => x.Total"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "x => x.Total"},
+          {"value": "false", "label": "Nunca", "example": "x => { return x.Total; }"}
+        ]
+      },
+      {
+        "key": "csharp_style_expression_bodied_local_functions",
+        "title": "Em funções locais",
+        "rule": "IDE0061",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sempre", "example": "int Dobro(int n) => n * 2;"},
+          {"value": "when_on_single_line", "label": "Quando couber em uma linha", "example": "int Dobro(int n) => n * 2;"},
+          {"value": "false", "label": "Nunca", "example": "int Dobro(int n) { return n * 2; }"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Correspondência de padrões",
+    "preferences": [
+      {
+        "key": "csharp_style_pattern_matching_over_is_with_cast_check",
+        "title": "Preferir padrão a 'is' com conversão",
+        "rule": "IDE0020",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "if (o is Venda v) { }"},
+          {"value": "false", "label": "Não", "example": "if (o is Venda) { var v = (Venda)o; }"}
+        ]
+      },
+      {
+        "key": "csharp_style_pattern_matching_over_as_with_null_check",
+        "title": "Preferir padrão a 'as' com verificação de nulo",
+        "rule": "IDE0019",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "if (o is Venda v) { }"},
+          {"value": "false", "label": "Não", "example": "var v = o as Venda;\nif (v != null) { }"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_switch_expression",
+        "title": "Preferir expressão 'switch'",
+        "rule": "IDE0066",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "return dia switch { 1 => \"seg\", _ => \"\" };"},
+          {"value": "false", "label": "Não", "example": "switch (dia)\n{\n    case 1: return \"seg\";\n    default: return \"\";\n}"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_pattern_matching",
+        "title": "Preferir padrões combinados",
+        "rule": "IDE0078",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "n is > 0 and < 10"},
+          {"value": "false", "label": "Não", "example": "n > 0 && n < 10"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_not_pattern",
+        "title": "Preferir 'is not'",
+        "rule": "IDE0083",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "if (o is not Venda) { }"},
+          {"value": "false", "label": "Não", "example": "if (!(o is Venda)) { }"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Verificação de nulo",
+    "preferences": [
+      {
+        "key": "dotnet_style_coalesce_expression",
+        "title": "Preferir '??'",
+        "rule": "IDE0029",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "var nome = a ?? b;"},
+          {"value": "false", "label": "Não", "example": "var nome = a != null ? a : b;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_null_propagation",
+        "title": "Preferir '?.'",
+        "rule": "IDE0031",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "var nome = cliente?.Nome;"},
+          {"value": "false", "label": "Não", "example": "var nome = cliente == null ? null : cliente.Nome;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_prefer_is_null_check_over_reference_equality_method",
+        "title": "Preferir 'is null'",
+        "rule": "IDE0041",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "if (o is null) { }"},
+          {"value": "false", "label": "Não", "example": "if (ReferenceEquals(o, null)) { }"}
+        ]
+      },
+      {
+        "key": "csharp_style_throw_expression",
+        "title": "Preferir expressão 'throw'",
+        "rule": "IDE0016",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "nome = n ?? throw new Erro();"},
+          {"value": "false", "label": "Não", "example": "if (n == null) { throw new Erro(); }\nnome = n;"}
+        ]
+      },
+      {
+        "key": "csharp_style_conditional_delegate_call",
+        "title": "Preferir chamada condicional de delegado",
+        "rule": "IDE1005",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "Vendido?.Invoke(this, e);"},
+          {"value": "false", "label": "Não", "example": "if (Vendido != null) { Vendido(this, e); }"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "CodeStyle",
+    "group": "Preferências de expressão",
+    "preferences": [
+      {
+        "key": "dotnet_style_object_initializer",
+        "title": "Preferir inicializador de objeto",
+        "rule": "IDE0017",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "var v = new Venda { Id = 1 };"},
+          {"value": "false", "label": "Não", "example": "var v = new Venda();\nv.Id = 1;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_prefer_collection_expression",
+        "title": "Preferir expressão de coleção",
+        "rule": "IDE0300",
+        "default": "when_types_loosely_match",
+        "choices": [
+          {"value": "when_types_loosely_match", "label": "Quando os tipos são compatíveis", "example": "List<int> n = [1, 2];"},
+          {"value": "when_types_exactly_match", "label": "Quando os tipos são iguais", "example": "List<int> n = [1, 2];"},
+          {"value": "never", "label": "Nunca", "example": "List<int> n = new() { 1, 2 };"}
+        ]
+      },
+      {
+        "key": "csharp_style_implicit_object_creation_when_type_is_apparent",
+        "title": "Preferir 'new()' quando o tipo é evidente",
+        "rule": "IDE0090",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "Venda v = new();"},
+          {"value": "false", "label": "Não", "example": "Venda v = new Venda();"}
+        ]
+      },
+      {
+        "key": "dotnet_style_prefer_auto_properties",
+        "title": "Preferir propriedades automáticas",
+        "rule": "IDE0032",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "int Id { get; }"},
+          {"value": "false", "label": "Não", "example": "private int id;\nint Id { get { return id; } }"}
+        ]
+      },
+      {
+        "key": "dotnet_style_prefer_compound_assignment",
+        "title": "Preferir atribuição composta",
+        "rule": "IDE0054",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "total += 5;"},
+          {"value": "false", "label": "Não", "example": "total = total + 5;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_prefer_conditional_expression_over_assignment",
+        "title": "Preferir condicional a 'if' em atribuições",
+        "rule": "IDE0045",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "var s = pago ? \"sim\" : \"não\";"},
+          {"value": "false", "label": "Não", "example": "string s;\nif (pago) { s = \"sim\"; } else { s = \"não\"; }"}
+        ]
+      },
+      {
+        "key": "dotnet_style_prefer_conditional_expression_over_return",
+        "title": "Preferir condicional a 'if' em 'return'",
+        "rule": "IDE0046",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "return pago ? \"sim\" : \"não\";"},
+          {"value": "false", "label": "Não", "example": "if (pago) { return \"sim\"; } else { return \"não\"; }"}
+        ]
+      },
+      {
+        "key": "csharp_style_inlined_variable_declaration",
+        "title": "Preferir declaração 'out' no lugar",
+        "rule": "IDE0018",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "int.TryParse(s, out var n);"},
+          {"value": "false", "label": "Não", "example": "int n;\nint.TryParse(s, out n);"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_index_operator",
+        "title": "Preferir operador de índice",
+        "rule": "IDE0056",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "var fim = itens[^1];"},
+          {"value": "false", "label": "Não", "example": "var fim = itens[itens.Length - 1];"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_range_operator",
+        "title": "Preferir operador de intervalo",
+        "rule": "IDE0057",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "var resto = nome[1..];"},
+          {"value": "false", "label": "Não", "example": "var resto = nome.Substring(1);"}
+        ]
+      },
+      {
+        "key": "csharp_style_prefer_local_over_anonymous_function",
+        "title": "Preferir função local a função anônima",
+        "rule": "IDE0039",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "int Dobro(int n) => n * 2;"},
+          {"value": "false", "label": "Não", "example": "Func<int, int> dobro = n => n * 2;"}
+        ]
+      },
+      {
+        "key": "dotnet_style_parentheses_in_arithmetic_binary_operators",
+        "title": "Parênteses em operadores aritméticos",
+        "rule": "IDE0048",
+        "default": "always_for_clarity",
+        "choices": [
+          {"value": "always_for_clarity", "label": "Sempre, para clareza", "example": "a + (b * c)"},
+          {"value": "never_if_unnecessary", "label": "Nunca, se desnecessário", "example": "a + b * c"}
+        ]
+      },
+      {
+        "key": "dotnet_style_parentheses_in_other_binary_operators",
+        "title": "Parênteses em operadores lógicos",
+        "rule": "IDE0048",
+        "default": "always_for_clarity",
+        "choices": [
+          {"value": "always_for_clarity", "label": "Sempre, para clareza", "example": "a || (b && c)"},
+          {"value": "never_if_unnecessary", "label": "Nunca, se desnecessário", "example": "a || b && c"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "Whitespace",
+    "group": "Recuo e linhas",
+    "preferences": [
+      {
+        "key": "indent_style",
+        "title": "Recuo",
+        "rule": "",
+        "default": "space",
+        "choices": [
+          {"value": "space", "label": "Espaços", "example": ""},
+          {"value": "tab", "label": "Tabulações", "example": ""}
+        ]
+      },
+      {
+        "key": "indent_size",
+        "title": "Tamanho do recuo",
+        "rule": "",
+        "default": "4",
+        "choices": [
+          {"value": "2", "label": "2", "example": ""},
+          {"value": "4", "label": "4", "example": ""},
+          {"value": "8", "label": "8", "example": ""}
+        ]
+      },
+      {
+        "key": "end_of_line",
+        "title": "Fim de linha",
+        "rule": "",
+        "default": "",
+        "choices": [
+          {"value": "lf", "label": "LF", "example": ""},
+          {"value": "crlf", "label": "CRLF", "example": ""}
+        ]
+      },
+      {
+        "key": "insert_final_newline",
+        "title": "Terminar o arquivo com uma linha nova",
+        "rule": "",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": ""},
+          {"value": "false", "label": "Não", "example": ""}
+        ]
+      },
+      {
+        "key": "trim_trailing_whitespace",
+        "title": "Remover espaços no fim das linhas ao salvar",
+        "rule": "",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": ""},
+          {"value": "false", "label": "Não", "example": ""}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "Whitespace",
+    "group": "Diretivas 'using'",
+    "preferences": [
+      {
+        "key": "dotnet_sort_system_directives_first",
+        "title": "Colocar 'System' primeiro ao ordenar",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "using System;\nusing Acme;"},
+          {"value": "false", "label": "Não", "example": "using Acme;\nusing System;"}
+        ]
+      },
+      {
+        "key": "dotnet_separate_import_directive_groups",
+        "title": "Separar grupos com uma linha em branco",
+        "rule": "",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "using System;\n\nusing Acme;"},
+          {"value": "false", "label": "Não", "example": "using System;\nusing Acme;"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "Whitespace",
+    "group": "Novas linhas",
+    "preferences": [
+      {
+        "key": "csharp_new_line_before_open_brace",
+        "title": "Chave de abertura em uma linha nova",
+        "rule": "",
+        "default": "all",
+        "choices": [
+          {"value": "all", "label": "Sempre", "example": "if (pago)\n{\n}"},
+          {"value": "none", "label": "Nunca", "example": "if (pago) {\n}"}
+        ]
+      },
+      {
+        "key": "csharp_new_line_before_else",
+        "title": "'else' em uma linha nova",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "}\nelse\n{"},
+          {"value": "false", "label": "Não", "example": "} else\n{"}
+        ]
+      },
+      {
+        "key": "csharp_new_line_before_catch",
+        "title": "'catch' em uma linha nova",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "}\ncatch (Exception)\n{"},
+          {"value": "false", "label": "Não", "example": "} catch (Exception)\n{"}
+        ]
+      },
+      {
+        "key": "csharp_new_line_before_finally",
+        "title": "'finally' em uma linha nova",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "}\nfinally\n{"},
+          {"value": "false", "label": "Não", "example": "} finally\n{"}
+        ]
+      },
+      {
+        "key": "csharp_new_line_before_members_in_object_initializers",
+        "title": "Membros do inicializador em linhas novas",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "new Venda()\n{\n    Id = 1,\n    Total = 2\n}"},
+          {"value": "false", "label": "Não", "example": "new Venda()\n{\n    Id = 1, Total = 2\n}"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "Whitespace",
+    "group": "Recuo de 'switch'",
+    "preferences": [
+      {
+        "key": "csharp_indent_switch_labels",
+        "title": "Recuar rótulos 'case'",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "switch (dia)\n{\n    case 1:"},
+          {"value": "false", "label": "Não", "example": "switch (dia)\n{\ncase 1:"}
+        ]
+      },
+      {
+        "key": "csharp_indent_case_contents",
+        "title": "Recuar o conteúdo de 'case'",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "case 1:\n    Abrir();"},
+          {"value": "false", "label": "Não", "example": "case 1:\nAbrir();"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "Whitespace",
+    "group": "Espaçamento",
+    "preferences": [
+      {
+        "key": "csharp_space_after_cast",
+        "title": "Espaço depois de uma conversão",
+        "rule": "",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "(int) total"},
+          {"value": "false", "label": "Não", "example": "(int)total"}
+        ]
+      },
+      {
+        "key": "csharp_space_after_keywords_in_control_flow_statements",
+        "title": "Espaço depois de 'if', 'for' e 'while'",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "if (pago)"},
+          {"value": "false", "label": "Não", "example": "if(pago)"}
+        ]
+      },
+      {
+        "key": "csharp_space_between_method_declaration_parameter_list_parentheses",
+        "title": "Espaço dentro dos parênteses do método",
+        "rule": "",
+        "default": "false",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "void Somar( int a )"},
+          {"value": "false", "label": "Não", "example": "void Somar(int a)"}
+        ]
+      },
+      {
+        "key": "csharp_space_around_binary_operators",
+        "title": "Espaço em volta de operadores",
+        "rule": "",
+        "default": "before_and_after",
+        "choices": [
+          {"value": "before_and_after", "label": "Antes e depois", "example": "a + b"},
+          {"value": "none", "label": "Nenhum", "example": "a+b"},
+          {"value": "ignore", "label": "Não mexer", "example": "a +b"}
+        ]
+      }
+    ]
+  },
+  {
+    "page": "Whitespace",
+    "group": "Quebra automática",
+    "preferences": [
+      {
+        "key": "csharp_preserve_single_line_blocks",
+        "title": "Manter blocos em uma linha",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "int Id { get; set; }"},
+          {"value": "false", "label": "Não", "example": "int Id\n{\n    get; set;\n}"}
+        ]
+      },
+      {
+        "key": "csharp_preserve_single_line_statements",
+        "title": "Manter várias instruções na mesma linha",
+        "rule": "",
+        "default": "true",
+        "choices": [
+          {"value": "true", "label": "Sim", "example": "a = 1; b = 2;"},
+          {"value": "false", "label": "Não", "example": "a = 1;\nb = 2;"}
+        ]
+      }
+    ]
+  }
+]
