@@ -122,6 +122,9 @@ pub struct OpenDocument {
     pub cursor: (u32, u32),
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsaved: Option<Unsaved>,
+    /// Collapsed regions (OLARIA-031).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folds: Vec<crate::editing::outline::FoldMark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,6 +206,7 @@ mod tests {
                 path: "/p/Loja.Cli/Program.cs".into(),
                 cursor: (3, 1),
                 unsaved: None,
+                folds: Vec::new(),
             }],
             active: Some("/p/Loja.slnx".into()),
             ..Default::default()
@@ -238,8 +242,18 @@ mod tests {
         let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
         let mut session = Session {
             documents: vec![
-                OpenDocument { path: "/a/Mod/P.cs".into(), cursor: (0, 0), unsaved: None },
-                OpenDocument { path: "/a/Modelos/P.cs".into(), cursor: (0, 0), unsaved: None },
+                OpenDocument {
+                    path: "/a/Mod/P.cs".into(),
+                    cursor: (0, 0),
+                    unsaved: None,
+                    folds: Vec::new(),
+                },
+                OpenDocument {
+                    path: "/a/Modelos/P.cs".into(),
+                    cursor: (0, 0),
+                    unsaved: None,
+                    folds: Vec::new(),
+                },
             ],
             active: Some("/a/Mod/P.cs".into()),
             run: RunChoice { project: Some("/a/Mod/M.csproj".into()), ..Default::default() },
@@ -259,8 +273,12 @@ mod tests {
     #[test]
     fn forget_under_drops_documents_and_breakpoints_inside() {
         let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
-        let document =
-            |path: &str| OpenDocument { path: path.into(), cursor: (0, 0), unsaved: None };
+        let document = |path: &str| OpenDocument {
+            path: path.into(),
+            cursor: (0, 0),
+            unsaved: None,
+            folds: Vec::new(),
+        };
         let mut session = Session {
             documents: vec![document("/a/Mod/P.cs"), document("/a/Modelos/P.cs")],
             active: Some("/a/Mod/P.cs".into()),
@@ -285,6 +303,7 @@ mod tests {
                 path: "/a/Program.cs".into(),
                 cursor: (3, 7),
                 unsaved: Some(Unsaved { text: "olá\n".into(), disk_hash: u64::MAX }),
+                folds: vec![crate::editing::outline::FoldMark { line: 2, hash: 7 }],
             }],
             active: Some("/a/Program.cs".into()),
             run: RunChoice { release: true, ..Default::default() },

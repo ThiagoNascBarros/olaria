@@ -10,6 +10,7 @@ pub mod editing;
 pub mod files;
 pub mod http;
 pub mod language;
+pub mod navigation;
 pub mod protocol;
 pub mod support;
 pub mod terminal;

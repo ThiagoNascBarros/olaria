@@ -122,6 +122,14 @@ pub struct EditorVisuals {
     pub highlight_references: bool,
     /// Columns with a vertical line, used when the `.editorconfig` has none.
     pub column_guides: Vec<usize>,
+    /// The headers of the scopes stay at the top while scrolling ("Rolagem fixa").
+    pub sticky_scroll: bool,
+    /// Most header lines of the sticky scroll, 1 to 10.
+    pub sticky_lines: u8,
+    /// "Recolher #regions ao abrir arquivo".
+    pub collapse_regions_on_open: bool,
+    /// "Recolher usings ao abrir".
+    pub collapse_usings_on_open: bool,
     /// Options › Editor de Texto › Barras de rolagem.
     pub scrollbar: ScrollbarOptions,
 }
@@ -197,6 +205,10 @@ impl Default for EditorVisuals {
             bracket_match: true,
             highlight_references: true,
             column_guides: Vec::new(),
+            sticky_scroll: true,
+            sticky_lines: 5,
+            collapse_regions_on_open: false,
+            collapse_usings_on_open: false,
             scrollbar: ScrollbarOptions::default(),
         }
     }

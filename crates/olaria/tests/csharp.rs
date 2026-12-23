@@ -17,6 +17,11 @@ const PEDIDO: &str = "namespace Loja;\n\n/// <summary>Um pedido.</summary>\npubl
                       public decimal Total() => 1m;\n}\n";
 
 fn open_shop() -> (Ui, PathBuf) {
+    open_shop_with(&[])
+}
+
+/// Like [`open_shop`], with more files in the project before the server loads it.
+fn open_shop_with(files: &[(&str, &str)]) -> (Ui, PathBuf) {
     let mut ui = Ui::with_dotnet(|_| Dotnet::locate(&std::env::home_dir().unwrap()));
     let folder = ui.home.join("Loja");
     let created = Command::new("dotnet")
@@ -27,6 +32,9 @@ fn open_shop() -> (Ui, PathBuf) {
     assert!(created.status.success(), "{created:?}");
     fs::write(folder.join("Pedido.cs"), PEDIDO).unwrap();
     fs::write(folder.join("Program.cs"), "using Loja;\n\nvar pedido = new Pedido();\n").unwrap();
+    for (name, text) in files {
+        fs::write(folder.join(name), text).unwrap();
+    }
 
     let workspace = ui.workspace.clone();
     let project = folder.join("Loja.csproj");
@@ -301,4 +309,38 @@ fn commenting_a_broken_line_clears_its_error() {
     ui.wait_until("o erro sumir", |ui| !has_error(ui));
     ui.press("ctrl-z");
     ui.wait_until("o erro voltar", has_error);
+}
+
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn go_to_all_lists_types_and_members() {
+    let servico = "namespace Loja.Servicos;\n\npublic class PedidoServico\n{\n    \
+                   public decimal ProcessarSaldo() => 0m;\n    public int Parcelas { get; set; }\n}\n";
+    let (mut ui, _) = open_shop_with(&[("PedidoServico.cs", servico)]);
+    ui.double_click("PedidoServico.cs");
+    ui.wait_ready();
+
+    ui.press("ctrl-t");
+    ui.with(|window, cx| window.input("t:PS", cx));
+    ui.wait_until("o tipo PedidoServico aparecer", |ui| ui.shows("PedidoServico"));
+    ui.shot("241-ir-para-tipo");
+    ui.press("escape");
+
+    ui.press("ctrl-t");
+    ui.with(|window, cx| window.input("m:proc", cx));
+    ui.wait_until("o método aparecer", |ui| ui.shows("ProcessarSaldo"));
+    ui.press("enter");
+    ui.wait_until("o arquivo do método abrir", |ui| {
+        let workspace = ui.workspace.clone();
+        ui.with(|_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().read(cx);
+            editor.active().unwrap().read(cx).cursor(cx).0 == 5
+        })
+    });
+
+    // "Documento atual" lists the file's own symbols, with nothing typed.
+    ui.press("ctrl-t");
+    ui.click("Somente o documento atual");
+    ui.wait_until("as propriedades do arquivo aparecerem", |ui| ui.shows("Parcelas : int"));
+    ui.shot("244-documento-atual");
 }

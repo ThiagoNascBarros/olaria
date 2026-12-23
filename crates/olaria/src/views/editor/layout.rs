@@ -18,7 +18,10 @@ use olaria_core::config::settings::AutoSave;
 
 use super::EditorView;
 use crate::{
-    actions::{Save, SaveAll, SetEditorZoom, UndoReplaceInFiles},
+    actions::{
+        NavigateBackward, NavigateForward, NavigateSteps, Save, SaveAll, SetEditorZoom,
+        UndoReplaceInFiles,
+    },
     assets::AppIcon,
     theme::{EDITOR_ZOOMS, accents, ui},
 };
@@ -26,6 +29,7 @@ use crate::{
 impl EditorView {
     pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let run = self.render_run_controls(cx);
+        let navigation = self.render_navigation(cx);
         let colors = accents(cx);
         let has_document = self.active.is_some();
         let is_dirty = self.active.as_ref().is_some_and(|active| active.read(cx).is_dirty());
@@ -85,7 +89,76 @@ impl EditorView {
             .child(edit("tool-undo", AppIcon::Undo, "Desfazer (Ctrl+Z)", &Undo))
             .child(edit("tool-redo", AppIcon::Redo, "Refazer (Ctrl+Y)", &Redo))
             .child(separator())
+            .children(navigation)
+            .child(separator())
             .child(run)
+    }
+
+    /// "Navegar para trás" and "para frente", each with the list of its places, as in Visual
+    /// Studio's standard toolbar.
+    fn render_navigation(&self, cx: &mut Context<Self>) -> [impl IntoElement + use<>; 2] {
+        let (back, forward) = self.navigation.clone();
+        let muted = cx.theme().muted_foreground;
+        let side = |id: &'static str,
+                    icon: AppIcon,
+                    label: &'static str,
+                    action: Box<dyn Action>,
+                    places: Vec<SharedString>,
+                    sign: i32| {
+            let list_label = format!("Lista de {}", label.split(" (").next().unwrap_or(label));
+            h_flex()
+                .child(
+                    Button::new(id)
+                        .ghost()
+                        .small()
+                        .icon(Icon::new(icon))
+                        .tooltip(label)
+                        .accessibility_label(label)
+                        .disabled(places.is_empty())
+                        .on_click(move |_, window, cx| {
+                            window.dispatch_action(action.boxed_clone(), cx);
+                        }),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("{id}-list")))
+                        .ghost()
+                        .xsmall()
+                        .icon(
+                            Icon::new(gpui_kit::component::IconName::ChevronDown)
+                                .xsmall()
+                                .text_color(muted),
+                        )
+                        .accessibility_label(list_label)
+                        .disabled(places.is_empty())
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (index, place) in places.iter().enumerate() {
+                                let steps = sign * (index as i32 + 1);
+                                let item = PopupMenuItem::new(place.clone())
+                                    .action(Box::new(NavigateSteps(steps)));
+                                menu = menu.item(item);
+                            }
+                            menu
+                        }),
+                )
+        };
+        [
+            side(
+                "tool-back",
+                AppIcon::ArrowLeft,
+                "Navegar para trás (Alt+←)",
+                Box::new(NavigateBackward),
+                back,
+                -1,
+            ),
+            side(
+                "tool-forward",
+                AppIcon::ArrowRight,
+                "Navegar para frente (Alt+→)",
+                Box::new(NavigateForward),
+                forward,
+                1,
+            ),
+        ]
     }
 
     pub(super) fn render_zoom(&self) -> impl IntoElement + use<> {

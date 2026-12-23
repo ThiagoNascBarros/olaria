@@ -9,6 +9,7 @@ pub mod matcher;
 pub mod matches;
 pub mod minimap;
 pub mod occurrences;
+pub mod outline;
 pub mod replace;
 pub mod replace_journal;
 pub mod search;

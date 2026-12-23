@@ -13,6 +13,7 @@ mod layout;
 mod layout_state;
 mod mirror;
 mod multi_edit;
+mod outline;
 mod output;
 mod packages;
 mod panels;
@@ -123,6 +124,10 @@ pub enum EditorEvent {
     Tests(TestsEvent),
     Git(GitEvent),
     Edited(Entity<DocumentPanel>),
+    /// The cursor moved in this tab: a long jump goes to the navigation history.
+    CursorMoved(Entity<DocumentPanel>),
+    /// Lines added or removed in a file: line, removed, added.
+    LinesChanged(PathBuf, u32, u32, u32),
     /// The user switched to another tab.
     Left(Entity<DocumentPanel>),
     ResolveSave(Entity<DocumentPanel>, ConflictChoice),
@@ -196,12 +201,27 @@ pub struct EditorView {
     tab_settings: Rc<Cell<TabSettings>>,
     /// The last replacement in files, while "Desfazer" can bring it back.
     replace_undo: Option<SharedString>,
+    /// Places of "Navegar para trás" and "Navegar para frente", the nearest first.
+    navigation: (Vec<SharedString>, Vec<SharedString>),
     _subscriptions: [Subscription; 8],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
 
 impl EditorView {
+    /// The lists of the toolbar's navigation buttons.
+    pub fn set_navigation(
+        &mut self,
+        back: Vec<SharedString>,
+        forward: Vec<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.navigation != (back.clone(), forward.clone()) {
+            self.navigation = (back, forward);
+            cx.notify();
+        }
+    }
+
     pub fn new(
         solution: Solution,
         debugger: Entity<Debugger>,
@@ -345,6 +365,7 @@ impl EditorView {
             recent: Vec::new(),
             tab_settings,
             replace_undo: None,
+            navigation: Default::default(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }
     }

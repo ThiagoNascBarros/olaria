@@ -152,6 +152,10 @@ impl Visuals {
 }
 
 impl DocumentPanel {
+    pub(super) fn visuals_language(&self) -> &'static str {
+        self.visuals.language
+    }
+
     pub fn visual_options(&self) -> &EditorVisuals {
         &self.visuals.options
     }
@@ -263,6 +267,7 @@ impl DocumentPanel {
         });
         if Some(cursor) != self.visuals.cursor {
             self.visuals.cursor = Some(cursor);
+            cx.emit(super::DocumentEvent::CursorMoved);
             self.schedule_references(cursor, cx);
             self.redecorate(cx);
         } else if scrolled_out {

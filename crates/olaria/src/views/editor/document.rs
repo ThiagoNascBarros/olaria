@@ -53,8 +53,10 @@ use super::{
 };
 use crate::{
     actions::{
-        FindNext, FindPrevious, GoToMatchingBrace, NextReference, PreviousReference,
-        ToggleColumnGuide, ToggleWordWrap,
+        CollapseCurrentRegion, CollapseToDefinitions, ExpandCurrentRegion, FindNext, FindPrevious,
+        GoToMatchingBrace, HideSelection, NextReference, PreviousReference, StopHidingCurrent,
+        StopOutlining, ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion,
+        ToggleWordWrap,
     },
     assets::AppIcon,
     integrations::language::{FileEdits, OpenTexts},
@@ -81,8 +83,18 @@ pub enum DocumentEvent {
     Zoom(bool),
     /// The preview tab became a normal one, because it was edited.
     Promoted,
+    /// Regions were collapsed or expanded; the session keeps them.
+    FoldsChanged,
     /// The quick bar went past this file's last match in a search of many files.
     FindElsewhere(FindElsewhere),
+    /// The cursor moved, by typing, a click or a command.
+    CursorMoved,
+    /// An edit replaced `removed` lines from `line` (starting at 0) with `added` lines.
+    LinesChanged {
+        line: u32,
+        removed: u32,
+        added: u32,
+    },
     /// "Replace all" of the quick bar in many files, which goes through the preview.
     ReplaceInFiles {
         query: olaria_core::editing::search::SearchQuery,
@@ -130,6 +142,9 @@ pub struct DocumentPanel {
     /// Marks on the scrollbar.
     overview: overview::Overview,
     minimap: minimap::Minimap,
+    pub(super) outline: super::outline::Outline,
+    /// Lines of the text before the last edit, to tell the navigation history what moved.
+    line_count: u32,
     _subscriptions: [Subscription; 2],
 }
 
@@ -177,6 +192,8 @@ impl DocumentPanel {
                         cx.emit(DocumentEvent::Promoted);
                     }
                     this.schedule_scan(SCAN_DELAY, cx);
+                    this.schedule_outline(cx);
+                    this.report_lines_changed(cx);
                     this.update_dirty(cx);
                     this.update_send_marks(cx);
                     this.schedule_overview(cx);
@@ -190,6 +207,8 @@ impl DocumentPanel {
             cx.observe(&editor, |this, _, cx| {
                 this.on_editor_notified(cx);
                 this.update_cursor_mark(cx);
+                this.sync_fold_candidates(cx);
+                this.report_folds(cx);
                 cx.notify();
             }),
         ];
@@ -206,6 +225,8 @@ impl DocumentPanel {
             quick: None,
             cursor_memory: CursorMemory::default(),
             ctrl_alt_press: None,
+            outline: super::outline::Outline::new(),
+            line_count: saved.lines().count().max(1) as u32,
             document,
             editor,
             saved,
@@ -217,6 +238,7 @@ impl DocumentPanel {
         this.update_send_marks(cx);
         this.set_visual_options(options, window, cx);
         this.load_head(cx);
+        this.init_outline(cx);
         this
     }
 
@@ -430,6 +452,36 @@ impl DocumentPanel {
         self.editor.update(cx, |editor, cx| editor.set_cursor_position(position, window, cx));
     }
 
+    /// Lines of the text, for "Ir para linha".
+    pub fn line_count(&self, cx: &App) -> u32 {
+        self.editor.read(cx).text().lines_len() as u32
+    }
+
+    /// Guesses which lines an edit added or removed, from the line count and the cursor: enough
+    /// to keep the places of "Navegar para trás" on their lines.
+    fn report_lines_changed(&mut self, cx: &mut Context<Self>) {
+        let (lines, cursor) = {
+            let editor = self.editor.read(cx);
+            (editor.text().lines_len() as u32, editor.cursor_position().line)
+        };
+        let before = std::mem::replace(&mut self.line_count, lines);
+        let event = match lines.cmp(&before) {
+            std::cmp::Ordering::Equal => return,
+            std::cmp::Ordering::Greater => {
+                let added = lines - before;
+                DocumentEvent::LinesChanged {
+                    line: cursor.saturating_sub(added),
+                    removed: 0,
+                    added,
+                }
+            }
+            std::cmp::Ordering::Less => {
+                DocumentEvent::LinesChanged { line: cursor, removed: before - lines, added: 0 }
+            }
+        };
+        cx.emit(event);
+    }
+
     pub fn word_at_cursor(&self, cx: &App) -> String {
         let editor = self.editor.read(cx);
         editor.text().word_at(editor.cursor())
@@ -638,6 +690,7 @@ impl Render for DocumentPanel {
         let editor = self.editor.clone();
         let this = cx.entity();
         let bar = self.quick_find().cloned();
+        let sticky = self.render_sticky(cx);
         let root = self.on_advanced_actions(v_flex(), cx);
         root.size_full()
             .on_action(cx.listener(|this, _: &input::Search, window, cx| {
@@ -665,6 +718,26 @@ impl Render for DocumentPanel {
             .on_action(cx.listener(|this, _: &ToggleWordWrap, window, cx| {
                 this.toggle_word_wrap(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &ToggleOutliningExpansion, _, cx| {
+                this.toggle_outlining_expansion(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleAllOutlining, _, cx| {
+                this.toggle_all_outlining(cx);
+            }))
+            .on_action(cx.listener(|this, _: &CollapseToDefinitions, _, cx| {
+                this.collapse_to_definitions(cx);
+            }))
+            .on_action(cx.listener(|this, _: &CollapseCurrentRegion, _, cx| {
+                this.set_current_region(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ExpandCurrentRegion, _, cx| {
+                this.set_current_region(false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &HideSelection, _, cx| this.hide_selection(cx)))
+            .on_action(cx.listener(|this, _: &StopHidingCurrent, _, cx| {
+                this.stop_hiding_current(cx);
+            }))
+            .on_action(cx.listener(|this, _: &StopOutlining, _, cx| this.toggle_outlining(cx)))
             .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 if event.button == MouseButton::Right {
                     this.menu_position = Some(event.position);
@@ -763,6 +836,7 @@ impl Render for DocumentPanel {
                             .absolute()
                             .size_full(),
                         )
+                        .children(sticky)
                         // Clear of the scrollbar, with its marks.
                         .children(
                             bar.map(|bar| div().absolute().top_1().right(ui(22.)).child(bar)),

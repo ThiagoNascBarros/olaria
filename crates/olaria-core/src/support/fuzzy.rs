@@ -4,31 +4,52 @@
 ///
 /// Favors consecutive letters, word starts and the file name over the folder name.
 pub fn score(query: &str, text: &str) -> Option<i32> {
-    let name_start = text.rfind('/').map_or(0, |slash| slash + 1);
-    let name = &text[name_start..];
-    match_in(query, name).map(|score| score + 100).or_else(|| match_in(query, text))
+    matched(query, text).map(|(score, _)| score)
 }
 
-fn match_in(query: &str, text: &str) -> Option<i32> {
+/// Like [`score`], with the positions of the matched letters (in chars of `text`), to show them
+/// in bold.
+pub fn matched(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+    let name_start = text.rfind('/').map_or(0, |slash| slash + 1);
+    let name = &text[name_start..];
+    let offset = text[..name_start].chars().count();
+    let in_name = match_in(query, name).map(|(score, positions)| {
+        (score + 100, positions.into_iter().map(|at| at + offset).collect())
+    });
+    in_name.or_else(|| match_in(query, text))
+}
+
+fn match_in(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
     let chars: Vec<char> = text.chars().collect();
-    let mut best = None;
+    let mut best: Option<(i32, Vec<usize>)> = None;
     let mut wanted = query.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase);
     let first = wanted.next()?;
     let rest: Vec<char> = wanted.collect();
     // The first letter may appear several times; each start gives a different reading.
     for start in (0..chars.len()).filter(|&at| is_same(chars[at], first)) {
         let mut score = bonus(&chars, start);
-        let (mut at, mut found) = (start, 0);
+        let (mut at, mut positions) = (start, vec![start]);
         for &letter in &rest {
-            let Some(next) = (at + 1..chars.len()).find(|&next| is_same(chars[next], letter))
-            else {
-                break;
+            // A later word start (the next capital of CamelCase) beats a letter in the middle.
+            let candidates = (at + 1..chars.len()).filter(|&next| is_same(chars[next], letter));
+            let mut candidates = candidates.peekable();
+            let Some(&first) = candidates.peek() else { break };
+            let next = match first == at + 1 {
+                true => first,
+                false => candidates.find(|&next| bonus(&chars, next) > 0).unwrap_or(first),
             };
             score += if next == at + 1 { 8 } else { bonus(&chars, next) - (next - at) as i32 };
-            (at, found) = (next, found + 1);
+            at = next;
+            positions.push(next);
         }
-        if found == rest.len() {
-            best = best.max(Some(score - chars.len() as i32 / 4 - start as i32));
+        if positions.len() == rest.len() + 1 {
+            // Every letter at a word start: the initials of a CamelCase name, like `PS`.
+            let initials = positions.len() > 1 && positions.iter().all(|&at| bonus(&chars, at) > 0);
+            let score =
+                score - chars.len() as i32 / 4 - start as i32 + if initials { 15 } else { 0 };
+            if best.as_ref().is_none_or(|(best, _)| score > *best) {
+                best = Some((score, positions));
+            }
         }
     }
     best
@@ -85,6 +106,16 @@ mod tests {
     fn letters_out_of_order_do_not_match() {
         assert_eq!(score("sp", "PS.cs"), None);
         assert!(score("", "qualquer").is_none());
+    }
+
+    #[test]
+    fn initials_are_the_matched_letters() {
+        let (_, positions) = matched("PS", "PedidoServico").unwrap();
+        assert_eq!(positions, [0, 6]);
+        let (_, positions) = matched("ps", "src/PedidoServico.cs").unwrap();
+        assert_eq!(positions, [4, 10]);
+        let names = ["Pessoa", "PedidoServico"];
+        assert_eq!(rank("PS", &names, |name| name, 2)[0], &"PedidoServico");
     }
 
     #[test]

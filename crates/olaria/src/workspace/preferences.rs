@@ -91,6 +91,10 @@ impl Workspace {
                 .editor()
                 .and_then(|editor| editor.read(cx).active())
                 .is_some_and(|panel| panel.read(cx).word_wrap()),
+            outlining: self
+                .editor()
+                .and_then(|editor| editor.read(cx).active())
+                .is_none_or(|panel| panel.read(cx).is_outlining()),
         }
     }
 
