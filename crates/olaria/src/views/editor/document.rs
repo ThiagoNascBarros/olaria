@@ -1,5 +1,7 @@
 //! An editor tab.
 
+mod minimap;
+mod overview;
 mod quick;
 
 use std::{ffi::OsStr, ops::Range, path::PathBuf, rc::Rc};
@@ -38,6 +40,8 @@ use olaria_core::{
     http,
 };
 
+pub use minimap::{Geometry, geometry, scroll_for};
+pub use overview::OverviewLines;
 pub use quick::FindElsewhere;
 
 use super::{
@@ -123,6 +127,9 @@ pub struct DocumentPanel {
     pub(super) cursor_memory: CursorMemory,
     /// Selections before a `Ctrl+Alt` press, restored with a new cursor if the press was a click.
     ctrl_alt_press: Option<Vec<Sel>>,
+    /// Marks on the scrollbar.
+    overview: overview::Overview,
+    minimap: minimap::Minimap,
     _subscriptions: [Subscription; 2],
 }
 
@@ -172,6 +179,8 @@ impl DocumentPanel {
                     this.schedule_scan(SCAN_DELAY, cx);
                     this.update_dirty(cx);
                     this.update_send_marks(cx);
+                    this.schedule_overview(cx);
+                    this.schedule_minimap_after_edit(cx);
                     cx.emit(DocumentEvent::Edited);
                 }
                 InputEvent::Focus => cx.emit(DocumentEvent::Activated),
@@ -180,10 +189,14 @@ impl DocumentPanel {
             // There is no cursor event; the editor only reports that something changed.
             cx.observe(&editor, |this, _, cx| {
                 this.on_editor_notified(cx);
+                this.update_cursor_mark(cx);
                 cx.notify();
             }),
         ];
+        let overview = overview::Overview::new(&editor, cx);
         let mut this = Self {
+            overview,
+            minimap: minimap::Minimap::new(),
             visuals: Visuals::new(language, style.column_guides()),
             menu_position: None,
             send_marks: None,
@@ -203,6 +216,7 @@ impl DocumentPanel {
         };
         this.update_send_marks(cx);
         this.set_visual_options(options, window, cx);
+        this.load_head(cx);
         this
     }
 
@@ -378,7 +392,8 @@ impl DocumentPanel {
         self.apply_edits(edits, window, cx);
     }
 
-    pub fn set_diagnostics(&self, items: Vec<lsp_types::Diagnostic>, cx: &mut Context<Self>) {
+    pub fn set_diagnostics(&mut self, items: Vec<lsp_types::Diagnostic>, cx: &mut Context<Self>) {
+        self.set_overview_diagnostics(&items, cx);
         self.editor.update(cx, |editor, cx| {
             let text = editor.text().clone();
             if let Some(diagnostics) = editor.diagnostics_mut() {
@@ -447,6 +462,8 @@ impl DocumentPanel {
         self.saved = text;
         self.problem = None;
         self.update_dirty(cx);
+        // A save can follow a commit made outside: Git's version is read again.
+        self.load_head(cx);
     }
 
     /// Discards the text being edited and shows what is on disk.

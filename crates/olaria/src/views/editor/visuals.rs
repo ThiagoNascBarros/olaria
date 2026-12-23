@@ -204,6 +204,8 @@ impl DocumentPanel {
         self.visuals.cursor = None;
         self.visuals.lines = 0..0;
         self.schedule_scan(Duration::ZERO, cx);
+        self.refresh_overview(cx);
+        self.sync_minimap(cx);
     }
 
     /// Ctrl+E Ctrl+W: only this tab.
