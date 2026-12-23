@@ -188,7 +188,6 @@ impl EditorView {
             .xsmall()
             .ghost()
             .icon(Icon::new(AppIcon::Broom).xsmall())
-            .dropdown_caret(true)
             .tooltip("Limpeza de Código (Ctrl+K, Ctrl+E)")
             .accessibility_label("Limpeza de Código")
             .dropdown_menu(move |mut menu, _, _| {

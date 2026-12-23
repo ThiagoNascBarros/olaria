@@ -106,6 +106,7 @@ impl Render for CleanupProfiles {
         v_flex()
             .h(ui(480.))
             .gap_3()
+            .text_sm()
             .child(h_flex().gap_1().children(tabs))
             .child(self.render_list(true, cx))
             .child(self.render_list(false, cx))
