@@ -1,11 +1,17 @@
-//! "Ir para arquivo" (Go to file): finds a file by name, or a line with `name:line`.
+//! "Ir para Tudo" (Go to all), as in Visual Studio: files, recent files, types, members and
+//! lines in one list, with prefixes (`f:`, `r:`, `t:`, `m:`, `#`, `:`) and filter buttons.
 
-use std::{path::PathBuf, rc::Rc};
+use std::{
+    ops::Range,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription,
-    Window,
+    AppContext as _, Context, Entity, EventEmitter, FontWeight, HighlightStyle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
+    TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -17,7 +23,10 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use olaria_core::support::fuzzy;
+use olaria_core::{
+    navigation::{Filter, Query, Symbol, SymbolKind, symbols::search_name},
+    support::fuzzy,
+};
 
 use crate::{
     assets::AppIcon,
@@ -25,12 +34,38 @@ use crate::{
 };
 
 const VISIBLE: usize = 12;
+/// Most results kept, as Visual Studio does not show thousands either.
+const LIMIT: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GoToFileEvent {
-    /// Open the file, or stay in the current one when only the line was typed.
-    Go(Option<PathBuf>, Option<u32>),
+pub enum GoToAllEvent {
+    /// The text or the scope changed: the symbols must be asked again.
+    Query(Query, Scope),
+    /// The selection moved with the arrows: show the file without leaving the box.
+    Preview(PathBuf, Option<(u32, u32)>),
+    /// Open the file, or stay in the current one when only the line was typed. Line and column
+    /// start at 0.
+    Go(Option<PathBuf>, Option<(u32, u32)>),
     Dismiss,
+}
+
+/// Where the symbols come from, as the box's ⚙ menu in Visual Studio.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    Solution,
+    CurrentDocument,
+}
+
+/// Whether the C# server can answer the symbols.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SymbolStatus {
+    /// No C# server for this solution, or it failed: only files.
+    #[default]
+    Unavailable,
+    /// The server is loading the solution or the answer has not come.
+    Loading,
+    Ready,
 }
 
 #[derive(Clone)]
@@ -40,29 +75,241 @@ pub struct FileEntry {
     pub label: SharedString,
 }
 
-pub struct GoToFile {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowKind {
+    File,
+    Recent,
+    Symbol(SymbolKind),
+    Line,
+}
+
+impl RowKind {
+    /// Ties go to types, then members, then files, as in Visual Studio.
+    fn rank(self) -> u8 {
+        match self {
+            Self::Line => 0,
+            Self::Symbol(kind) if kind.is_type() => 1,
+            Self::Symbol(_) => 2,
+            Self::Recent => 3,
+            Self::File => 4,
+        }
+    }
+
+    fn icon(self) -> AppIcon {
+        match self {
+            Self::File => AppIcon::DocumentText,
+            Self::Recent => AppIcon::History,
+            Self::Line => AppIcon::NumberRow,
+            Self::Symbol(kind) => match kind {
+                SymbolKind::Class | SymbolKind::Other => AppIcon::Box,
+                SymbolKind::Interface => AppIcon::PlugConnected,
+                SymbolKind::Struct => AppIcon::Branches,
+                SymbolKind::Enum => AppIcon::TextBulletList,
+                SymbolKind::Delegate => AppIcon::Link,
+                SymbolKind::Method | SymbolKind::Constructor => AppIcon::Cube,
+                SymbolKind::Property => AppIcon::Wrench,
+                SymbolKind::Field => AppIcon::Tag,
+                SymbolKind::Event => AppIcon::Flash,
+                SymbolKind::EnumMember | SymbolKind::Constant => AppIcon::NumberSymbol,
+                SymbolKind::Namespace => AppIcon::Braces,
+            },
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::File => "arquivo",
+            Self::Recent => "recente",
+            Self::Line => "linha",
+            Self::Symbol(kind) => kind.label(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub kind: RowKind,
+    pub label: SharedString,
+    /// Container and file, on the right.
+    pub detail: SharedString,
+    pub path: Option<PathBuf>,
+    pub position: Option<(u32, u32)>,
+    /// Byte ranges of `label` that matched what was typed, in bold.
+    pub bold: Vec<Range<usize>>,
+    score: i32,
+}
+
+impl Row {
+    fn key(&self) -> (SharedString, Option<PathBuf>, Option<(u32, u32)>) {
+        (self.label.clone(), self.path.clone(), self.position)
+    }
+}
+
+/// What the list shows for `query`. `root` makes symbol paths relative.
+pub fn rows(
+    query: &Query,
+    files: &[FileEntry],
+    recent: &[FileEntry],
+    symbols: &[Symbol],
+    root: &Path,
+) -> Vec<Row> {
+    let line = query.line.map(|line| (line - 1, query.column.unwrap_or(1) - 1));
+    if query.filter == Some(Filter::Line) {
+        let label = match query.line {
+            Some(line) => format!("Ir para a linha {line}"),
+            None => "Digite o número da linha".to_owned(),
+        };
+        let row = Row {
+            kind: RowKind::Line,
+            label: label.into(),
+            detail: "documento atual".into(),
+            path: None,
+            position: line,
+            bold: Vec::new(),
+            score: 0,
+        };
+        return vec![row];
+    }
+    let text = query.text.as_str();
+    let mut found = Vec::new();
+    let mut file_row = |kind: RowKind, file: &FileEntry, score: i32, bold: Vec<Range<usize>>| {
+        let (folder, name) = file.label.rsplit_once('/').unwrap_or(("", &file.label));
+        let offset = file.label.len() - name.len();
+        let bold = bold
+            .into_iter()
+            .filter(|range| range.start >= offset)
+            .map(|range| range.start - offset..range.end - offset)
+            .collect();
+        found.push(Row {
+            kind,
+            label: name.to_owned().into(),
+            detail: folder.to_owned().into(),
+            path: Some(file.path.clone()),
+            position: line,
+            bold,
+            score,
+        });
+    };
+    if query.shows(Filter::Recent) {
+        for (index, file) in recent.iter().enumerate() {
+            let recency = -(index as i32);
+            match text.is_empty() {
+                // With nothing typed, the recent files are what "Tudo" shows first.
+                true => file_row(RowKind::Recent, file, 1000 + recency, Vec::new()),
+                false => {
+                    if let Some((score, bold)) = matched(text, &file.label) {
+                        file_row(RowKind::Recent, file, score + 5 + recency / 10, bold);
+                    }
+                }
+            }
+        }
+    }
+    if query.shows(Filter::Files) {
+        let shown: Vec<&PathBuf> = match query.filter {
+            Some(Filter::Files) => Vec::new(),
+            _ => recent.iter().map(|file| &file.path).collect(),
+        };
+        for file in files.iter().filter(|file| !shown.contains(&&file.path)) {
+            match text.is_empty() {
+                true => file_row(RowKind::File, file, 0, Vec::new()),
+                false => {
+                    if let Some((score, bold)) = matched(text, &file.label) {
+                        file_row(RowKind::File, file, score, bold);
+                    }
+                }
+            }
+        }
+    }
+    for symbol in symbols.iter().filter(|symbol| symbol.kind.fits(query.filter)) {
+        let name = search_name(&symbol.name);
+        let (score, bold) = match text.is_empty() {
+            true => (0, Vec::new()),
+            false => match matched(text, name) {
+                Some(found) => found,
+                None => continue,
+            },
+        };
+        let file = symbol.path.strip_prefix(root).unwrap_or(&symbol.path);
+        let file = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
+        let detail = match symbol.container.as_str() {
+            "" => file.into_owned(),
+            container => format!("{container} · {file}"),
+        };
+        found.push(Row {
+            kind: RowKind::Symbol(symbol.kind),
+            label: symbol.name.clone().into(),
+            detail: detail.into(),
+            path: Some(symbol.path.clone()),
+            position: Some((symbol.line, symbol.column)),
+            bold,
+            score,
+        });
+    }
+    // Stable: with equal scores, the order the provider gave (files sorted by path) stays.
+    found.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.kind.rank().cmp(&b.kind.rank())));
+    found.truncate(LIMIT);
+    found
+}
+
+/// Fuzzy match with the matched letters as byte ranges.
+fn matched(query: &str, text: &str) -> Option<(i32, Vec<Range<usize>>)> {
+    let (score, positions) = fuzzy::matched(query, text)?;
+    let starts: Vec<(usize, char)> = text.char_indices().collect();
+    let bold = positions
+        .into_iter()
+        .filter_map(|at| starts.get(at).map(|&(start, letter)| start..start + letter.len_utf8()))
+        .collect();
+    Some((score, bold))
+}
+
+pub struct GoToAll {
     files: Rc<Vec<FileEntry>>,
-    shown: Vec<FileEntry>,
+    recent: Vec<FileEntry>,
+    symbols: Vec<Symbol>,
+    symbol_status: SymbolStatus,
+    scope: Scope,
+    root: PathBuf,
+    shown: Vec<Row>,
     selected: usize,
     query: Entity<InputState>,
     _subscription: Subscription,
 }
 
-impl EventEmitter<GoToFileEvent> for GoToFile {}
+impl EventEmitter<GoToAllEvent> for GoToAll {}
 
-impl GoToFile {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+impl GoToAll {
+    /// Opens with `filter` chosen, as `Ctrl+P` (files) or `Ctrl+1, T` (types) do.
+    pub fn new(
+        filter: Option<Filter>,
+        root: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Nome do arquivo, ou :linha no arquivo atual")
+            InputState::new(window, cx)
+                .placeholder("Pesquisar arquivos, tipos e membros (f: r: t: m: # :)")
         });
-        query.update(cx, |query, cx| query.focus(window, cx));
+        query.update(cx, |query, cx| {
+            if filter.is_some() {
+                query.set_value(Query::with_filter("", filter), window, cx);
+            }
+            query.focus(window, cx);
+        });
         let subscription = cx.subscribe(&query, |this, _, event: &InputEvent, cx| match event {
-            InputEvent::Change => this.filter(cx),
+            InputEvent::Change => {
+                this.selected = 0;
+                this.changed(cx);
+            }
             InputEvent::PressEnter { .. } => this.confirm(this.selected, cx),
             InputEvent::Focus | InputEvent::Blur => {}
         });
         Self {
             files: Rc::default(),
+            recent: Vec::new(),
+            symbols: Vec::new(),
+            symbol_status: SymbolStatus::default(),
+            scope: Scope::default(),
+            root,
             shown: Vec::new(),
             selected: 0,
             query,
@@ -72,43 +319,110 @@ impl GoToFile {
 
     pub fn set_files(&mut self, files: Vec<FileEntry>, cx: &mut Context<Self>) {
         self.files = Rc::new(files);
-        self.filter(cx);
+        self.refilter(cx);
     }
 
-    /// Splits `name:12` into name and line.
-    fn parse(text: &str) -> (&str, Option<u32>) {
-        match text.trim().rsplit_once(':') {
-            Some((name, "")) => (name, None),
-            Some((name, line)) => match line.parse::<u32>() {
-                Ok(line) => (name, Some(line.max(1))),
-                Err(_) => (text.trim(), None),
-            },
-            None => (text.trim(), None),
+    pub fn set_recent(&mut self, recent: Vec<FileEntry>, cx: &mut Context<Self>) {
+        self.recent = recent;
+        self.refilter(cx);
+    }
+
+    /// Symbols for `text`, which may be older than what is in the box now.
+    pub fn set_symbols(
+        &mut self,
+        text: &str,
+        symbols: Vec<Symbol>,
+        status: SymbolStatus,
+        cx: &mut Context<Self>,
+    ) {
+        if self.parsed(cx).text != text && status == SymbolStatus::Ready {
+            return;
         }
+        self.symbols = symbols;
+        self.symbol_status = status;
+        self.refilter(cx);
     }
 
-    fn filter(&mut self, cx: &mut Context<Self>) {
-        let text = self.query.read(cx).value();
-        let (name, _) = Self::parse(&text);
-        self.shown = if name.is_empty() {
-            self.files.iter().take(VISIBLE).cloned().collect()
-        } else {
-            fuzzy::rank(name, &self.files, |file| &file.label, VISIBLE)
-                .into_iter()
-                .cloned()
-                .collect()
+    /// Brings the focus back to the box, after a preview opened a tab.
+    pub fn focus_query(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.update(cx, |query, cx| query.focus(window, cx));
+    }
+
+    pub fn query(&self, cx: &gpui_kit::App) -> Query {
+        self.parsed(cx)
+    }
+
+    pub fn scope(&self) -> Scope {
+        self.scope
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        &self.shown
+    }
+
+    fn parsed(&self, cx: &gpui_kit::App) -> Query {
+        Query::parse(&self.query.read(cx).value())
+    }
+
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        let query = self.parsed(cx);
+        // The symbols are those of the previous text until the new ones arrive; they are
+        // filtered by the new text, so the list does not blink.
+        cx.emit(GoToAllEvent::Query(query, self.scope));
+        self.refilter(cx);
+    }
+
+    /// Recomputes the list, keeping the chosen row selected when new results arrive.
+    fn refilter(&mut self, cx: &mut Context<Self>) {
+        let kept = self.shown.get(self.selected).map(Row::key);
+        let query = self.parsed(cx);
+        let files: &[FileEntry] = match self.scope {
+            Scope::Solution => &self.files,
+            Scope::CurrentDocument => &[],
         };
-        self.selected = 0;
+        let recent: &[FileEntry] = match self.scope {
+            Scope::Solution => &self.recent,
+            Scope::CurrentDocument => &[],
+        };
+        self.shown = rows(&query, files, recent, &self.symbols, &self.root);
+        self.selected = kept
+            .and_then(|kept| self.shown.iter().position(|row| row.key() == kept))
+            .filter(|_| self.selected > 0)
+            .unwrap_or(0);
         cx.notify();
     }
 
+    fn set_filter(&mut self, filter: Option<Filter>, window: &mut Window, cx: &mut Context<Self>) {
+        let text = Query::with_filter(&self.query.read(cx).value(), filter);
+        self.query.update(cx, |query, cx| {
+            query.set_value(text, window, cx);
+            query.focus(window, cx);
+        });
+        self.selected = 0;
+        self.changed(cx);
+    }
+
+    fn toggle_scope(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.scope = match self.scope {
+            Scope::Solution => Scope::CurrentDocument,
+            Scope::CurrentDocument => Scope::Solution,
+        };
+        self.symbols.clear();
+        self.query.update(cx, |query, cx| query.focus(window, cx));
+        self.changed(cx);
+    }
+
     fn confirm(&mut self, index: usize, cx: &mut Context<Self>) {
-        let text = self.query.read(cx).value();
-        let (name, line) = Self::parse(&text);
-        if name.is_empty() && line.is_some() {
-            cx.emit(GoToFileEvent::Go(None, line));
-        } else if let Some(file) = self.shown.get(index) {
-            cx.emit(GoToFileEvent::Go(Some(file.path.clone()), line));
+        let Some(row) = self.shown.get(index) else { return };
+        if row.kind == RowKind::Line && row.position.is_none() {
+            return;
+        }
+        cx.emit(GoToAllEvent::Go(row.path.clone(), row.position));
+    }
+
+    fn preview(&self, cx: &mut Context<Self>) {
+        if let Some(Row { path: Some(path), position, .. }) = self.shown.get(self.selected) {
+            cx.emit(GoToAllEvent::Preview(path.clone(), *position));
         }
     }
 
@@ -117,47 +431,123 @@ impl GoToFile {
         match event.keystroke.key.as_str() {
             "down" => self.selected = if self.selected >= last { 0 } else { self.selected + 1 },
             "up" => self.selected = self.selected.checked_sub(1).unwrap_or(last),
-            "escape" => cx.emit(GoToFileEvent::Dismiss),
+            "escape" => {
+                cx.emit(GoToAllEvent::Dismiss);
+                cx.stop_propagation();
+                return;
+            }
             _ => return,
         }
         cx.stop_propagation();
+        self.preview(cx);
         cx.notify();
+    }
+
+    fn render_filters(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let chosen = self.parsed(cx).filter;
+        let mut buttons = vec![(None, "Tudo")];
+        buttons.extend(Filter::ALL.map(|filter| (Some(filter), filter.label())));
+        h_flex()
+            .px_3()
+            .pb_2()
+            .gap_1()
+            .flex_wrap()
+            .children(buttons.into_iter().enumerate().map(|(index, (filter, label))| {
+                Button::new(("go-to-filter", index))
+                    .xsmall()
+                    .label(label)
+                    .accessibility_label(format!("Filtro {label}"))
+                    .map(|button| match chosen == filter {
+                        true => button.primary(),
+                        false => button.ghost(),
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_filter(filter, window, cx);
+                    }))
+            }))
+            .child(div().flex_1())
+            .child(
+                Button::new("go-to-scope")
+                    .xsmall()
+                    .icon(Icon::new(AppIcon::DocumentText).small())
+                    .label("Documento atual")
+                    .accessibility_label("Somente o documento atual")
+                    .map(|button| match self.scope {
+                        Scope::CurrentDocument => button.primary(),
+                        Scope::Solution => button.ghost(),
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_scope(window, cx))),
+            )
+    }
+
+    fn render_row(
+        &self,
+        index: usize,
+        row: &Row,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let color = match row.kind {
+            RowKind::Symbol(kind) if kind.is_type() => accents(cx).amber,
+            RowKind::Symbol(_) => accents(cx).blue,
+            RowKind::Line => accents(cx).clay,
+            RowKind::File | RowKind::Recent => accents(cx).teal,
+        };
+        let bold = HighlightStyle {
+            font_weight: Some(FontWeight::BOLD),
+            color: Some(cx.theme().primary),
+            ..Default::default()
+        };
+        let label = StyledText::new(row.label.clone())
+            .with_highlights(row.bold.iter().map(|range| (range.clone(), bold)));
+        let muted = cx.theme().muted_foreground;
+        Button::new(("go-to-row", index))
+            .ghost()
+            .w_full()
+            .h(ui(32.))
+            .px_4()
+            .rounded(px(0.))
+            .accessibility_label(row.label.clone())
+            .when(index == self.selected, |row| row.bg(cx.theme().accent))
+            .on_click(cx.listener(move |this, _, _, cx| this.confirm(index, cx)))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(Icon::new(row.kind.icon()).small().text_color(color))
+                    .child(div().flex_none().font_medium().child(label))
+                    .child(div().flex_none().text_xs().text_color(muted).child(row.kind.word()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_right()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(row.detail.clone()),
+                    ),
+            )
     }
 }
 
-impl Render for GoToFile {
+impl Render for GoToAll {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let teal = accents(cx).teal;
-        let rows = self.shown.iter().enumerate().map(|(index, file)| {
-            let (folder, name) = file.label.rsplit_once('/').unwrap_or(("", &file.label));
-            Button::new(("file", index))
-                .ghost()
-                .w_full()
-                .h(ui(34.))
-                .px_4()
-                .rounded(px(0.))
-                .accessibility_label(file.label.clone())
-                .when(index == self.selected, |row| row.bg(cx.theme().accent))
-                .on_click(cx.listener(move |this, _, _, cx| this.confirm(index, cx)))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .child(Icon::new(AppIcon::DocumentText).small().text_color(teal))
-                        .child(div().flex_none().font_semibold().child(name.to_owned()))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_right()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(folder.to_owned()),
-                        ),
-                )
-        });
+        let first = self.selected.saturating_sub(VISIBLE - 1);
+        let shown: Vec<_> = self.shown.iter().enumerate().skip(first).take(VISIBLE).collect();
+        let rows: Vec<_> =
+            shown.into_iter().map(|(index, row)| self.render_row(index, row, cx)).collect();
+        let query = self.parsed(cx);
+        let status = match self.symbol_status {
+            _ if query.filter.is_some_and(|filter| !filter.is_symbol()) => None,
+            SymbolStatus::Loading => Some("Procurando símbolos do C#..."),
+            SymbolStatus::Unavailable if query.filter.is_some_and(Filter::is_symbol) => {
+                Some("O C# não está disponível: só arquivos são mostrados.")
+            }
+            _ => None,
+        };
+        let empty = self.shown.is_empty() && status.is_none();
         div()
-            .id("go-to-file")
+            .id("go-to-all")
             .absolute()
             .inset_0()
             .occlude()
@@ -168,12 +558,12 @@ impl Render for GoToFile {
             .bg(cx.theme().overlay)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|_, _, _, cx| cx.emit(GoToFileEvent::Dismiss)),
+                cx.listener(|_, _, _, cx| cx.emit(GoToAllEvent::Dismiss)),
             )
             .capture_key_down(cx.listener(Self::on_key))
             .child(
                 v_flex()
-                    .w(ui(640.))
+                    .w(ui(760.))
                     .pb_2()
                     .bg(cx.theme().popover)
                     .border_1()
@@ -184,19 +574,33 @@ impl Render for GoToFile {
                     .child(
                         div().p_3().child(
                             Input::new(&self.query)
-                                .id("go-to-file-query")
-                                .aria_label("Ir para arquivo")
+                                .id("go-to-all-query")
+                                .aria_label("Ir para Tudo")
                                 .prefix(Icon::new(IconName::Search).small()),
                         ),
                     )
+                    .child(self.render_filters(cx))
                     .children(rows)
-                    .when(self.shown.is_empty(), |list| {
+                    .when_some(status, |list, status| {
+                        list.child(
+                            div()
+                                .id("go-to-all-status")
+                                .aria_label(status)
+                                .test_support()
+                                .px_4()
+                                .py_2()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(status),
+                        )
+                    })
+                    .when(empty, |list| {
                         list.child(
                             div()
                                 .px_4()
                                 .py_2()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Nenhum arquivo corresponde."),
+                                .child("Nenhum resultado."),
                         )
                     }),
             )
@@ -205,13 +609,72 @@ impl Render for GoToFile {
 
 #[cfg(test)]
 mod tests {
-    use super::GoToFile;
+    use super::*;
+
+    fn file(path: &str) -> FileEntry {
+        FileEntry { path: PathBuf::from("/s").join(path), label: path.to_owned().into() }
+    }
+
+    fn symbol(name: &str, kind: SymbolKind) -> Symbol {
+        Symbol {
+            name: name.to_owned(),
+            kind,
+            container: "Loja".to_owned(),
+            path: PathBuf::from("/s/src/Pedido.cs"),
+            line: 3,
+            column: 4,
+        }
+    }
+
+    fn labels(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(|row| row.label.as_ref()).collect()
+    }
 
     #[test]
-    fn line_number_is_split_from_the_name() {
-        assert_eq!(GoToFile::parse("Program.cs:12"), ("Program.cs", Some(12)));
-        assert_eq!(GoToFile::parse(":0"), ("", Some(1)));
-        assert_eq!(GoToFile::parse("Program.cs:"), ("Program.cs", None));
-        assert_eq!(GoToFile::parse(" a:b "), ("a:b", None));
+    fn everything_mixes_types_members_and_files() {
+        let files = [file("src/PedidoServico.cs"), file("src/Outro.cs")];
+        let symbols = [
+            symbol("PedidoServico", SymbolKind::Class),
+            symbol("ProcessarSaida()", SymbolKind::Method),
+        ];
+        let found = rows(&Query::parse("PS"), &files, &[], &symbols, Path::new("/s"));
+        assert_eq!(labels(&found), ["PedidoServico", "PedidoServico.cs", "ProcessarSaida()"]);
+        assert_eq!(found[0].bold, [0..1, 6..7]);
+        assert_eq!(found[0].detail, "Loja · Pedido.cs");
+        assert_eq!(found[1].detail, "src");
+        assert_eq!(found[1].bold, [0..1, 6..7]);
+    }
+
+    #[test]
+    fn filters_keep_one_kind() {
+        let files = [file("src/PedidoServico.cs")];
+        let symbols =
+            [symbol("PedidoServico", SymbolKind::Class), symbol("Processar()", SymbolKind::Method)];
+        let types = rows(&Query::parse("t:p"), &files, &[], &symbols, Path::new("/s"));
+        assert_eq!(labels(&types), ["PedidoServico"]);
+        let members = rows(&Query::parse("m:p"), &files, &[], &symbols, Path::new("/s"));
+        assert_eq!(labels(&members), ["Processar()"]);
+        let only_files = rows(&Query::parse("f:p"), &files, &[], &symbols, Path::new("/s"));
+        assert_eq!(labels(&only_files), ["PedidoServico.cs"]);
+    }
+
+    #[test]
+    fn recent_files_come_first_and_are_not_repeated() {
+        let files = [file("a/Um.cs"), file("a/Dois.cs")];
+        let recent = [file("a/Dois.cs")];
+        let all = rows(&Query::parse(""), &files, &recent, &[], Path::new("/s"));
+        assert_eq!(labels(&all), ["Dois.cs", "Um.cs"]);
+        assert_eq!(all[0].kind, RowKind::Recent);
+        let only_recent = rows(&Query::parse("r:"), &files, &recent, &[], Path::new("/s"));
+        assert_eq!(labels(&only_recent), ["Dois.cs"]);
+    }
+
+    #[test]
+    fn a_line_goes_to_the_current_file_or_to_the_chosen_one() {
+        let line = rows(&Query::parse(":12:3"), &[], &[], &[], Path::new("/s"));
+        assert_eq!((line[0].kind, line[0].position), (RowKind::Line, Some((11, 2))));
+        let files = [file("Program.cs")];
+        let in_file = rows(&Query::parse("prog:5"), &files, &[], &[], Path::new("/s"));
+        assert_eq!(in_file[0].position, Some((4, 0)));
     }
 }

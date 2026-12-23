@@ -2,7 +2,8 @@
 
 pub mod config_manager;
 pub mod editor;
-pub mod go_to_file;
+pub mod go_to_all;
+pub mod go_to_line;
 pub mod menu_bar;
 pub mod new_item;
 pub mod new_project;
