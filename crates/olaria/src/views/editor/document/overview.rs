@@ -37,6 +37,7 @@ pub struct OverviewLines {
     pub git: Vec<(usize, usize)>,
     pub diagnostics: Vec<usize>,
     pub breakpoints: Vec<usize>,
+    pub bookmarks: Vec<usize>,
     pub cursor: Option<usize>,
 }
 
@@ -45,12 +46,14 @@ pub(super) struct Overview {
     unsaved: OverviewRulerDecorationCollection,
     marks: OverviewRulerDecorationCollection,
     breakpoints: OverviewRulerDecorationCollection,
+    bookmarks: OverviewRulerDecorationCollection,
     cursor: OverviewRulerDecorationCollection,
     /// The file in the last commit, when Git tracks it.
     head: Option<Arc<str>>,
     /// First and last line of each diagnostic.
     diagnostics: Vec<(usize, usize, Level)>,
     breakpoint_lines: Vec<usize>,
+    bookmark_lines: Vec<usize>,
     cursor_line: Option<usize>,
     /// Whether `cursor_line` is what the bar shows, so nothing is set again without a change.
     cursor_drawn: bool,
@@ -66,20 +69,23 @@ impl Overview {
         cx: &mut gpui_kit::App,
     ) -> Self {
         // Created in paint order: Git under the unsaved marks, the cursor on top.
-        let [git, unsaved, marks, breakpoints, cursor] = editor.update(cx, |editor, cx| {
-            std::array::from_fn(|_| {
-                editor.create_overview_ruler_decorations_collection(Vec::new(), cx)
-            })
-        });
+        let [git, unsaved, marks, breakpoints, bookmarks, cursor] =
+            editor.update(cx, |editor, cx| {
+                std::array::from_fn(|_| {
+                    editor.create_overview_ruler_decorations_collection(Vec::new(), cx)
+                })
+            });
         Self {
             git,
             unsaved,
             marks,
             breakpoints,
+            bookmarks,
             cursor,
             head: None,
             diagnostics: Vec::new(),
             breakpoint_lines: Vec::new(),
+            bookmark_lines: Vec::new(),
             cursor_line: None,
             cursor_drawn: false,
             unsaved_lines: Vec::new(),
@@ -227,6 +233,20 @@ impl DocumentPanel {
             false => Vec::new(),
         };
         self.overview.breakpoints.set(breakpoints, cx);
+        let bookmarks = match options.show_marks {
+            true => self
+                .overview
+                .bookmark_lines
+                .iter()
+                .map(|&line| {
+                    OverviewRulerDecoration::new(line_bytes(&text, line, line + 1))
+                        .with_lane(OverviewRulerLane::Left)
+                        .with_color(colors.bookmark)
+                })
+                .collect(),
+            false => Vec::new(),
+        };
+        self.overview.bookmarks.set(bookmarks, cx);
         self.overview.cursor_drawn = false;
         self.update_cursor_mark(cx);
     }
@@ -237,6 +257,16 @@ impl DocumentPanel {
         lines.dedup();
         if lines != self.overview.breakpoint_lines {
             self.overview.breakpoint_lines = lines;
+            self.show_marks(cx);
+        }
+    }
+
+    /// Lines with an enabled bookmark, starting at 0.
+    pub fn set_bookmark_lines(&mut self, mut lines: Vec<usize>, cx: &mut Context<Self>) {
+        lines.sort_unstable();
+        lines.dedup();
+        if lines != self.overview.bookmark_lines {
+            self.overview.bookmark_lines = lines;
             self.show_marks(cx);
         }
     }
@@ -281,6 +311,7 @@ impl DocumentPanel {
             git: overview.git_lines.clone(),
             diagnostics: overview.diagnostics.iter().map(|&(start, _, _)| start).collect(),
             breakpoints: overview.breakpoint_lines.clone(),
+            bookmarks: overview.bookmark_lines.clone(),
             cursor: overview.cursor_line,
         }
     }

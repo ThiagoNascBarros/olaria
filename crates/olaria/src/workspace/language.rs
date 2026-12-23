@@ -59,6 +59,8 @@ impl Workspace {
         if let Some(editor) = self.editor() {
             let debugger = editor.read(cx).debugger().clone();
             debugger.update(cx, |debugger, cx| debugger.attach(panel, cx));
+            let bookmarks = editor.read(cx).bookmarks().clone();
+            bookmarks.update(cx, |store, cx| store.attach(panel, &debugger, cx));
         }
     }
 

@@ -45,6 +45,7 @@ impl Workspace {
                 show_all_files: editor.explorer().read(cx).show_all(),
                 unloaded: editor.unloaded_by_hand(),
                 show_unloaded: editor.explorer().read(cx).show_unloaded(),
+                bookmarks: editor.bookmarks().read(cx).bookmarks().clone(),
             },
         ))
     }
@@ -145,15 +146,23 @@ impl Workspace {
                 documents,
                 session.active,
                 session.run,
-                session.breakpoints,
+                (session.breakpoints, session.bookmarks),
                 layout,
                 show_all,
                 recovered,
                 problem,
             )
         });
-        let (documents, active, run, breakpoints, layout, show_all, recovered, problem) =
-            loading.await;
+        let (
+            documents,
+            active,
+            run,
+            (breakpoints, bookmarks),
+            layout,
+            show_all,
+            recovered,
+            problem,
+        ) = loading.await;
         let (show_all, show_unloaded, unloaded) = show_all;
         let explorer = editor.read_with(cx, |editor, _| editor.explorer().clone());
         explorer.update(cx, |explorer, cx| {
@@ -182,6 +191,8 @@ impl Workspace {
         .ok();
         let debugger = editor.read_with(cx, |editor, _| editor.debugger().clone());
         debugger.update(cx, |debugger, cx| debugger.set_breakpoints(breakpoints, cx));
+        let store = editor.read_with(cx, |editor, _| editor.bookmarks().clone());
+        store.update(cx, |store, cx| store.set(bookmarks, cx));
         this.update(cx, |this, cx| this.load_run_options(editor, run, cx)).ok();
         editor
             .update_in(cx, |editor, window, cx| {

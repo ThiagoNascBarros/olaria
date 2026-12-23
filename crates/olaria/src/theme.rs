@@ -137,6 +137,8 @@ pub struct OverviewColors {
     pub warning: Hsla,
     pub info: Hsla,
     pub breakpoint: Hsla,
+    /// Bookmarks (OLARIA-037), the blue of Visual Studio's.
+    pub bookmark: Hsla,
     pub cursor: Hsla,
     /// The area of the code on screen, over the map.
     pub visible: Hsla,
@@ -168,6 +170,7 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
                 warning: hex(0xA8B545FF),
                 info: hex(0x8C8A84FF),
                 breakpoint: hex(0xE51400FF),
+                bookmark: hex(0x3794FFFF),
                 cursor: hex(0x6F9FE0FF),
                 visible: hex(0xFFFFFF1C),
             },
@@ -196,6 +199,7 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
                 warning: hex(0x7C8A1EFF),
                 info: hex(0x8A867CFF),
                 breakpoint: hex(0xC50F1FFF),
+                bookmark: hex(0x0F6CBDFF),
                 cursor: hex(0x1E4F8AFF),
                 visible: hex(0x0000001A),
             },

@@ -13,6 +13,7 @@ mod files;
 mod git;
 mod go_to_all;
 mod language;
+mod marks;
 mod moving;
 mod navigation;
 mod new_folder;
@@ -119,6 +120,8 @@ pub struct Workspace {
     go_to: go_to_all::GoToState,
     /// Navigate backward and forward.
     navigation: navigation::Navigation,
+    /// The Task List's scan of the solution and of edited files.
+    task_scan: marks::TaskScan,
     /// "Adicionar novo item" while it is open.
     new_item: Option<Open<crate::views::new_item::NewItemView>>,
     /// The preview being planned; a newer one drops it, so only the last answer is shown.
@@ -228,6 +231,7 @@ impl Workspace {
             go_to_line: None,
             go_to: Default::default(),
             navigation: Default::default(),
+            task_scan: Default::default(),
             new_item: None,
             new_item_preview: None,
             search_cancel: Arc::default(),
@@ -309,7 +313,12 @@ impl Workspace {
             }
             EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
             EditorEvent::SendRequest(panel, line) => self.send_request(panel, *line, window, cx),
-            EditorEvent::Edited(panel) => self.on_document_edited(panel, window, cx),
+            EditorEvent::Edited(panel) => {
+                self.on_document_edited(panel, window, cx);
+                self.rescan_tasks_of(panel, cx);
+            }
+            EditorEvent::Bookmarks(event) => self.on_bookmarks_event(event, window, cx),
+            EditorEvent::Tasks(event) => self.on_tasks_event(event, window, cx),
             EditorEvent::CursorMoved(panel) => self.on_cursor_moved(panel, cx),
             EditorEvent::LinesChanged(path, line, removed, added) => {
                 self.navigation.history.adjust(path, *line, *removed, *added);

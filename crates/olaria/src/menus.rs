@@ -162,6 +162,43 @@ fn outlining(enabled: bool, outlining: bool, blue: Hsla) -> Vec<Entry> {
     ]
 }
 
+/// Editar › Indicadores (OLARIA-037), in Visual Studio's order. Their shortcuts are chords.
+fn bookmarks(enabled: bool, blue: Hsla) -> Vec<Entry> {
+    let chord = |icon, label: &str, keys: &str, chord| Entry::Chord {
+        icon,
+        color: blue,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    let mark = AppIcon::Bookmark;
+    vec![
+        chord(mark, "Alternar indicador", "Ctrl+K, Ctrl+K", Chord::ToggleBookmark),
+        chord(
+            AppIcon::ArrowPrevious,
+            "Indicador anterior",
+            "Ctrl+K, Ctrl+P",
+            Chord::PreviousBookmark,
+        ),
+        chord(AppIcon::ArrowNext, "Próximo indicador", "Ctrl+K, Ctrl+N", Chord::NextBookmark),
+        chord(
+            mark,
+            "Indicador anterior na pasta",
+            "Ctrl+Shift+K, Ctrl+Shift+P",
+            Chord::PreviousBookmarkInFolder,
+        ),
+        chord(
+            mark,
+            "Próximo indicador na pasta",
+            "Ctrl+Shift+K, Ctrl+Shift+N",
+            Chord::NextBookmarkInFolder,
+        ),
+        chord(AppIcon::Delete, "Limpar indicadores", "Ctrl+K, Ctrl+L", Chord::ClearBookmarks),
+        chord(AppIcon::Bookmarks, "Janela Indicadores", "Ctrl+K, Ctrl+W", Chord::ShowBookmarks),
+    ]
+}
+
 /// Editar › IntelliSense: the snippet commands, whose shortcuts are chords.
 fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
     let chord = |label: &str, keys: &str, chord| Entry::Chord {
@@ -449,6 +486,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 "Estrutura de tópicos".into(),
                 outlining(state.has_editor, state.outlining, blue),
             ),
+            submenu(
+                AppIcon::Bookmark,
+                blue,
+                "Indicadores".into(),
+                bookmarks(state.has_editor, blue),
+            ),
             line(),
             item(AppIcon::Enter, teal, "Ir para definição", Box::new(input::GoToDefinition)),
             item(AppIcon::Link, teal, "Localizar referências", Box::new(FindReferences)),
@@ -487,6 +530,22 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             ),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
+            Entry::Chord {
+                icon: AppIcon::TaskList,
+                color: blue,
+                label: "Lista de Tarefas".into(),
+                keys: "Ctrl+\\, Ctrl+T".into(),
+                action: Box::new(MenuChord(Chord::ShowTaskList)),
+                disabled: false,
+            },
+            Entry::Chord {
+                icon: AppIcon::Bookmarks,
+                color: blue,
+                label: "Indicadores".into(),
+                keys: "Ctrl+K, Ctrl+W".into(),
+                action: Box::new(MenuChord(Chord::ShowBookmarks)),
+                disabled: false,
+            },
             line(),
             submenu(
                 AppIcon::ZoomIn,

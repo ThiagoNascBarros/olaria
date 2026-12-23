@@ -1,5 +1,6 @@
 //! Editor screen: solutions, tabbed documents, output and status bar.
 
+mod bookmarks_panel;
 mod configs;
 pub mod context_menu;
 mod debug;
@@ -11,6 +12,7 @@ mod groups;
 pub mod guides;
 mod layout;
 mod layout_state;
+mod marks;
 mod mirror;
 mod multi_edit;
 mod outline;
@@ -31,6 +33,7 @@ mod startup;
 mod tab_bar;
 mod tab_menu;
 mod tabs;
+mod task_list;
 mod terminal;
 mod tests;
 mod view_panel;
@@ -54,6 +57,7 @@ use olaria_core::{
 };
 
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
+pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
 pub use document::{
@@ -73,6 +77,7 @@ pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use response::ResponsePanel;
 pub use solution_packages::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 pub use tab_menu::TabCommand;
+pub use task_list::{ScopeContext, TaskColumn, TaskListPanel, TaskRow, TaskScope, TasksEvent};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 pub use view_panel::DocumentViewPanel;
@@ -144,6 +149,10 @@ pub enum EditorEvent {
     ExplorerFilter(Option<FilterRequest>),
     /// "Mostrar todos os arquivos" changed: it is kept in the session.
     ExplorerShowAll,
+    /// Something to do from the Bookmarks window.
+    Bookmarks(BookmarksEvent),
+    /// Something to do from the Task List.
+    Tasks(TasksEvent),
 }
 
 /// What can be started in the solution.
@@ -205,6 +214,8 @@ pub struct EditorView {
     replace_undo: Option<SharedString>,
     /// Places of "Navegar para trás" and "Navegar para frente", the nearest first.
     navigation: (Vec<SharedString>, Vec<SharedString>),
+    /// Bookmarks and the Task List.
+    marks: marks::Marks,
     _subscriptions: [Subscription; 8],
 }
 
@@ -238,6 +249,8 @@ impl EditorView {
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let git = cx.new(|cx| GitPanel::new(window, cx));
         let history = cx.new(HistoryPanel::new);
+        let tokens = olaria_core::editing::tasks::default_tokens();
+        let marks = marks::Marks::new(solution.root.clone(), tokens, window, cx);
         let subscriptions = [
             cx.subscribe(&git, |_, _, event: &GitEvent, cx| {
                 cx.emit(EditorEvent::Git(event.clone()));
@@ -368,6 +381,7 @@ impl EditorView {
             tab_settings,
             replace_undo: None,
             navigation: Default::default(),
+            marks,
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }
     }
@@ -426,6 +440,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let changed_editor = settings.editor != self.settings.editor;
+        let tokens = settings.task_tokens.clone();
+        self.marks.tasks.update(cx, |tasks, cx| tasks.set_tokens(tokens, cx));
         self.tab_settings.set(settings.tabs);
         self.dock.update(cx, |_, cx| cx.notify());
         self.settings = settings;

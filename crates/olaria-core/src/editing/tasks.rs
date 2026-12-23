@@ -108,6 +108,22 @@ pub fn scan(path: &Path, text: &str, tokens: &[TaskToken]) -> Vec<TaskItem> {
     items
 }
 
+/// Files bigger than this are not scanned, as in the search.
+const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
+
+/// The tasks of a file on disk; binary and very large files have none.
+pub fn scan_file(path: &Path, tokens: &[TaskToken]) -> Vec<TaskItem> {
+    let too_big = std::fs::metadata(path).map_or(true, |meta| meta.len() > MAX_FILE_SIZE);
+    if too_big {
+        return Vec::new();
+    }
+    let Ok(bytes) = std::fs::read(path) else { return Vec::new() };
+    match crate::editing::document::decode_text(&bytes) {
+        Some(text) => scan(path, &text, tokens),
+        None => Vec::new(),
+    }
+}
+
 /// C#, Razor and the JavaScript family have `@"…"` and `'c'` literals.
 fn is_csharp_like(path: &Path) -> bool {
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
@@ -360,6 +376,16 @@ mod tests {
         assert_eq!(validate_token("todo", &tokens), Err("Esse token já existe."));
         assert_eq!(validate_token("A B", &tokens), Err("Use só letras, números e _."));
         assert!(validate_token("FIXME", &tokens).is_ok());
+    }
+
+    #[test]
+    fn files_on_disk_skip_binaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let (code, binary) = (dir.path().join("a.cs"), dir.path().join("b.cs"));
+        std::fs::write(&code, "// TODO: ler do disco").unwrap();
+        std::fs::write(&binary, [0u8, 159, 146, 150, 0, 47, 47]).unwrap();
+        assert_eq!(scan_file(&code, &default_tokens()).len(), 1);
+        assert!(scan_file(&binary, &default_tokens()).is_empty());
     }
 
     #[test]
