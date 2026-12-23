@@ -9,7 +9,7 @@ use gpui_kit::{
         ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
-        dock::{BasePanel, Panel, PanelControl, PanelEvent},
+        dock::PanelEvent,
         h_flex,
         input::{Input, InputEvent, InputState},
         tooltip::Tooltip,
@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 use olaria_core::support::processes::{self, Process};
 
+use super::table::{cell, line, tab_panel, wide_cell};
 use crate::{
     assets::AppIcon,
     theme::{editor_background, ui},
@@ -193,14 +194,9 @@ impl AttachPanel {
 }
 
 /// A line of the table: the header and the rows share the widths.
-fn line(cells: [SharedString; 6], mono: &SharedString) -> gpui_kit::Div {
+fn row(cells: [SharedString; 6], mono: &SharedString) -> gpui_kit::Div {
     let [name, id, title, kind, user, command] = cells;
-    let cell =
-        |width: f32, text: SharedString| div().w(ui(width)).flex_none().truncate().child(text);
-    h_flex()
-        .w_full()
-        .flex_none()
-        .h(ui(24.))
+    line(24.)
         .px_2()
         .gap_3()
         .child(cell(150., name))
@@ -208,7 +204,7 @@ fn line(cells: [SharedString; 6], mono: &SharedString) -> gpui_kit::Div {
         .child(cell(150., title))
         .child(cell(130., kind))
         .child(cell(90., user))
-        .child(div().flex_1().min_w_0().truncate().font_family(mono.clone()).child(command))
+        .child(wide_cell(command).font_family(mono.clone()))
 }
 
 fn cells(process: &Process) -> [SharedString; 6] {
@@ -226,29 +222,7 @@ fn cells(process: &Process) -> [SharedString; 6] {
     ]
 }
 
-impl BasePanel for AttachPanel {
-    fn panel_name(&self) -> &'static str {
-        "attach"
-    }
-}
-
-impl Panel for AttachPanel {
-    fn tab_name(&self, _: &App) -> Option<SharedString> {
-        Some("Anexar ao Processo".into())
-    }
-
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Anexar ao Processo"
-    }
-
-    fn zoom_control(&self, _: &App) -> Option<PanelControl> {
-        None
-    }
-
-    fn inner_padding(&self, _: &App) -> bool {
-        false
-    }
-}
+tab_panel!(AttachPanel, "attach", "Anexar ao Processo");
 
 impl Focusable for AttachPanel {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -279,7 +253,7 @@ impl Render for AttachPanel {
             .capture_key_down(cx.listener(Self::on_key))
             .child(self.render_bar(cx))
             .child(
-                line(header.map(SharedString::from), &sans)
+                row(header.map(SharedString::from), &sans)
                     .font_semibold()
                     .border_b_1()
                     .border_color(border),
@@ -291,7 +265,7 @@ impl Render for AttachPanel {
                     rows.map(|process| {
                         let (this, id, is_mine) = (this.clone(), process.id, process.is_mine);
                         let title = process.assembly.as_ref().unwrap_or(&process.name);
-                        line(cells(process), &mono)
+                        row(cells(process), &mono)
                             .id(("process", id.unsigned_abs()))
                             .aria_label(format!("Processo {title}"))
                             .border_b_1()

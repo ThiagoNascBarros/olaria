@@ -10,10 +10,7 @@ use gpui_kit::{
     Pixels, Point,
     test::{TestEventExt as _, TestWindowExt as _},
 };
-use olaria::{
-    integrations::debugger::{Debugger, Tree},
-    views::editor::EditorView,
-};
+use olaria::integrations::debugger::{Debugger, Tree};
 
 const PROGRAM: &str = r#"var pedido = new Pedido(7) { Cliente = "Ana" };
 pedido.Itens.Add(new Item("Tijolo", 2.5m));
@@ -38,17 +35,8 @@ record Item(string Nome, decimal Preco);
 "#;
 
 impl Ui {
-    fn editor<R>(&mut self, read: impl FnOnce(&EditorView, &gpui_kit::App) -> R) -> R {
-        let workspace = self.workspace.clone();
-        self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx), cx))
-    }
-
-    fn debugger<R>(&mut self, read: impl FnOnce(&Debugger) -> R) -> R {
-        self.editor(|editor, cx| read(editor.debugger().read(cx)))
-    }
-
     fn stopped_line(&mut self) -> Option<u32> {
-        self.debugger(|debugger| {
+        self.read_debugger(|debugger| {
             let stopped = debugger.stopped()?;
             Some(stopped.frames.get(stopped.frame)?.source.as_ref()?.1 + 1)
         })
@@ -59,7 +47,7 @@ impl Ui {
     }
 
     fn value(&mut self, tree: Tree, path: &str) -> Option<String> {
-        self.debugger(|debugger| {
+        self.read_debugger(|debugger| {
             let mut rows = debugger.rows(tree).into_iter();
             rows.find(|row| row.path == path).map(|row| row.variable.value)
         })
@@ -67,7 +55,7 @@ impl Ui {
 
     /// Where a text of the program is on the screen.
     fn place_of(&mut self, text: &str, line: usize) -> Point<Pixels> {
-        self.editor(|editor, cx| {
+        self.read_editor(|editor, cx| {
             let state = editor.active().unwrap().read(cx).editor().read(cx);
             let source = state.text().to_string();
             let start: usize = source.split_inclusive('\n').take(line - 1).map(str::len).sum();
@@ -97,12 +85,16 @@ impl Ui {
         self.with(|window, cx| window.input(text, cx));
         self.press("enter");
         self.wait_until("a Imediata responder", |ui| {
-            ui.debugger(|debugger| debugger.immediate().iter().all(|line| line.result.is_some()))
+            ui.read_debugger(|debugger| {
+                debugger.immediate().iter().all(|line| line.result.is_some())
+            })
         });
     }
 
     fn answer(&mut self) -> String {
-        self.debugger(|debugger| debugger.immediate().last().unwrap().result.clone().unwrap().value)
+        self.read_debugger(|debugger| {
+            debugger.immediate().last().unwrap().result.clone().unwrap().value
+        })
     }
 }
 
@@ -128,7 +120,7 @@ fn inspects_changes_and_visualizes_values() {
     ui.press("f10");
     ui.wait_line(8);
     ui.wait_until("o total mudar", |ui| ui.value(Tree::Autos, "total").as_deref() == Some("2"));
-    let changed: Vec<_> = ui.debugger(|debugger| {
+    let changed: Vec<_> = ui.read_debugger(|debugger| {
         let rows = debugger.autos().into_iter().filter(|row| row.changed);
         rows.map(|row| row.path).collect()
     });
@@ -184,10 +176,10 @@ fn inspects_changes_and_visualizes_values() {
     ui.press("up");
     ui.press("enter");
     ui.wait_until("repetir a de antes", |ui| {
-        ui.debugger(|debugger| debugger.immediate().last().unwrap().text == "pedido.Id = 9")
+        ui.read_debugger(|debugger| debugger.immediate().last().unwrap().text == "pedido.Id = 9")
     });
     ui.press("ctrl-l");
-    assert!(ui.debugger(|debugger| debugger.immediate().is_empty()));
+    assert!(ui.read_debugger(|debugger| debugger.immediate().is_empty()));
 
     // The visualizers open as tabs.
     ui.press("ctrl-alt-v l");
@@ -199,14 +191,16 @@ fn inspects_changes_and_visualizes_values() {
     ui.fill("visualizer-filter", "tij");
     assert!(ui.shows("Item 0: Tijolo, 2.5") && !ui.shows("Item 1: Telha, 10"));
     ui.click("Visualizar json");
-    ui.wait_until("o texto abrir", |ui| ui.editor(|editor, _| editor.visualizers().len()) == 2);
-    let text = ui.editor(|editor, cx| editor.visualizers()[1].read(cx).text(cx));
+    ui.wait_until("o texto abrir", |ui| {
+        ui.read_editor(|editor, _| editor.visualizers().len()) == 2
+    });
+    let text = ui.read_editor(|editor, cx| editor.visualizers()[1].read(cx).text(cx));
     assert!(text.starts_with("{\n  \"cliente\": \"Ana\","), "{text}");
     ui.shot("504-visualizador-json");
 
     // The program uses the new values. What was fixed stays, and comes back with the solution.
     ui.press("f5");
-    ui.wait_until("encerrar", |ui| !ui.debugger(Debugger::is_active));
+    ui.wait_until("encerrar", |ui| !ui.read_debugger(Debugger::is_active));
     assert!(ui.terminal().contains("Bruno: 49"), "{}", ui.terminal());
     ui.wait_until("guardar os fixados", |ui| ui.saved_sessions().contains("soma no total"));
 }
@@ -233,14 +227,14 @@ fn pinned_tips_follow_the_code_and_the_windows_open_without_debugging() {
     assert!(ui.shows("Fixado: pedido.Id"));
     ui.press("ctrl-home");
     ui.press("enter");
-    let line = |ui: &mut Ui| ui.debugger(|debugger| debugger.pins()[0].tip.line);
+    let line = |ui: &mut Ui| ui.read_debugger(|debugger| debugger.pins()[0].tip.line);
     assert_eq!(line(&mut ui), 8);
     ui.wait_until("a sessão ser guardada", |ui| ui.saved_sessions().contains("\"soma\""));
     let mut ui = ui.crash_and_reopen();
     ui.open_solution(ui.home.join("Loja.csproj"));
     assert_eq!(line(&mut ui), 8);
     ui.click("Desafixar pedido.Id");
-    assert!(ui.debugger(|debugger| debugger.pins().is_empty()));
+    assert!(ui.read_debugger(|debugger| debugger.pins().is_empty()));
 
     // Shift+F9 watches the word at the cursor.
     ui.press("ctrl-home");
@@ -248,7 +242,7 @@ fn pinned_tips_follow_the_code_and_the_windows_open_without_debugging() {
     ui.press("ctrl-right");
     ui.press("ctrl-right");
     ui.press("shift-f9");
-    assert_eq!(ui.debugger(|debugger| debugger.watched()[0].path.clone()), "pedido");
+    assert_eq!(ui.read_debugger(|debugger| debugger.watched()[0].path.clone()), "pedido");
     ui.press("ctrl-alt-i");
     ui.evaluate("1 + 1");
     assert_eq!(ui.answer(), "O programa precisa estar parado");

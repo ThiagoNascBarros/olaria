@@ -333,6 +333,7 @@ pub enum Chord {
     BreakpointCondition,
     FunctionBreakpoint,
     DebugWindow(DebugPanelKind),
+    ParallelStacks,
     Refactor(Refactoring),
 }
 
@@ -365,6 +366,7 @@ impl Chord {
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
             Self::CallHierarchy => Box::new(ShowCallHierarchy),
+            Self::ParallelStacks => Box::new(ShowParallelStacks),
             Self::BreakpointCondition => Box::new(EditCondition),
             Self::FunctionBreakpoint => Box::new(NewFunctionBreakpoint),
             Self::DebugWindow(kind) => Box::new(ShowDebugWindow(kind)),
@@ -386,6 +388,8 @@ pub struct ShowDebugWindow(pub DebugPanelKind);
 actions!([QuickWatch]);
 
 // The breakpoint of the cursor's line, and the ones of functions (OLARIA-050).
+// "Pilhas Paralelas".
+actions!([ShowParallelStacks]);
 actions!([ToggleBreakpointEnabled, NewFunctionBreakpoint, DeleteAllBreakpoints]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -503,6 +507,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-w 1", ShowDebugWindow(DebugPanelKind::Watch), None),
         KeyBinding::new("ctrl-alt-c", ShowDebugWindow(DebugPanelKind::CallStack), None),
         KeyBinding::new("ctrl-alt-b", ShowDebugWindow(DebugPanelKind::Breakpoints), None),
+        KeyBinding::new("ctrl-alt-h", ShowDebugWindow(DebugPanelKind::Threads), None),
+        KeyBinding::new("ctrl-alt-u", ShowDebugWindow(DebugPanelKind::Modules), None),
+        KeyBinding::new("ctrl-shift-d s", ShowParallelStacks, None),
         KeyBinding::new("ctrl-shift-t", RunTests, None),
         KeyBinding::new("ctrl-shift-g", ShowGit, None),
         KeyBinding::new("f10", StepOver, None),

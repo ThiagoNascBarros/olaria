@@ -1,12 +1,16 @@
 //! The life of a debug session: starting, stopping at a place, moving on and ending.
 
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use gpui_kit::{Context, SharedString};
 use olaria_core::{
     debug::{
         dap::{DapEvent, Launch},
         hit_rules::Hits,
+        modules,
     },
     protocol::rpc::RpcError,
 };
@@ -131,6 +135,8 @@ impl Debugger {
             numbers: HashMap::new(),
             lines: HashMap::new(),
             step: None,
+            modules: Vec::new(),
+            flagged: HashSet::new(),
             _events: listening,
         });
         if !is_showing {
@@ -259,6 +265,10 @@ impl Debugger {
                 session.bind(&body["breakpoint"]);
                 cx.notify();
             }
+            "module" => {
+                modules::apply(&mut session.modules, &body);
+                cx.notify();
+            }
             "thread" if session.thread.is_none() => session.thread = body["threadId"].as_i64(),
             "exited" => session.exit_code = body["exitCode"].as_i64(),
             "terminated" => {
@@ -328,13 +338,20 @@ impl Debugger {
                 // The user's code matters more than the .NET code it called.
                 let frame = frames.iter().position(|frame| frame.source.is_some()).unwrap_or(0);
                 let reason = detail.or(reason);
-                session.stopped =
-                    Some(Stopped { thread, reason, frames, frame, ..Stopped::default() });
+                session.stopped = Some(Stopped {
+                    stop: generation,
+                    thread,
+                    reason,
+                    frames,
+                    frame,
+                    ..Stopped::default()
+                });
                 if !is_busy {
                     this.current = id;
                     cx.emit(DebuggerEvent::Stopped);
                     this.select_frame(frame, cx);
                 }
+                this.load_threads(id, cx);
                 cx.notify();
             })
             .ok();

@@ -970,7 +970,9 @@ fn chord(
 
 /// Depurar › Janelas.
 fn debug_windows(state: &MenuState, blue: Hsla, red: Hsla) -> Vec<Entry> {
-    use DebugPanelKind::{Autos, Breakpoints, CallStack, Immediate, Locals, Watch};
+    use DebugPanelKind::{
+        Autos, Breakpoints, CallStack, Immediate, Locals, Modules, Threads, Watch,
+    };
     let disabled = !state.has_editor;
     let window = |icon, color, kind: DebugPanelKind| {
         let action = Box::new(crate::actions::ShowDebugWindow(kind));
@@ -987,6 +989,17 @@ fn debug_windows(state: &MenuState, blue: Hsla, red: Hsla) -> Vec<Entry> {
         by_chord(AppIcon::Braces, Locals, "Ctrl+Alt+V, L"),
         by_chord(AppIcon::Eye, Watch, "Ctrl+Alt+W, 1"),
         window(AppIcon::Layer, blue, CallStack),
+        window(AppIcon::Flag, blue, Threads),
+        chord(
+            AppIcon::Organization,
+            blue,
+            "Pilhas paralelas",
+            "Ctrl+Shift+D, S",
+            Chord::ParallelStacks,
+            disabled,
+        ),
+        Entry::Separator,
+        window(AppIcon::Library, blue, Modules),
     ]
 }
 

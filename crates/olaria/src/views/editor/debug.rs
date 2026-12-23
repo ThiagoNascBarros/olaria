@@ -1,9 +1,9 @@
 //! Panels shown while debugging: variables, watch, call stack and breakpoints.
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Window,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 
 use super::{
+    ModuleList, RevealFile, ThreadList,
     breakpoints::{BreakpointList, BreakpointsEvent},
     immediate::Immediate,
     variables::{VariableTree, variables_header},
@@ -37,9 +38,12 @@ pub enum DebugPanelKind {
     CallStack,
     Breakpoints,
     Immediate,
+    Threads,
+    Modules,
 }
 
 impl DebugPanelKind {
+    /// The ones that open with the program. The others, only when asked for.
     pub const ALL: [Self; 6] = [
         Self::Autos,
         Self::Locals,
@@ -57,6 +61,8 @@ impl DebugPanelKind {
             Self::CallStack => "Pilha de chamadas",
             Self::Breakpoints => "Pontos de interrupção",
             Self::Immediate => "Imediata",
+            Self::Threads => "Threads",
+            Self::Modules => "Módulos",
         }
     }
 }
@@ -70,12 +76,15 @@ pub struct DebugPanel {
     tree: Option<Entity<VariableTree>>,
     immediate: Option<Entity<Immediate>>,
     breakpoints: Option<Entity<BreakpointList>>,
+    /// "Threads" or "Módulos".
+    list: Option<AnyView>,
     expression: Entity<InputState>,
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<BreakpointsEvent> for DebugPanel {}
+impl EventEmitter<RevealFile> for DebugPanel {}
 impl EventEmitter<PanelEvent> for DebugPanel {}
 
 impl DebugPanel {
@@ -112,6 +121,19 @@ impl DebugPanel {
         subscriptions.extend(breakpoints.as_ref().map(|list| {
             cx.subscribe(list, |_, _, event: &BreakpointsEvent, cx| cx.emit(event.clone()))
         }));
+        let list = match kind {
+            DebugPanelKind::Threads => {
+                Some(cx.new(|cx| ThreadList::new(debugger.clone(), window, cx)).into())
+            }
+            DebugPanelKind::Modules => {
+                let modules = cx.new(|cx| ModuleList::new(debugger.clone(), window, cx));
+                subscriptions.push(cx.subscribe(&modules, |_, _, event: &RevealFile, cx| {
+                    cx.emit(event.clone());
+                }));
+                Some(modules.into())
+            }
+            _ => None,
+        };
         Self {
             kind,
             kept,
@@ -119,6 +141,7 @@ impl DebugPanel {
             tree,
             immediate,
             breakpoints,
+            list,
             expression,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -232,6 +255,10 @@ impl Render for DebugPanel {
         if let Some(breakpoints) = &self.breakpoints {
             return div().size_full().bg(editor_background(cx)).child(breakpoints.clone());
         }
+        if let Some(list) = &self.list {
+            let panel = div().size_full().bg(editor_background(cx));
+            return panel.track_focus(&self.focus_handle).child(list.clone());
+        }
         let debugger = self.debugger.read(cx);
         let reason = debugger.stopped().and_then(|stopped| stopped.reason.clone());
         let is_stopped = debugger.stopped().is_some();
@@ -251,7 +278,7 @@ impl Render for DebugPanel {
                 (tree.into_iter().collect(), "Digite uma expressão para acompanhar o valor.")
             }
             DebugPanelKind::CallStack => (self.render_stack(cx), "Nenhuma chamada."),
-            DebugPanelKind::Breakpoints | DebugPanelKind::Immediate => (Vec::new(), ""),
+            _ => (Vec::new(), ""),
         };
         let needs_stop = matches!(
             self.kind,

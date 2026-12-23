@@ -6,6 +6,7 @@ mod datatip;
 mod editor;
 mod session;
 mod stops;
+mod threads;
 mod tips;
 mod variables;
 
@@ -26,6 +27,7 @@ use olaria_core::{
         dap::{DapClient, Netcoredbg},
         eval::Variable,
         hit_rules::Hits,
+        modules::Module,
         visualize::Table,
     },
 };
@@ -35,6 +37,8 @@ use datatip::DataTips;
 use editor::{Marks, Values};
 pub use editor::{breakpoint_icon, expression_at_cursor};
 use stops::Step;
+use threads::Threads;
+pub use threads::{Thread, ThreadKey};
 use tips::Tip;
 pub use tips::{Evaluated, Pin};
 pub use variables::{Tree, VariableRow};
@@ -72,6 +76,9 @@ pub enum Visual {
 
 #[derive(Debug, Default)]
 pub struct Stopped {
+    /// Changes on each stop, and only then.
+    stop: usize,
+    threads: Threads,
     thread: i64,
     /// Why it stopped, when it is neither a breakpoint nor a step.
     pub reason: Option<SharedString>,
@@ -117,6 +124,9 @@ pub struct Session {
     lines: HashMap<BreakpointId, i64>,
     /// The step the user asked for, until it ends.
     step: Option<Step>,
+    pub modules: Vec<Module>,
+    /// The threads the user marked.
+    flagged: HashSet<i64>,
     _events: Task<()>,
 }
 
