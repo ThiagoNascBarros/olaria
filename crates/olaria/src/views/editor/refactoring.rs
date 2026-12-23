@@ -65,8 +65,8 @@ pub struct RefactoringState {
     rename: Option<RenameField>,
 }
 
-impl RefactoringState {
-    pub fn new() -> Self {
+impl Default for RefactoringState {
+    fn default() -> Self {
         Self { source: None, selection: 0..0, offered: None, lookup: Task::ready(()), rename: None }
     }
 }

@@ -277,7 +277,7 @@ impl DocumentPanel {
             data: None,
             semantic: SemanticState::new(),
             signature: SignatureState::new(saved.len()),
-            refactoring: RefactoringState::new(),
+            refactoring: RefactoringState::default(),
             peek: None,
             navigable: None,
             code_top: CodeTop::default(),

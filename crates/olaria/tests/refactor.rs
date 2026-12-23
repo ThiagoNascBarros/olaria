@@ -1,5 +1,6 @@
 //! "Visualizar alterações" and the rename field (OLARIA-043) without a language server, and the
 //! refactorings with Roslyn: `cargo test -p olaria --test refactor -- --ignored`.
+#![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
 mod common;
