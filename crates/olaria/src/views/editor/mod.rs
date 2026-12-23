@@ -2,6 +2,7 @@
 
 pub mod api_browser;
 mod attach;
+mod blame;
 mod bookmarks_panel;
 mod breakpoint_settings;
 mod breakpoints;
@@ -187,6 +188,10 @@ pub enum EditorEvent {
     Edited(Entity<DocumentPanel>),
     /// "Comparar com a versão salva" in the tab's or the editor's menu.
     CompareWithSaved(Entity<DocumentPanel>),
+    /// A Git command of the tab's or the editor's menu.
+    DocumentGit(Entity<DocumentPanel>, DocumentGit),
+    /// "Anotar a revisão anterior".
+    OpenRevision(olaria_core::vcs::git::Revision),
     /// "Prévia lado a lado" of a Markdown document.
     MarkdownPreview(Entity<DocumentPanel>),
     /// The cursor moved in this tab: a long jump goes to the navigation history.
@@ -229,6 +234,16 @@ pub enum EditorEvent {
     Profiler(Entity<ProfilerPanel>, ProfilerEvent),
     /// Something to do from Class View or the Object Browser.
     Api(Entity<ApiBrowser>, ApiEvent),
+}
+
+/// What Git can say about a document (OLARIA-059).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentGit {
+    Blame,
+    History,
+    SelectionHistory,
+    /// "Comparar com Não Modificado".
+    Unmodified,
 }
 
 /// What can be started in the solution.
@@ -547,6 +562,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let changed_blame = settings.git.inline_blame != self.settings.git.inline_blame;
         let changed_editor = settings.editor != self.settings.editor;
         let options = settings.debugger;
         self.debugger.update(cx, |debugger, cx| debugger.set_options(options, cx));
@@ -560,6 +576,12 @@ impl EditorView {
             let options = self.settings.editor.clone();
             for panel in self.documents().cloned().collect::<Vec<_>>() {
                 panel.update(cx, |panel, cx| panel.set_visual_options(&options, window, cx));
+            }
+        }
+        if changed_blame {
+            let on = self.settings.git.inline_blame;
+            for panel in self.documents().cloned().collect::<Vec<_>>() {
+                panel.update(cx, |panel, cx| panel.set_inline_blame(on, cx));
             }
         }
         cx.notify();

@@ -6,11 +6,13 @@ mod bar;
 mod branch_actions;
 mod branches;
 mod details;
+mod file;
 mod history;
 mod new_branch;
 
 pub use branch_actions::distance;
 pub use branches::{BranchRow, branch_rows};
+pub use file::FileHistory;
 pub use new_branch::{NewBranchEvent, NewBranchForm};
 
 use std::{
@@ -95,6 +97,8 @@ pub struct GitRepositoryPanel {
     reference: Option<String>,
     all_branches: bool,
     first_parent: bool,
+    /// Only what changed a file.
+    history: Option<FileHistory>,
     entries: Vec<LogEntry>,
     graph: Graph,
     rows: Vec<GraphRow>,
@@ -162,6 +166,7 @@ impl GitRepositoryPanel {
             reference: None,
             all_branches: false,
             first_parent: false,
+            history: None,
             entries: Vec::new(),
             graph: Graph::default(),
             rows: Vec::new(),
@@ -237,7 +242,8 @@ impl GitRepositoryPanel {
             (Some(name), _) => LogScope::Reference(name.clone()),
             (None, _) => LogScope::Head,
         };
-        LogQuery { scope, first_parent: self.first_parent }
+        let (path, lines) = self.history.clone().map(|it| (it.path, it.lines)).unzip();
+        LogQuery { scope, first_parent: self.first_parent, path, lines: lines.flatten() }
     }
 
     /// Reads the references and the history from the start, up to where it was read before.
@@ -308,6 +314,10 @@ impl GitRepositoryPanel {
         }
         self.entries.extend(page.entries);
         self.complete = page.complete;
+        if self.history.is_some() {
+            self.rows = file::single_line(self.entries.len(), self.complete);
+            self.graph_width = 1;
+        }
     }
 
     /// Reads up to this commit of the list and a bit more, then does `then`.
@@ -488,7 +498,7 @@ fn read_traffic(
         0 => Ok(Vec::new()),
         _ => {
             let scope = LogScope::Between(from.into(), to.into());
-            repository.log_page(&LogQuery { scope, first_parent: false }, 0, PAGE)
+            repository.log_page(&LogQuery { scope, ..LogQuery::default() }, 0, PAGE)
         }
     };
     let upstream = format!("refs/remotes/{upstream}");
@@ -552,6 +562,7 @@ impl Render for GitRepositoryPanel {
             .size_full()
             .bg(editor_background(cx))
             .child(self.render_bar(cx))
+            .children(self.render_file_bar(cx))
             .children(self.problem.clone().map(|problem| {
                 div().flex_none().px_3().py_1().text_color(cx.theme().danger).child(problem)
             }))

@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use olaria_core::editing::tab_order::CloseScope;
 
-use super::EditorView;
+use super::{DocumentGit, EditorView};
 use crate::{
     actions::{
         CloseDocument, NewHorizontalGroup, NewVerticalGroup, NewWindow, Save, SplitDocument,
@@ -32,6 +32,7 @@ pub enum TabCommand {
     OpenContainingFolder,
     /// "Comparar com a versão salva", only with unsaved changes (OLARIA-040).
     CompareWithSaved,
+    Git(DocumentGit),
     NewGroup {
         vertical: bool,
     },
@@ -127,6 +128,25 @@ fn items(state: &TabMenuState, cx: &App) -> Vec<Item> {
             "Comparar com a versão salva",
             Some((AppIcon::Compare, colors.teal)),
             state.has_path && state.dirty,
+        ),
+        Item::Separator,
+        command(
+            TabCommand::Git(DocumentGit::Blame),
+            "Blame (Anotar)",
+            Some((AppIcon::PersonHistory, colors.clay)),
+            state.has_path,
+        ),
+        command(
+            TabCommand::Git(DocumentGit::History),
+            "Exibir histórico",
+            Some((AppIcon::History, colors.clay)),
+            state.has_path,
+        ),
+        command(
+            TabCommand::Git(DocumentGit::Unmodified),
+            "Comparar com Não Modificado",
+            Some((AppIcon::Compare, colors.teal)),
+            state.has_path,
         ),
         Item::Separator,
         command(

@@ -19,6 +19,7 @@ mod diagnostics;
 mod documents;
 mod editorconfig;
 mod explorer_filter;
+mod file_history;
 mod files;
 mod git;
 mod go_to_all;
@@ -353,6 +354,12 @@ impl Workspace {
                 self.rescan_tasks_of(panel, cx);
                 let path = panel.read(cx).document().path().to_path_buf();
                 self.on_problem_file_edited(&path, cx);
+            }
+            EditorEvent::DocumentGit(panel, command) => {
+                self.on_document_git(editor, panel, *command, window, cx);
+            }
+            EditorEvent::OpenRevision(revision) => {
+                self.open_revision(editor, revision.clone(), window, cx);
             }
             EditorEvent::CompareWithSaved(panel) => self.compare_with_saved(panel, window, cx),
             EditorEvent::MarkdownPreview(panel) => editor.update(cx, |editor, cx| {

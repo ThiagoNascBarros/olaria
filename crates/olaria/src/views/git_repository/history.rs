@@ -3,9 +3,9 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, PathBuilder, Pixels, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, canvas,
+    AnyElement, Bounds, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, PathBuilder, Pixels, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window, canvas,
     component::{
         ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, scroll::ScrollableElement as _,
         v_flex,
@@ -30,6 +30,9 @@ impl GitRepositoryPanel {
     /// "Entrada" and "Saída", above the history.
     pub(super) fn head_rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
+        if self.history.is_some() {
+            return rows;
+        }
         for (index, which) in [Traffic::Incoming, Traffic::Outgoing].into_iter().enumerate() {
             let count = self.traffic(which).len();
             if count == 0 {
@@ -259,9 +262,12 @@ impl GitRepositoryPanel {
                     .font_family(cx.theme().mono_font_family.clone())
                     .child(commit.short_hash().to_owned()),
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus_handle.focus(window, cx);
                 this.select(hash.clone(), cx);
+                if event.click_count() == 2 {
+                    this.compare_with_previous(cx);
+                }
             }))
             .test_support()
             .into_any_element()

@@ -54,6 +54,7 @@ pub use quick::FindElsewhere;
 
 use super::{
     QuickScope,
+    blame::BlameState,
     changes::Changes,
     guides,
     lens::LensState,
@@ -69,11 +70,12 @@ use super::{
 use crate::{
     actions::{
         BreakpointCommand, ChangeBreakpoint, Chord, CollapseCurrentRegion, CollapseToDefinitions,
-        ExpandCurrentRegion, FindNext, FindPrevious, FindReferences, GoToBase, GoToImplementation,
-        GoToMatchingBrace, GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord,
-        NextReference, PeekDefinition, PreviousReference, RenameSymbol, RunToLine,
-        ShowLensReferences, ShowTypeHierarchy, StepIntoCall, StopHidingCurrent, StopOutlining,
-        ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion, ToggleWordWrap,
+        CompareWithUnmodified, ExpandCurrentRegion, FindNext, FindPrevious, FindReferences,
+        GoToBase, GoToImplementation, GoToMatchingBrace, GoToTypeDefinition, HideSelection,
+        HoldInlayHints, MenuChord, NextReference, PeekDefinition, PreviousReference, RenameSymbol,
+        RunToLine, ShowFileHistory, ShowLensReferences, ShowSelectionHistory, ShowTypeHierarchy,
+        StepIntoCall, StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
+        ToggleOutliningExpansion, ToggleWordWrap,
     },
     assets::AppIcon,
     theme::{code_size, ui},
@@ -103,6 +105,10 @@ pub enum DocumentEvent {
     PeekPromoted(PathBuf, (u32, u32)),
     /// Something to do from the balloon of a CodeLens.
     ShowCommit(olaria_core::vcs::git::Commit),
+    /// The details of a commit, in "Repositório Git".
+    CommitDetails(String),
+    /// "Anotar a revisão anterior".
+    OpenRevision(olaria_core::vcs::git::Revision),
     RunTests(Vec<olaria_core::dotnet::testing::TestId>),
     /// How to resolve what stopped autosave.
     Resolve(ConflictChoice),
@@ -193,6 +199,7 @@ pub struct DocumentPanel {
     /// The line where the program is stopped here, and its calls.
     calls: (usize, Vec<String>),
     pub(super) lens: LensState,
+    pub(super) blame: BlameState,
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
     pub(super) code_top: CodeTop,
@@ -262,6 +269,7 @@ impl DocumentPanel {
                             this.schedule_outline(cx);
                             this.report_lines_changed(cx);
                             this.lens_after_edit(cx);
+                            this.blame_after_edit(cx);
                             this.update_dirty(cx);
                             this.update_send_marks(cx);
                             this.schedule_overview(cx);
@@ -283,6 +291,7 @@ impl DocumentPanel {
                     this.refactorings_after_change(false, cx);
                     this.semantic_after_scroll(cx);
                     this.ask_uses(cx);
+                    this.blame_after_move(cx);
                     this.update_cursor_mark(cx);
                     this.sync_fold_candidates(cx);
                     this.report_folds(cx);
@@ -317,6 +326,7 @@ impl DocumentPanel {
             strip: None,
             calls: Default::default(),
             lens: LensState::new(),
+            blame: BlameState::new(),
             navigable: None,
             code_top: CodeTop::default(),
             over_code: Vec::new(),
@@ -597,9 +607,22 @@ impl DocumentPanel {
         };
         if let DocumentEvent::LinesChanged { line, removed, added } = event {
             self.move_lenses(line, removed, added, cx);
+            self.move_blame(line, removed, added);
             self.move_peek(line, removed, added, cx);
         }
         cx.emit(event);
+    }
+
+    /// The lines of the selection, starting at 0; without one, the line of the cursor.
+    pub fn selected_lines(&self, cx: &App) -> std::ops::Range<u32> {
+        let editor = self.editor.read(cx);
+        let selection = editor.selected_range();
+        let text = editor.text();
+        let line = |offset| text.offset_to_position(offset).line;
+        let (first, last) = (line(selection.start), line(selection.end));
+        // A selection that ends at the start of a line does not have it.
+        let is_whole = last > first && text.line_start_offset(last as usize) == selection.end;
+        first..if is_whole { last } else { last + 1 }
     }
 
     pub fn word_at_cursor(&self, cx: &App) -> String {
@@ -817,6 +840,8 @@ impl Focusable for DocumentPanel {
 impl Render for DocumentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lenses = self.render_lenses(window, cx);
+        let (blame_width, blame) = (self.blame_width(cx), self.render_blame_column(cx));
+        let inline_blame = self.render_inline_blame(cx);
         let editor = self.editor.clone();
         let this = cx.entity();
         let bar = self.quick_find().cloned();
@@ -972,6 +997,7 @@ impl Render for DocumentPanel {
                         .relative()
                         .flex_1()
                         .min_h_0()
+                        .pl(blame_width)
                         .child(
                             // Without this, the editor would use the input fields' border, too strong for a panel.
                             Editor::new(&self.editor)
@@ -1009,8 +1035,10 @@ impl Render for DocumentPanel {
                             .size_full(),
                         )
                         .children(lenses)
+                        .children(inline_blame)
                         .child(self.render_peek(cx))
                         .children(self.over_code.clone())
+                        .children(blame)
                         .children(sticky)
                         // Clear of the scrollbar, with its marks.
                         .children(
@@ -1128,6 +1156,12 @@ impl DocumentPanel {
                 .separator()
                 .menu("Comparar com a versão salva", Box::new(crate::actions::CompareWithSaved));
         }
+        menu = menu
+            .separator()
+            .menu("Blame (Anotar)", Box::new(MenuChord(Chord::Blame)))
+            .menu("Exibir Histórico do Arquivo", Box::new(ShowFileHistory))
+            .menu("Exibir Histórico da Seleção", Box::new(ShowSelectionHistory))
+            .menu("Comparar com Não Modificado", Box::new(CompareWithUnmodified));
         // Guides of the `.editorconfig` are changed there, not here.
         if !self.visuals_follow_options() {
             return menu;

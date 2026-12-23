@@ -163,6 +163,7 @@ app_icons! {
     Flash => "flash",
     NumberSymbol => "number-symbol",
     History => "history",
+    PersonHistory => "person-clock",
     NumberRow => "number-row",
     Snippet => "code-block",
     ClipboardRing => "clipboard-multiple",

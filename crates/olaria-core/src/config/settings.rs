@@ -93,11 +93,13 @@ pub struct GitOptions {
     pub rebase_on_pull: bool,
     /// "Remover branches remotas ao buscar".
     pub prune: bool,
+    /// "Mostrar blame na linha atual".
+    pub inline_blame: bool,
 }
 
 impl Default for GitOptions {
     fn default() -> Self {
-        Self { rebase_on_pull: false, prune: true }
+        Self { rebase_on_pull: false, prune: true, inline_blame: false }
     }
 }
 

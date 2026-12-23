@@ -235,7 +235,13 @@ impl Render for Workspace {
                             Self::definition_actions(
                                 Self::api_actions(
                                     Self::language_option_actions(
-                                        Self::cleanup_actions(Self::window_actions(root, cx), cx),
+                                        Self::file_history_actions(
+                                            Self::cleanup_actions(
+                                                Self::window_actions(root, cx),
+                                                cx,
+                                            ),
+                                            cx,
+                                        ),
                                         cx,
                                     ),
                                     cx,

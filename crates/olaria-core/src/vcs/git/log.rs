@@ -1,9 +1,15 @@
 //! The history as the repository window shows it: pages of commits with their parents, and the
 //! search through all of it.
 
+use std::{
+    collections::HashMap,
+    ops::Range,
+    path::{Path, PathBuf},
+};
+
 use jiff::Timestamp;
 
-use super::{Commit, GitError, Repository};
+use super::{Change, Commit, GitError, Repository, show::parse_name_status};
 
 /// Which commits to list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,12 +30,18 @@ pub struct LogQuery {
     pub scope: LogScope,
     /// Follows only the first parent of merges: the history of the branch itself.
     pub first_parent: bool,
+    /// Only what changed this file, also with the names it had before, or something in this folder.
+    pub path: Option<PathBuf>,
+    /// Only what changed these lines of the file, counted from 1 in the last commit.
+    pub lines: Option<Range<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogEntry {
     pub commit: Commit,
     pub parents: Vec<String>,
+    /// What it did to the file, when the history is of one file.
+    pub file: Option<Change>,
 }
 
 /// A commit found by the search, and where it is in the list.
@@ -45,7 +57,25 @@ impl LogQuery {
         if self.first_parent {
             arguments.push("--first-parent".into());
         }
+        match (&self.path, &self.lines) {
+            (Some(path), Some(lines)) => {
+                let (from, to) = (lines.start, lines.end.saturating_sub(1).max(lines.start));
+                // Without the patch of each commit, which would come along.
+                arguments.push("--no-patch".into());
+                arguments.push(format!("-L{from},{to}:{}", path.display()));
+            }
+            (Some(_), None) => arguments.push("--follow".into()),
+            (None, _) => {}
+        }
         arguments
+    }
+
+    /// `-L` already names the file.
+    fn paths(&self) -> Vec<String> {
+        let path = self.path.as_ref().filter(|_| self.lines.is_none());
+        // An empty path is the root.
+        let path = path.map(|path| Path::new(".").join(path).to_string_lossy().into_owned());
+        std::iter::once("--".to_owned()).chain(path).collect()
     }
 
     fn revisions(&self) -> Vec<String> {
@@ -72,12 +102,34 @@ impl Repository {
         limit: usize,
     ) -> Result<Vec<LogEntry>, GitError> {
         let mut arguments = query.arguments();
-        arguments.push(format!("--skip={skip}"));
-        arguments.push(format!("--max-count={limit}"));
-        arguments.push("--format=%H%x1f%P%x1f%an%x1f%at%x1f%s".into());
+        // With `--follow`, Git also skips commits that did not touch the file, so skip them here.
+        let (git_skip, own_skip) = if query.path.is_some() { (0, skip) } else { (skip, 0) };
+        arguments.push(format!("--skip={git_skip}"));
+        arguments.push(format!("--max-count={}", limit + own_skip));
+        arguments.push("--format=%x1e%H%x1f%P%x1f%an%x1f%at%x1f%s".into());
+        if query.path.is_some() && query.lines.is_none() {
+            arguments.push("--name-status".into());
+        }
         arguments.extend(query.revisions());
-        arguments.push("--".into());
-        Ok(parse(&String::from_utf8_lossy(&self.run(arguments)?)))
+        arguments.extend(query.paths());
+        let mut entries = parse(&String::from_utf8_lossy(&self.run(arguments)?));
+        entries.drain(..own_skip.min(entries.len()));
+        if query.lines.is_some() && !entries.is_empty() {
+            self.name_files(query, &mut entries)?;
+        }
+        Ok(entries)
+    }
+
+    /// `-L` does not say what name the file had in each commit.
+    fn name_files(&self, query: &LogQuery, entries: &mut [LogEntry]) -> Result<(), GitError> {
+        let query = LogQuery { lines: None, ..query.clone() };
+        let of_file = self.log_page(&query, 0, usize::MAX >> 33)?;
+        let mut files: HashMap<_, _> =
+            of_file.into_iter().map(|entry| (entry.commit.hash, entry.file)).collect();
+        for entry in entries {
+            entry.file = files.remove(&entry.commit.hash).flatten();
+        }
+        Ok(())
     }
 
     /// The commits whose message, author or hash has `text`, in the order of the list.
@@ -89,7 +141,7 @@ impl Repository {
         let mut arguments = query.arguments();
         arguments.push("--format=%H%x1f%an <%ae>%x1f%B".into());
         arguments.extend(query.revisions());
-        arguments.push("--".into());
+        arguments.extend(query.paths());
         let output = self.run(arguments)?;
         let output = String::from_utf8_lossy(&output);
         let records = output.split('\0').filter(|record| !record.is_empty()).enumerate();
@@ -100,6 +152,33 @@ impl Repository {
         });
         Ok(found.collect())
     }
+}
+
+/// Where lines of the text being edited, counted from 0, are in the last commit, counted from 1.
+/// `None` when no commit has any of them.
+pub fn committed_lines(committed: &str, edited: &str, lines: Range<u32>) -> Option<Range<u32>> {
+    let (old, new) = (committed.lines().collect::<Vec<_>>(), edited.lines().collect::<Vec<_>>());
+    let wanted = lines.start as usize..lines.end as usize;
+    let mut found: Option<Range<usize>> = None;
+    for block in similar::capture_diff_slices(similar::Algorithm::Myers, &old, &new) {
+        let (before, after) = (block.old_range(), block.new_range());
+        let (start, end) = (after.start.max(wanted.start), after.end.min(wanted.end));
+        if start >= end || before.is_empty() {
+            continue;
+        }
+        let part = match block.tag() {
+            similar::DiffTag::Equal => {
+                before.start + (start - after.start)..before.start + (end - after.start)
+            }
+            // The lines these ones replaced.
+            _ => before,
+        };
+        found = Some(match found {
+            Some(found) => found.start.min(part.start)..found.end.max(part.end),
+            None => part,
+        });
+    }
+    found.map(|found| found.start as u32 + 1..found.end as u32 + 1)
 }
 
 /// Without case or accents, so that "correcao" finds "Correção".
@@ -118,14 +197,16 @@ fn fold(text: &str) -> String {
 }
 
 fn parse(text: &str) -> Vec<LogEntry> {
-    let entries = text.split('\0').filter_map(|record| {
+    let entries = text.split('\u{1e}').filter_map(|record| {
+        let (record, files) = record.split_once('\0').unwrap_or((record, ""));
         let mut fields = record.splitn(5, '\u{1f}');
         let hash = fields.next().filter(|hash| !hash.is_empty())?.to_owned();
         let parents = fields.next()?.split_whitespace().map(str::to_owned).collect();
         let author = fields.next()?.to_owned();
         let time = Timestamp::from_second(fields.next()?.parse().ok()?).ok()?;
         let subject = fields.next()?.to_owned();
-        Some(LogEntry { commit: Commit { hash, subject, author, time }, parents })
+        let file = parse_name_status(files.trim_start_matches(['\n', '\0']).as_bytes()).pop();
+        Some(LogEntry { commit: Commit { hash, subject, author, time }, parents, file })
     });
     entries.collect()
 }
@@ -140,7 +221,7 @@ mod tests {
     }
 
     fn query(scope: LogScope) -> LogQuery {
-        LogQuery { scope, first_parent: false }
+        LogQuery { scope, ..LogQuery::default() }
     }
 
     /// `main` and `feature/x`, merged, and a branch nobody merged.
@@ -176,7 +257,7 @@ mod tests {
         let branch = query(LogScope::Reference("refs/heads/feature/x".into()));
         let branch = sandbox.repository.log_page(&branch, 0, 10).unwrap();
         assert_eq!(subjects(&branch), ["Correção do frete", "Início"]);
-        let own = LogQuery { scope: LogScope::Head, first_parent: true };
+        let own = LogQuery { first_parent: true, ..LogQuery::default() };
         let own = sandbox.repository.log_page(&own, 0, 10).unwrap();
         assert_eq!(subjects(&own), ["Junta", "Principal", "Início"]);
         let between = query(LogScope::Between("main".into(), "solta".into()));
@@ -191,6 +272,53 @@ mod tests {
         sandbox.git(&["stash", "-q"]);
         let all = sandbox.repository.log_page(&query(LogScope::All), 0, 20).unwrap();
         assert_eq!(all.len(), 5);
+    }
+
+    #[test]
+    fn the_history_of_a_file_goes_past_its_old_names() {
+        let sandbox = Sandbox::new();
+        let text = "um\ndois\ntrês\nquatro\ncinco\n";
+        sandbox.commit("Pasta/Antigo.cs", text, "Cria");
+        sandbox.commit("Outro.cs", "x\n", "Outro");
+        sandbox.commit("Pasta/Antigo.cs", &text.replace("dois", "DOIS"), "Muda o dois");
+        sandbox.git(&["mv", "Pasta/Antigo.cs", "Pasta/Novo.cs"]);
+        sandbox.git(&["commit", "-qm", "Renomeia"]);
+        sandbox.commit(
+            "Pasta/Novo.cs",
+            &text.replace("dois", "2").replace("cinco", "5"),
+            "Números",
+        );
+
+        let file = LogQuery { path: Some("Pasta/Novo.cs".into()), ..LogQuery::default() };
+        let found = sandbox.repository.log_page(&file, 0, 10).unwrap();
+        assert_eq!(subjects(&found), ["Números", "Renomeia", "Muda o dois", "Cria"]);
+        assert_eq!(found[2].file.as_ref().unwrap().path, Path::new("Pasta/Antigo.cs"));
+        assert_eq!(found[1].file.as_ref().unwrap().original, Some("Pasta/Antigo.cs".into()));
+        let page = sandbox.repository.log_page(&file, 2, 1).unwrap();
+        assert_eq!(subjects(&page), ["Muda o dois"]);
+        assert_eq!(sandbox.repository.search_log(&file, "muda").unwrap()[0].index, 2);
+
+        let lines = LogQuery { lines: Some(5..6), ..file.clone() };
+        let found = sandbox.repository.log_page(&lines, 0, 10).unwrap();
+        assert_eq!(subjects(&found), ["Números", "Cria"]);
+        assert_eq!(found[1].file.as_ref().unwrap().path, Path::new("Pasta/Antigo.cs"));
+        let lines = LogQuery { lines: Some(1..2), ..file };
+        assert_eq!(sandbox.repository.log_page(&lines, 0, 10).unwrap().len(), 1);
+        assert_eq!(sandbox.repository.search_log(&lines, "cria").unwrap().len(), 1);
+
+        let folder = LogQuery { path: Some("Pasta".into()), ..LogQuery::default() };
+        let found = sandbox.repository.log_page(&folder, 0, 10).unwrap();
+        assert_eq!(subjects(&found), ["Números", "Renomeia", "Muda o dois", "Cria"]);
+    }
+
+    #[test]
+    fn lines_being_edited_are_found_in_the_last_commit() {
+        let (old, new) = ("a\nb\nc\nd\n", "novo\na\nB\nc\nd\nfim\n");
+        assert_eq!(committed_lines(old, new, 1..2), Some(1..2));
+        assert_eq!(committed_lines(old, new, 2..5), Some(2..5));
+        assert_eq!(committed_lines(old, new, 0..1), None);
+        assert_eq!(committed_lines(old, new, 5..6), None);
+        assert_eq!(committed_lines(old, new, 0..6), Some(1..5));
     }
 
     #[test]

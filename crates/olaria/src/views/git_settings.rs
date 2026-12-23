@@ -397,6 +397,13 @@ impl GitSettingsPanel {
                 options.prune,
                 |options, value| options.prune = value,
             ))
+            .child(div().pt_2().text_lg().font_semibold().child("No editor"))
+            .child(option(
+                "inline-blame",
+                "Mostrar blame na linha atual",
+                options.inline_blame,
+                |options, value| options.inline_blame = value,
+            ))
     }
 
     fn render_credentials(&self, cx: &App) -> impl IntoElement + use<> {

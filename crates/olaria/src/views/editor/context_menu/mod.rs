@@ -116,10 +116,11 @@ pub enum ExplorerCommand {
     CompareWith,
     CleanUp,
     NewEditorConfig,
+    ViewHistory,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -165,6 +166,7 @@ impl ExplorerCommand {
         Self::CompareWith,
         Self::CleanUp,
         Self::NewEditorConfig,
+        Self::ViewHistory,
     ];
 
     pub fn label(self) -> &'static str {
@@ -184,6 +186,7 @@ impl ExplorerCommand {
             Self::CompareWith => "Comparar com...",
             Self::CleanUp => "Executar Limpeza de Código",
             Self::NewEditorConfig => "Novo EditorConfig",
+            Self::ViewHistory => "Exibir histórico",
             Self::OpenInFileManager => "Abrir pasta no gerenciador de arquivos",
             Self::OpenInTerminal => "Abrir no terminal",
             Self::Build => "Compilar",
@@ -235,6 +238,7 @@ impl ExplorerCommand {
             Self::Rebuild => AppIcon::Refresh,
             Self::Clean | Self::CleanUp => AppIcon::Broom,
             Self::NewEditorConfig => AppIcon::DocumentSettings,
+            Self::ViewHistory => AppIcon::History,
             Self::RestorePackages => AppIcon::ArrowDown,
             Self::ManagePackages | Self::ManageSolutionPackages | Self::ConvertToCentral => {
                 AppIcon::Cube
@@ -319,6 +323,7 @@ impl Ready {
             .with(ExplorerCommand::CompareWith)
             .with(ExplorerCommand::CleanUp)
             .with(ExplorerCommand::NewEditorConfig)
+            .with(ExplorerCommand::ViewHistory)
     }
 
     pub fn all() -> Self {
@@ -444,11 +449,13 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             vec![add(&[NewItem, NewFolder, NewEditorConfig])],
             commands(&[ScopeToThis]),
             commands(&[Cut, Copy, Paste, Delete, Rename]),
+            commands(&[ViewHistory]),
             commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
         ],
         TargetKind::File => vec![
             commands(&[Open]),
             commands(&[Cut, Copy, Paste, Delete, Rename]),
+            commands(&[ViewHistory]),
             commands(&[CopyFullPath, CompareWith, OpenInFileManager]),
         ],
         // The dependency nodes are not files: nothing to rename, copy or delete.

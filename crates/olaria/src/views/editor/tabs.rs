@@ -176,6 +176,13 @@ impl EditorView {
                     let source = DiffSource::Commit(commit.clone());
                     cx.emit(EditorEvent::Git(GitEvent::ShowDiff(source)));
                 }
+                DocumentEvent::CommitDetails(hash) => {
+                    let event = GitEvent::ShowCommitDetails(hash.clone());
+                    cx.emit(EditorEvent::Git(event));
+                }
+                DocumentEvent::OpenRevision(revision) => {
+                    cx.emit(EditorEvent::OpenRevision(revision.clone()));
+                }
                 DocumentEvent::RunTests(tests) => {
                     cx.emit(EditorEvent::Tests(TestsEvent::Run(tests.clone())));
                 }
@@ -225,6 +232,8 @@ impl EditorView {
             }),
             cx.observe(&panel, |_, _, cx| cx.notify()),
         ];
+        let inline_blame = self.settings.git.inline_blame;
+        panel.update(cx, |panel, cx| panel.set_inline_blame(inline_blame, cx));
         self.documents.push((panel.clone(), subscriptions));
         self.sync_explorer_open(cx);
         panel
