@@ -4,6 +4,7 @@ pub mod cleanup_profiles;
 pub mod config_manager;
 pub mod editor;
 pub mod editorconfig;
+pub mod git_repository;
 pub mod go_to_all;
 pub mod go_to_line;
 pub mod menu_bar;

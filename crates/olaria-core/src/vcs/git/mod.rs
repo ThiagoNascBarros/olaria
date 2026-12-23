@@ -10,13 +10,23 @@ use std::{
 
 mod blame;
 mod compare;
+mod graph;
+mod log;
 mod model;
 mod parse;
+mod refs;
+mod show;
+#[cfg(test)]
+mod testing;
 
 pub use blame::{Blame, History};
 pub use compare::{Comparison, MAX_COMPARE_SIZE, Side, compare_files, count_changes};
+pub use graph::{Edge, Graph, GraphRow};
+pub use log::{LogEntry, LogMatch, LogQuery, LogScope};
 pub use model::*;
 use parse::{parse_branches, parse_log, parse_status};
+pub use refs::{LocalBranch, References, RemoteBranch, Tag};
+pub use show::CommitDetails;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {

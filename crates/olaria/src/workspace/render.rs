@@ -23,12 +23,12 @@ use crate::{
         ManageSolutionPackages, NewProject, NewTerminal, OpenFolder, OpenProject, Quit, Rebuild,
         RenameSymbol, ReplaceInFiles, ResetScale, RunOutside, RunTests, Save, SaveAll, SendRequest,
         SetAppScale, SetAutoSave, SetEditorZoom, SetMapWidth, SetScrollbarMode, SetShowWhitespace,
-        ShowGit, ShowHistory, ShowProblems, ShowTests, ToggleBracketColors, ToggleBracketMatch,
-        ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer, ToggleMapPreview, ToggleOutput,
-        ToggleReferenceHighlight, ToggleScrollbarBreakpoints, ToggleScrollbarChanges,
-        ToggleScrollbarCursor, ToggleScrollbarMarks, ToggleTrackActive, ToggleTrailingWhitespace,
-        ToggleWhitespace, ToggleWrapGlyphs, UndoReplaceInFiles, UseDarkTheme, UseLightTheme,
-        UseSystemTheme, ZoomEditorIn, ZoomEditorOut,
+        ShowGit, ShowGitRepository, ShowProblems, ShowTests, ToggleBracketColors,
+        ToggleBracketMatch, ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer,
+        ToggleMapPreview, ToggleOutput, ToggleReferenceHighlight, ToggleScrollbarBreakpoints,
+        ToggleScrollbarChanges, ToggleScrollbarCursor, ToggleScrollbarMarks, ToggleTrackActive,
+        ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs, UndoReplaceInFiles,
+        UseDarkTheme, UseLightTheme, UseSystemTheme, ZoomEditorIn, ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
@@ -347,9 +347,9 @@ impl Workspace {
                     editor.update(cx, |editor, cx| editor.show_git(window, cx));
                 }
             }))
-            .on_action(cx.listener(|this, _: &ShowHistory, window, cx| {
+            .on_action(cx.listener(|this, _: &ShowGitRepository, window, cx| {
                 if let Some(editor) = this.editor().cloned() {
-                    editor.update(cx, |editor, cx| editor.show_history(window, cx));
+                    editor.update(cx, |editor, cx| editor.show_git_repository(window, cx));
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowTests, window, cx| {

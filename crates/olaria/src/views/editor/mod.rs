@@ -16,6 +16,7 @@ mod document;
 mod explorer;
 mod find;
 mod git;
+mod git_tabs;
 mod groups;
 pub mod guides;
 pub mod hierarchy;
@@ -100,7 +101,8 @@ pub use explorer::{
     Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
 };
 pub use find::{FindEvent, FindPanel};
-pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
+pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, change_color};
+pub use git_tabs::GitSource;
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};
 pub use hot_reload::HotReloadNotice;
@@ -129,6 +131,7 @@ pub use visualizer::{ExportCsv, VisualizerPanel};
 use crate::{
     integrations::{debugger::Debugger, diagnostics::Diagnostics},
     theme::ui_px,
+    views::git_repository::GitRepositoryPanel,
 };
 
 #[derive(Debug, Clone)]
@@ -247,7 +250,9 @@ pub struct EditorView {
     problems: Entity<ProblemsPanel>,
     tests: Entity<TestsPanel>,
     git: Entity<GitPanel>,
-    history: Entity<HistoryPanel>,
+    /// "Repositório Git", while its tab is open, and what it shows.
+    git_repository: Option<(Entity<GitRepositoryPanel>, Subscription)>,
+    git_source: Option<GitSource>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
     /// Created on the first request.
@@ -301,7 +306,7 @@ pub struct EditorView {
     attach: Option<(gpui_kit::WeakEntity<AttachPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
-    _subscriptions: [Subscription; 8],
+    _subscriptions: [Subscription; 7],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -334,14 +339,10 @@ impl EditorView {
         let tests = cx.new(TestsPanel::new);
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let git = cx.new(|cx| GitPanel::new(window, cx));
-        let history = cx.new(HistoryPanel::new);
         let tokens = olaria_core::editing::tasks::default_tokens();
         let marks = marks::Marks::new(solution.root.clone(), tokens, window, cx);
         let subscriptions = [
             cx.subscribe(&git, |_, _, event: &GitEvent, cx| {
-                cx.emit(EditorEvent::Git(event.clone()));
-            }),
-            cx.subscribe(&history, |_, _, event: &GitEvent, cx| {
                 cx.emit(EditorEvent::Git(event.clone()));
             }),
             cx.subscribe(&tests, |_, _, event: &TestsEvent, cx| {
@@ -422,8 +423,7 @@ impl EditorView {
                 .panel_view(panel_handle(output.clone()), cx)
                 .panel_view(panel_handle(problems.clone()), cx)
                 .panel_view(panel_handle(find.clone()), cx)
-                .panel_view(panel_handle(test_result.clone()), cx)
-                .panel_view(panel_handle(history.clone()), cx);
+                .panel_view(panel_handle(test_result.clone()), cx);
             dock.set_dock(DockPlacement::Bottom, output, window, cx);
             dock.set_dock_size(DockPlacement::Bottom, ui_px(200., cx), window, cx);
         });
@@ -434,7 +434,7 @@ impl EditorView {
                 cx.notify();
             }
         });
-        let [a, b, c, d, e, f, g] = subscriptions;
+        let [a, b, c, d, e, f] = subscriptions;
         Self {
             solution,
             debugger,
@@ -449,7 +449,8 @@ impl EditorView {
             problems,
             tests,
             git,
-            history,
+            git_repository: None,
+            git_source: None,
             diff: None,
             test_result,
             response: None,
@@ -483,7 +484,7 @@ impl EditorView {
             attach: None,
             parallel_stacks: None,
             previews: Vec::new(),
-            _subscriptions: [a, b, c, d, e, f, g, layout],
+            _subscriptions: [a, b, c, d, e, f, layout],
         }
     }
 
@@ -515,10 +516,6 @@ impl EditorView {
 
     pub fn git(&self) -> &Entity<GitPanel> {
         &self.git
-    }
-
-    pub fn history(&self) -> &Entity<HistoryPanel> {
-        &self.history
     }
 
     pub fn diff(&self) -> Option<&Entity<DiffPanel>> {

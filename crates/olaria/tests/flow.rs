@@ -434,7 +434,7 @@ fn every_command_is_safe_everywhere() {
             Box::new(RunTests),
             Box::new(ShowTests),
             Box::new(ShowGit),
-            Box::new(ShowHistory),
+            Box::new(ShowGitRepository),
             Box::new(ManagePackages),
             Box::new(Clean),
             Box::new(Run),

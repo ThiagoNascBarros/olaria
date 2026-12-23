@@ -1,0 +1,176 @@
+//! The Git panel and its tabs: the differences and "Repositório Git".
+
+use std::time::Duration;
+
+use gpui_kit::{
+    AppContext as _, Context, Entity, Focusable as _, Window,
+    component::dock::{DockPlacement, panel_handle},
+};
+use olaria_core::vcs::git::{Branch, Repository, Status};
+
+use super::{DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent};
+use crate::views::git_repository::GitRepositoryPanel;
+
+/// The repository of the solution and what its branches and tags were when last read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitSource {
+    pub repository: Repository,
+    /// From [`Repository::references_state`]. Starts with the commit that is checked out.
+    pub state: String,
+}
+
+impl EditorView {
+    pub fn set_git(
+        &mut self,
+        status: Option<Status>,
+        branches: Vec<Branch>,
+        source: Option<GitSource>,
+        cx: &mut Context<Self>,
+    ) {
+        self.git.update(cx, |git, cx| git.set(status, branches, cx));
+        let head = |source: &Option<GitSource>| {
+            source.as_ref().and_then(|it| it.state.lines().next().map(str::to_owned))
+        };
+        if head(&self.git_source) != head(&source) {
+            for (panel, _) in &self.documents {
+                panel.update(cx, |panel, cx| panel.refresh_blame(Duration::ZERO, cx));
+            }
+        }
+        self.git_source = source;
+        self.refresh_git_repository(cx);
+        // The branch also shows in the status bar.
+        cx.notify();
+    }
+
+    fn refresh_git_repository(&mut self, cx: &mut Context<Self>) {
+        if let (Some((panel, _)), Some(source)) = (&self.git_repository, self.git_source.clone()) {
+            panel.update(cx, |panel, cx| panel.refresh(source.repository, source.state, cx));
+        }
+    }
+
+    pub fn git_repository(&self) -> Option<&Entity<GitRepositoryPanel>> {
+        self.git_repository.as_ref().map(|(panel, _)| panel)
+    }
+
+    /// `Ctrl+0, Ctrl+R`: the tab with the branches and the history.
+    pub fn show_git_repository(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<GitRepositoryPanel> {
+        let panel = match self.git_repository() {
+            Some(panel) => panel.clone(),
+            None => {
+                let git = self.git.clone();
+                let panel = cx.new(|cx| GitRepositoryPanel::new(git, window, cx));
+                let subscription = cx.subscribe(&panel, |_, _, event: &GitEvent, cx| {
+                    cx.emit(EditorEvent::Git(event.clone()));
+                });
+                self.git_repository = Some((panel.clone(), subscription));
+                self.dock.update(cx, |dock, cx| {
+                    let handle = panel_handle(panel.clone());
+                    dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+                });
+                self.refresh_git_repository(cx);
+                panel
+            }
+        };
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel.focus_handle(cx).focus(window, cx);
+        panel
+    }
+
+    pub fn close_git_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = self.git_repository.take() {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+    }
+
+    /// Shows the diffs in their tab, which is always the same one.
+    pub fn show_diff(
+        &mut self,
+        source: DiffSource,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = self.diff_panel(&source, window, cx);
+        panel.update(cx, |panel, cx| panel.show(source, text, cx));
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// Shows the comparison of two files in the diffs tab (OLARIA-040).
+    pub fn show_comparison(
+        &mut self,
+        source: DiffSource,
+        comparison: olaria_core::vcs::git::Comparison,
+        unsaved: [bool; 2],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = self.diff_panel(&source, window, cx);
+        panel.update(cx, |panel, cx| panel.show_comparison(source, comparison, unsaved, cx));
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// Updates the comparison, if the tab still shows it, without bringing the tab forward.
+    pub fn update_comparison(
+        &mut self,
+        source: DiffSource,
+        comparison: olaria_core::vcs::git::Comparison,
+        unsaved: [bool; 2],
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.diff().cloned() {
+            panel.update(cx, |panel, cx| {
+                if *panel.source() == source {
+                    panel.show_comparison(source, comparison, unsaved, cx);
+                }
+            });
+        }
+    }
+
+    fn diff_panel(
+        &mut self,
+        source: &DiffSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DiffPanel> {
+        match self.diff() {
+            Some(panel) => panel.clone(),
+            None => {
+                let panel = cx.new(|cx| DiffPanel::new(source.clone(), cx));
+                let subscription = cx.subscribe(&panel, |_, _, event: &GitEvent, cx| {
+                    cx.emit(EditorEvent::Git(event.clone()));
+                });
+                self.diff = Some((panel.clone(), subscription));
+                self.dock.update(cx, |dock, cx| {
+                    let handle = panel_handle(panel.clone());
+                    dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+                });
+                panel
+            }
+        }
+    }
+
+    /// Updates the diffs, if the tab still shows the same ones.
+    pub fn update_diff(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
+        if let Some(panel) = self.diff() {
+            panel.clone().update(cx, |panel, cx| {
+                if *panel.source() == source {
+                    panel.show(source, text, cx);
+                }
+            });
+        }
+    }
+
+    pub fn close_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = self.diff.take() {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+    }
+
+    pub fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_panel(&self.git.clone(), DockPlacement::Right, window, cx);
+    }
+}

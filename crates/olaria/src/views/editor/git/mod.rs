@@ -1,10 +1,8 @@
-//! Git panel, commit history and the diff tab.
+//! Git panel and the diff tab.
 
 mod diff;
-mod history;
 
 pub use diff::DiffPanel;
-pub use history::HistoryPanel;
 
 use std::path::PathBuf;
 
@@ -43,6 +41,8 @@ pub enum GitEvent {
     Pull,
     Push,
     ShowDiff(DiffSource),
+    /// The window with the branches and the history.
+    ShowRepository,
     Open(PathBuf),
     /// Writes the file with the conflicts resolved and stages it.
     Resolve {
@@ -60,6 +60,8 @@ pub enum GitEvent {
 pub enum DiffSource {
     Change(Change, bool),
     Commit(Commit),
+    /// What a commit changed in one file.
+    CommitFile(Commit, Change),
     /// The disk and what is being edited.
     Disk(PathBuf),
     /// Two files Git may know nothing about, from "Comparar com…" (OLARIA-040).
@@ -92,7 +94,7 @@ pub struct GitPanel {
 impl EventEmitter<GitEvent> for GitPanel {}
 impl EventEmitter<PanelEvent> for GitPanel {}
 
-fn change_color(kind: ChangeKind, cx: &App) -> Hsla {
+pub fn change_color(kind: ChangeKind, cx: &App) -> Hsla {
     match kind {
         ChangeKind::Modified | ChangeKind::Renamed => cx.theme().warning,
         ChangeKind::Added | ChangeKind::Untracked => cx.theme().success,
@@ -131,6 +133,10 @@ impl GitPanel {
             (self.status, self.branches) = (status, branches);
             cx.notify();
         }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy.is_some()
     }
 
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
@@ -211,6 +217,16 @@ impl GitPanel {
                                         create.update(cx, |_, cx| cx.emit(GitEvent::CreateBranch));
                                     },
                                 ),
+                            );
+                            let history = this.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new("Exibir histórico")
+                                    .icon(AppIcon::History)
+                                    .on_click(move |_, _, cx| {
+                                        history.update(cx, |_, cx| {
+                                            cx.emit(GitEvent::ShowRepository);
+                                        });
+                                    }),
                             );
                             menu = menu.separator();
                             for branch in branches.clone() {
