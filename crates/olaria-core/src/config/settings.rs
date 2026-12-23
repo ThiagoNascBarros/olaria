@@ -122,6 +122,76 @@ pub struct EditorVisuals {
     pub highlight_references: bool,
     /// Columns with a vertical line, used when the `.editorconfig` has none.
     pub column_guides: Vec<usize>,
+    /// The headers of the scopes stay at the top while scrolling ("Rolagem fixa").
+    pub sticky_scroll: bool,
+    /// Most header lines of the sticky scroll, 1 to 10.
+    pub sticky_lines: u8,
+    /// "Recolher #regions ao abrir arquivo".
+    pub collapse_regions_on_open: bool,
+    /// "Recolher usings ao abrir".
+    pub collapse_usings_on_open: bool,
+    /// Options › Editor de Texto › Barras de rolagem.
+    pub scrollbar: ScrollbarOptions,
+}
+
+/// How the vertical scrollbar of the code looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollbarMode {
+    /// A thin bar with the marks, Visual Studio's "Usar modo de barra".
+    #[default]
+    Bar,
+    /// A miniature of the code, "Usar modo de mapa".
+    Map,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MapWidth {
+    Narrow,
+    #[default]
+    Medium,
+    Wide,
+}
+
+impl MapWidth {
+    /// Width in pixels at 100% scale.
+    pub fn pixels(self) -> f32 {
+        match self {
+            Self::Narrow => 60.,
+            Self::Medium => 100.,
+            Self::Wide => 140.,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScrollbarOptions {
+    pub mode: ScrollbarMode,
+    pub map_width: MapWidth,
+    /// "Mostrar visualização ao passar o mouse" over the map.
+    pub map_preview: bool,
+    /// Unsaved lines and the ones Git sees as changed.
+    pub show_changes: bool,
+    /// Errors and warnings.
+    pub show_marks: bool,
+    pub show_breakpoints: bool,
+    pub show_cursor: bool,
+}
+
+impl Default for ScrollbarOptions {
+    fn default() -> Self {
+        Self {
+            mode: ScrollbarMode::Bar,
+            map_width: MapWidth::Medium,
+            map_preview: true,
+            show_changes: true,
+            show_marks: true,
+            show_breakpoints: true,
+            show_cursor: true,
+        }
+    }
 }
 
 impl Default for EditorVisuals {
@@ -135,6 +205,11 @@ impl Default for EditorVisuals {
             bracket_match: true,
             highlight_references: true,
             column_guides: Vec::new(),
+            sticky_scroll: true,
+            sticky_lines: 5,
+            collapse_regions_on_open: false,
+            collapse_usings_on_open: false,
+            scrollbar: ScrollbarOptions::default(),
         }
     }
 }
@@ -268,6 +343,11 @@ impl AppDirs {
 
     pub fn settings_file(&self) -> PathBuf {
         self.config.join("settings.json")
+    }
+
+    /// The user's code snippets, one folder per language.
+    pub fn snippets_dir(&self) -> PathBuf {
+        self.config.join("snippets")
     }
 
     /// The user's trash: next to Olaria's own data, in `$XDG_DATA_HOME/Trash`.

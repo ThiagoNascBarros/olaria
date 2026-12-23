@@ -17,6 +17,7 @@ roxmltree = "0.21"
 rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+similar = "2"
 tempfile = "3"
 thiserror = "2"
 tree-sitter = "0.27"

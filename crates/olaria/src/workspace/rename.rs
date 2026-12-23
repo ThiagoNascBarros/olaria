@@ -192,6 +192,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         editor.update(cx, |editor, cx| editor.remap_paths(from, to, cx));
+        self.navigation.remap(from, to);
         if let Some((language, _)) = &self.language {
             language.update(cx, |language, cx| {
                 language.did_rename_files(&[(from.to_path_buf(), to.to_path_buf())]);

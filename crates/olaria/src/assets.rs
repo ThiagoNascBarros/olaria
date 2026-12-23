@@ -125,6 +125,7 @@ app_icons! {
     Whitespace => "text-paragraph",
     Ruler => "ruler",
     Highlight => "highlight",
+    Map => "map",
     BracesCheckmark => "braces-checkmark",
     Settings => "settings",
     Reset => "arrow-counterclockwise",
@@ -135,6 +136,17 @@ app_icons! {
     Server => "server",
     Puzzle => "puzzle-piece",
     Unpin => "pin-off",
+    Box => "box",
+    TextBulletList => "text-bullet-list",
+    Tag => "tag",
+    Flash => "flash",
+    NumberSymbol => "number-symbol",
+    History => "history",
+    NumberRow => "number-row",
+    Snippet => "code-block",
+    ClipboardRing => "clipboard-multiple",
+    SnippetManager => "code-text",
+    Import => "arrow-import",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

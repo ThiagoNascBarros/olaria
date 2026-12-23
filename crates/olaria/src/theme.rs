@@ -122,6 +122,24 @@ pub struct EditorColors {
     pub trailing: Hsla,
     /// The `↵` mark of wrapped lines.
     pub wrap_glyph: Hsla,
+    /// Marks on the scrollbar (OLARIA-035).
+    pub overview: OverviewColors,
+    /// Blocks of the map: keyword, type, comment, string, number and other text.
+    pub minimap: [Hsla; 6],
+}
+
+/// Colors of the marks on the scrollbar, as in Visual Studio's enhanced scrollbar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverviewColors {
+    pub unsaved: Hsla,
+    pub git: Hsla,
+    pub error: Hsla,
+    pub warning: Hsla,
+    pub info: Hsla,
+    pub breakpoint: Hsla,
+    pub cursor: Hsla,
+    /// The area of the code on screen, over the map.
+    pub visible: Hsla,
 }
 
 fn hex(value: u32) -> Hsla {
@@ -143,6 +161,24 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
             guide: hex(0x4A4945FF),
             trailing: hex(0xF0605A40),
             wrap_glyph: hex(0x75726AFF),
+            overview: OverviewColors {
+                unsaved: hex(0xE5C07BFF),
+                git: hex(0x4A90D9FF),
+                error: hex(0xF0605AFF),
+                warning: hex(0xA8B545FF),
+                info: hex(0x8C8A84FF),
+                breakpoint: hex(0xE51400FF),
+                cursor: hex(0x6F9FE0FF),
+                visible: hex(0xFFFFFF1C),
+            },
+            minimap: [
+                hex(0xE0896FFF),
+                hex(0x4EC9B0FF),
+                hex(0x7A9A60FF),
+                hex(0xD69D85FF),
+                hex(0xB5CEA8FF),
+                hex(0xA9A59BFF),
+            ],
         },
         false => EditorColors {
             brackets: [hex(0x8F6A00FF), hex(0xA0339BFF), hex(0x0B66BFFF)],
@@ -153,6 +189,24 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
             guide: hex(0xD1CEC1FF),
             trailing: hex(0xB3261E30),
             wrap_glyph: hex(0x9A968AFF),
+            overview: OverviewColors {
+                unsaved: hex(0xD4A017FF),
+                git: hex(0x0B66BFFF),
+                error: hex(0xB3261EFF),
+                warning: hex(0x7C8A1EFF),
+                info: hex(0x8A867CFF),
+                breakpoint: hex(0xC50F1FFF),
+                cursor: hex(0x1E4F8AFF),
+                visible: hex(0x0000001A),
+            },
+            minimap: [
+                hex(0xB0402AFF),
+                hex(0x1F7A6DFF),
+                hex(0x8A9A7AFF),
+                hex(0xA0522DFF),
+                hex(0x8F6A00FF),
+                hex(0x5C5A54FF),
+            ],
         },
     }
 }

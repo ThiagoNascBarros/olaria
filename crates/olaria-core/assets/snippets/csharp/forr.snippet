@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CodeSnippets xmlns="http://schemas.microsoft.com/VisualStudio/2005/CodeSnippet">
+  <CodeSnippet Format="1.0.0">
+    <Header>
+      <Title>forr</Title>
+      <Shortcut>forr</Shortcut>
+      <Description>Laço for de trás para frente</Description>
+      <Author>Olaria</Author>
+      <SnippetTypes>
+        <SnippetType>Expansion</SnippetType>
+        <SnippetType>SurroundsWith</SnippetType>
+      </SnippetTypes>
+    </Header>
+    <Snippet>
+      <Declarations>
+        <Literal>
+          <ID>index</ID>
+          <ToolTip>Índice</ToolTip>
+          <Default>i</Default>
+        </Literal>
+        <Literal>
+          <ID>max</ID>
+          <ToolTip>Tamanho</ToolTip>
+          <Default>length</Default>
+        </Literal>
+      </Declarations>
+      <Code Language="csharp"><![CDATA[for (int $index$ = $max$ - 1; $index$ >= 0; $index$--)
+{
+	$selected$ $end$
+}]]></Code>
+    </Snippet>
+  </CodeSnippet>
+</CodeSnippets>

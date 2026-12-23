@@ -3,7 +3,9 @@
 use std::rc::Rc;
 
 use gpui_kit::{Action, App, Hsla, SharedString, component::ActiveTheme as _, component::input};
-use olaria_core::config::settings::{AutoSave, CloseButton, Settings, TabPlacement, ThemeChoice};
+use olaria_core::config::settings::{
+    AutoSave, CloseButton, MapWidth, ScrollbarMode, Settings, TabPlacement, ThemeChoice,
+};
 
 use crate::{
     actions::*,
@@ -33,6 +35,8 @@ pub struct MenuState {
     pub runs_outside: bool,
     /// Whether the tab with the focus wraps lines.
     pub word_wrap: bool,
+    /// Whether the tab with the focus has outlining on (Ctrl+M, Ctrl+P turns it off).
+    pub outlining: bool,
 }
 
 /// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
@@ -129,6 +133,48 @@ fn carets(
             "Remover o último cursor",
             Box::new(RemoveLastSecondaryCaret),
         ),
+    ]
+}
+
+/// Editar › Estrutura de Tópicos, in the order of Visual Studio's Edit › Outlining.
+fn outlining(enabled: bool, outlining: bool, blue: Hsla) -> Vec<Entry> {
+    let chord = |label: &str, keys: &str, chord| Entry::Chord {
+        icon: AppIcon::Braces,
+        color: blue,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    let stop = match outlining {
+        true => "Parar estrutura de tópicos",
+        false => "Iniciar estrutura de tópicos automática",
+    };
+    vec![
+        chord("Alternar expansão da estrutura", "Ctrl+M, Ctrl+M", Chord::ToggleOutliningExpansion),
+        chord("Alternar toda a estrutura de tópicos", "Ctrl+M, Ctrl+L", Chord::ToggleAllOutlining),
+        chord("Parar de ocultar atual", "Ctrl+M, Ctrl+U", Chord::StopHidingCurrent),
+        chord(stop, "Ctrl+M, Ctrl+P", Chord::StopOutlining),
+        chord("Recolher até definições", "Ctrl+M, Ctrl+O", Chord::CollapseToDefinitions),
+        chord("Ocultar seleção", "Ctrl+M, Ctrl+H", Chord::HideSelection),
+        chord("Recolher região atual", "Ctrl+M, Ctrl+S", Chord::CollapseCurrent),
+        chord("Expandir região atual", "Ctrl+M, Ctrl+E", Chord::ExpandCurrent),
+    ]
+}
+
+/// Editar › IntelliSense: the snippet commands, whose shortcuts are chords.
+fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
+    let chord = |label: &str, keys: &str, chord| Entry::Chord {
+        icon: AppIcon::Snippet,
+        color: teal,
+        label: label.to_owned().into(),
+        keys: keys.to_owned().into(),
+        action: Box::new(MenuChord(chord)),
+        disabled: !enabled,
+    };
+    vec![
+        chord("Inserir trecho...", "Ctrl+K, Ctrl+X", Chord::InsertSnippet),
+        chord("Envolver com...", "Ctrl+K, Ctrl+S", Chord::SurroundWith),
     ]
 }
 
@@ -263,6 +309,27 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             Box::new(ToggleTrailingWhitespace),
             editor.highlight_trailing_whitespace,
         ),
+        option(
+            AppIcon::Braces,
+            blue,
+            "Rolagem fixa",
+            Box::new(ToggleStickyScroll),
+            editor.sticky_scroll,
+        ),
+        option(
+            AppIcon::Braces,
+            gray,
+            "Recolher #regions ao abrir arquivo",
+            Box::new(ToggleCollapseRegionsOnOpen),
+            editor.collapse_regions_on_open,
+        ),
+        option(
+            AppIcon::Braces,
+            gray,
+            "Recolher usings ao abrir",
+            Box::new(ToggleCollapseUsingsOnOpen),
+            editor.collapse_usings_on_open,
+        ),
         line(),
         option(
             AppIcon::Braces,
@@ -289,6 +356,8 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         guide(80),
         guide(100),
         guide(120),
+        line(),
+        submenu(AppIcon::Map, blue, "Barra de rolagem".into(), scrollbar_entries(state, gray)),
     ];
     let run_in = |icon, label, outside| {
         choice(icon, gray, label, Box::new(RunOutside(outside)), state.runs_outside == outside)
@@ -342,7 +411,21 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 "Desfazer substituição em arquivos",
                 Box::new(UndoReplaceInFiles),
             ),
+            item(AppIcon::Search, blue, "Ir para Tudo...", Box::new(crate::actions::GoToAll)),
             item(AppIcon::Document, blue, "Ir para arquivo...", Box::new(GoToFile)),
+            item(AppIcon::NumberRow, blue, "Ir para linha...", Box::new(crate::actions::GoToLine)),
+            item(
+                AppIcon::ArrowLeft,
+                gray,
+                "Navegar para trás",
+                Box::new(crate::actions::NavigateBackward),
+            ),
+            item(
+                AppIcon::ArrowRight,
+                gray,
+                "Navegar para frente",
+                Box::new(crate::actions::NavigateForward),
+            ),
             line(),
             submenu(
                 AppIcon::Code,
@@ -360,12 +443,31 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 "Vários cursores".into(),
                 carets(&item, state.has_editor, blue),
             ),
+            submenu(
+                AppIcon::Braces,
+                blue,
+                "Estrutura de tópicos".into(),
+                outlining(state.has_editor, state.outlining, blue),
+            ),
             line(),
             item(AppIcon::Enter, teal, "Ir para definição", Box::new(input::GoToDefinition)),
             item(AppIcon::Link, teal, "Localizar referências", Box::new(FindReferences)),
             item(AppIcon::Rename, teal, "Renomear símbolo...", Box::new(RenameSymbol)),
             item(AppIcon::Lightbulb, amber, "Ações rápidas", Box::new(input::ToggleCodeActions)),
             item(AppIcon::Format, teal, "Formatar documento", Box::new(FormatDocument)),
+            line(),
+            submenu(
+                AppIcon::Snippet,
+                teal,
+                "IntelliSense".into(),
+                intellisense(state.has_editor, teal),
+            ),
+            item(
+                AppIcon::ClipboardRing,
+                gray,
+                "Histórico da área de transferência",
+                Box::new(PasteFromClipboardRing),
+            ),
         ],
         vec![
             item(AppIcon::Layer, teal, "Gerenciador de soluções", Box::new(ToggleExplorer)),
@@ -462,6 +564,14 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 Box::new(ManageSolutionPackages),
             ),
             item(AppIcon::Console, gray, "Novo terminal", Box::new(NewTerminal)),
+            Entry::Chord {
+                icon: AppIcon::SnippetManager,
+                color: teal,
+                label: "Gerenciador de trechos de código...".into(),
+                keys: "Ctrl+K, Ctrl+B".into(),
+                action: Box::new(MenuChord(Chord::SnippetManager)),
+                disabled: false,
+            },
             item(AppIcon::Send, blue, "Enviar requisição HTTP", Box::new(SendRequest)),
             line(),
             submenu(AppIcon::DocumentSettings, gray, "Opções do editor".into(), editor_options),
@@ -517,4 +627,45 @@ fn entry(
 ) -> Entry {
     let label = SharedString::from(label.to_owned());
     Entry::Item { icon, color, label, action, disabled, checked }
+}
+
+/// Options › Editor de Texto › Barras de rolagem, as in Visual Studio.
+fn scrollbar_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
+    let scrollbar = state.settings.editor.all.scrollbar;
+    let check = |label: &str, action: Box<dyn Action>, checked: bool| Entry::Item {
+        icon: AppIcon::Map,
+        color: gray,
+        label: label.into(),
+        action,
+        checked,
+        disabled: false,
+    };
+    let mode = |label: &str, mode: ScrollbarMode| {
+        check(label, Box::new(SetScrollbarMode(mode)), scrollbar.mode == mode)
+    };
+    let width = |label: &str, width: MapWidth| {
+        check(label, Box::new(SetMapWidth(width)), scrollbar.map_width == width)
+    };
+    vec![
+        mode("Usar modo de barra", ScrollbarMode::Bar),
+        mode("Usar modo de mapa", ScrollbarMode::Map),
+        Entry::Separator,
+        width("Largura do mapa: estreita", MapWidth::Narrow),
+        width("Largura do mapa: média", MapWidth::Medium),
+        width("Largura do mapa: larga", MapWidth::Wide),
+        check(
+            "Mostrar visualização ao passar o mouse",
+            Box::new(ToggleMapPreview),
+            scrollbar.map_preview,
+        ),
+        Entry::Separator,
+        check("Mostrar alterações", Box::new(ToggleScrollbarChanges), scrollbar.show_changes),
+        check("Mostrar erros e avisos", Box::new(ToggleScrollbarMarks), scrollbar.show_marks),
+        check(
+            "Mostrar pontos de interrupção",
+            Box::new(ToggleScrollbarBreakpoints),
+            scrollbar.show_breakpoints,
+        ),
+        check("Mostrar posição do cursor", Box::new(ToggleScrollbarCursor), scrollbar.show_cursor),
+    ]
 }

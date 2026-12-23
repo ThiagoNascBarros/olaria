@@ -152,6 +152,10 @@ impl Visuals {
 }
 
 impl DocumentPanel {
+    pub(super) fn visuals_language(&self) -> &'static str {
+        self.visuals.language
+    }
+
     pub fn visual_options(&self) -> &EditorVisuals {
         &self.visuals.options
     }
@@ -204,6 +208,8 @@ impl DocumentPanel {
         self.visuals.cursor = None;
         self.visuals.lines = 0..0;
         self.schedule_scan(Duration::ZERO, cx);
+        self.refresh_overview(cx);
+        self.sync_minimap(cx);
     }
 
     /// Ctrl+E Ctrl+W: only this tab.
@@ -261,6 +267,7 @@ impl DocumentPanel {
         });
         if Some(cursor) != self.visuals.cursor {
             self.visuals.cursor = Some(cursor);
+            cx.emit(super::DocumentEvent::CursorMoved);
             self.schedule_references(cursor, cx);
             self.redecorate(cx);
         } else if scrolled_out {
