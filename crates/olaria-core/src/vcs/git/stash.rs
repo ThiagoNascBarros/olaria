@@ -87,13 +87,13 @@ impl Repository {
     pub fn apply_stash(&self, stash: &Stash, remove: bool) -> Result<(), GitError> {
         let name = self.stash_name(stash)?;
         let command = if remove { "pop" } else { "apply" };
-        self.run(["stash", command, "--quiet", &name]).map(drop).map_err(|error| match error {
-            GitError::Failed(text) if text.contains("CONFLICT") => {
-                let advice = "Resolva em Alterações do Git. O guardado continua na lista.";
-                GitError::Failed(format!("Há conflitos com o que está nos arquivos. {advice}"))
-            }
-            error => error,
-        })
+        let Err(error) = self.run(["stash", command, "--quiet", &name]) else { return Ok(()) };
+        // What Git says about it changes with its version and language.
+        if self.status()?.conflicts.is_empty() {
+            return Err(error);
+        }
+        let advice = "Resolva em Alterações do Git. O guardado continua na lista.";
+        Err(GitError::Failed(format!("Há conflitos com o que está nos arquivos. {advice}")))
     }
 
     pub fn drop_stash(&self, stash: &Stash) -> Result<(), GitError> {
