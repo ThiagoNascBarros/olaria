@@ -21,7 +21,7 @@
 - **Run to Cursor** (`Ctrl+F10`), Force Run to Cursor, and **Run to Click** with the green arrow under the mouse
 - **Step Into Specific:** pick which call of the line to enter
 - **Just My Code**, step over properties, and external code collapsed in the call stack
-- **Hot Reload with the debugger** (`Alt+F10`): saving a file changes the running program, and breakpoints follow the new code. A change that .NET cannot apply shows up in the Error List, with a button to restart. Requires the .NET SDK 10. While stopped, the current method finishes with the old code and the next call uses the new one
+- **Hot Reload with the debugger** (`Alt+F10`): saving a file changes the running program, and breakpoints follow the new code. A change that .NET cannot apply shows up in the Error List, with a button to restart. Works with the .NET SDK 10 and 11. While stopped, the current method finishes with the old code and the next call uses the new one
 
 ### Processes and threads
 
