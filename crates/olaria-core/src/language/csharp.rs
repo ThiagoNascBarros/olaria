@@ -101,6 +101,8 @@ pub fn initialize_params(root: &Path) -> Value {
                 },
                 "inlayHint": {"dynamicRegistration": false},
                 "semanticTokens": {
+                    // The names of the Razor colors come in the registration.
+                    "dynamicRegistration": true,
                     "requests": {"range": true, "full": false},
                     "tokenTypes": [],
                     "tokenModifiers": ["static", "deprecated", "ReassignedVariable"],

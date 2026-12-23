@@ -1,8 +1,8 @@
 //! Semantic colors: what each name in the code is, from `textDocument/semanticTokens/range`.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-/// What a name is, for its color. Keywords, strings and comments keep the syntax colors.
+/// What a name is, for its color. In a `.cs`, keywords, strings and comments keep the syntax colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TokenClass {
     Namespace,
@@ -25,6 +25,21 @@ pub enum TokenClass {
     StringEscape,
     /// Code left out by `#if`.
     Excluded,
+    /// From here on, only in Razor, where the syntax colors do not know the C#.
+    Keyword,
+    String,
+    Number,
+    Comment,
+    /// Operators and punctuation, of the C# and of the tags.
+    Punctuation,
+    Tag,
+    Attribute,
+    /// The `@` that starts C# and the directives, such as `@page` and `@onclick`.
+    Directive,
+    /// A component or a tag helper, as a tag.
+    Component,
+    /// A parameter of a component or the attribute of a tag helper.
+    ComponentAttribute,
 }
 
 /// A colored piece of one line.
@@ -64,6 +79,23 @@ impl Legend {
             deprecated: modifier("deprecated"),
             reassigned: modifier("ReassignedVariable"),
         })
+    }
+
+    /// From `client/registerCapability`: the legend of Razor, which has names of its own. `None`
+    /// when the server registers something else.
+    pub fn from_razor_registration(params: &Value) -> Option<Self> {
+        let options = params["registrations"].as_array()?.iter().find_map(|registration| {
+            let options = &registration["registerOptions"];
+            let selectors = options["documentSelector"].as_array()?;
+            let is_razor = selectors.iter().any(|it| it["language"] == super::razor::LANGUAGE_ID);
+            (is_razor && registration["method"] == "textDocument/semanticTokens").then_some(options)
+        })?;
+        let mut legend = Self::from_capabilities(&json!({"semanticTokensProvider": options}))?;
+        let names = options["legend"]["tokenTypes"].as_array()?;
+        for (class, name) in legend.classes.iter_mut().zip(names) {
+            *class = class.or_else(|| razor_class_of(name.as_str()?));
+        }
+        Some(legend)
     }
 
     /// Tokens with a color or a line to draw, in the order of the text.
@@ -117,10 +149,35 @@ fn class_of(name: &str) -> Option<TokenClass> {
     })
 }
 
+fn razor_class_of(name: &str) -> Option<TokenClass> {
+    Some(match name {
+        "keyword" | "controlKeyword" | "modifier" => TokenClass::Keyword,
+        "string" | "stringVerbatim" | "markupAttributeValue" | "markupAttributeQuote" => {
+            TokenClass::String
+        }
+        "number" => TokenClass::Number,
+        "comment"
+        | "markupComment"
+        | "markupCommentPunctuation"
+        | "razorComment"
+        | "razorCommentStar"
+        | "razorCommentTransition" => TokenClass::Comment,
+        "operator" | "punctuation" | "operatorOverloaded" | "markupTagDelimiter"
+        | "markupOperator" => TokenClass::Punctuation,
+        "markupElement" => TokenClass::Tag,
+        "markupAttribute" => TokenClass::Attribute,
+        "razorTransition"
+        | "razorDirective"
+        | "razorDirectiveAttribute"
+        | "razorDirectiveColon" => TokenClass::Directive,
+        "razorComponentElement" | "razorTagHelperElement" => TokenClass::Component,
+        "razorComponentAttribute" | "razorTagHelperAttribute" => TokenClass::ComponentAttribute,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn legend() -> Legend {
@@ -173,6 +230,28 @@ mod tests {
         let declaration = legend().decode(&json!({"data": [0, 4, 6, 0, 4]}));
         assert_eq!(declaration[0].class, None);
         assert!(declaration[0].deprecated);
+    }
+
+    #[test]
+    fn razor_has_a_legend_of_its_own() {
+        let registration = |language: &str| {
+            json!({"registrations": [
+                {"method": "textDocument/hover", "registerOptions": {}},
+                {"method": "textDocument/semanticTokens", "registerOptions": {
+                    "documentSelector": [{"language": language, "pattern": "**/*.razor"}],
+                    "legend": {
+                        "tokenTypes": ["keyword", "class", "markupElement", "razorComponentElement"],
+                        "tokenModifiers": [],
+                    },
+                }},
+            ]})
+        };
+        let razor = Legend::from_razor_registration(&registration("aspnetcorerazor")).unwrap();
+        let data = json!({"data": [0, 0, 1, 0, 0, 0, 2, 1, 1, 0, 0, 2, 1, 2, 0, 0, 2, 1, 3, 0]});
+        let classes: Vec<_> = razor.decode(&data).iter().map(|token| token.class).collect();
+        use TokenClass::*;
+        assert_eq!(classes, [Some(Keyword), Some(Class), Some(Tag), Some(Component)]);
+        assert_eq!(Legend::from_razor_registration(&registration("csharp")), None);
     }
 
     #[test]
