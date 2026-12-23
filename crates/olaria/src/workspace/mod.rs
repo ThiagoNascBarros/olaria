@@ -10,6 +10,7 @@ mod closing;
 mod compare;
 mod configs;
 mod debug;
+mod debugger_actions;
 mod definitions;
 mod delete;
 mod dependencies;

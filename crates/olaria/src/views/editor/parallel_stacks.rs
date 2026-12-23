@@ -8,7 +8,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
-        dock::{BasePanel, Panel, PanelControl, PanelEvent},
+        dock::PanelEvent,
         h_flex,
         tooltip::Tooltip,
         v_flex,
@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 use olaria_core::debug::parallel_stacks::{Area, Call, Group, layout, links, merge};
 
+use super::table::tab_panel;
 use crate::{
     assets::AppIcon,
     integrations::debugger::{Debugger, ThreadKey},
@@ -179,29 +180,7 @@ fn size(group: &Group<ThreadKey>, letter: f32) -> (f32, f32) {
     (width, (group.calls.len() + 1) as f32 * ROW + 2.)
 }
 
-impl BasePanel for ParallelStacksPanel {
-    fn panel_name(&self) -> &'static str {
-        "parallel-stacks"
-    }
-}
-
-impl Panel for ParallelStacksPanel {
-    fn tab_name(&self, _: &App) -> Option<SharedString> {
-        Some("Pilhas Paralelas".into())
-    }
-
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Pilhas Paralelas"
-    }
-
-    fn zoom_control(&self, _: &App) -> Option<PanelControl> {
-        None
-    }
-
-    fn inner_padding(&self, _: &App) -> bool {
-        false
-    }
-}
+tab_panel!(ParallelStacksPanel, "parallel-stacks", "Pilhas Paralelas");
 
 impl Focusable for ParallelStacksPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {

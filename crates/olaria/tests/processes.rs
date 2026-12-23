@@ -14,7 +14,6 @@ use common::Ui;
 use olaria::{
     actions::{AttachToProcess, Build, DetachAll, ReattachToProcess},
     integrations::debugger::{Debugger, SessionId},
-    views::editor::EditorView,
 };
 use olaria_core::{
     config::session::{StartupAction, StartupMode, StartupProject},
@@ -98,19 +97,10 @@ impl Ui {
         ui
     }
 
-    fn editor<R>(&mut self, read: impl FnOnce(&EditorView, &gpui_kit::App) -> R) -> R {
-        let workspace = self.workspace.clone();
-        self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx), cx))
-    }
-
-    fn debugger<R>(&mut self, read: impl FnOnce(&Debugger) -> R) -> R {
-        self.editor(|editor, cx| read(editor.debugger().read(cx)))
-    }
-
     /// A breakpoint on this line, 1-based, without opening the file.
     fn add_breakpoint(&mut self, file: &str, line: usize) {
         let path = self.home.join(file);
-        let debugger = self.editor(|editor, _| editor.debugger().clone());
+        let debugger = self.read_editor(|editor, _| editor.debugger().clone());
         self.with(|_, cx| {
             debugger.update(cx, |debugger, cx| debugger.toggle_breakpoint(&path, line - 1, cx));
         });
@@ -118,7 +108,7 @@ impl Ui {
 
     /// Program in the panels, where it is stopped and the names of its variables.
     fn place(&mut self) -> Option<(String, u32)> {
-        self.debugger(|debugger| {
+        self.read_debugger(|debugger| {
             let stopped = debugger.stopped()?;
             let line = stopped.frames.get(stopped.frame)?.source.as_ref()?.1 + 1;
             Some((debugger.session()?.name.to_string(), line))
@@ -126,7 +116,7 @@ impl Ui {
     }
 
     fn sessions(&mut self) -> Vec<(SessionId, String, bool)> {
-        self.debugger(|debugger| {
+        self.read_debugger(|debugger| {
             let sessions = debugger.sessions().iter();
             sessions
                 .map(|session| (session.id, session.name.to_string(), session.is_stopped()))
@@ -135,11 +125,11 @@ impl Ui {
     }
 
     fn has_local(&mut self, name: &str) -> bool {
-        self.debugger(|debugger| debugger.locals().iter().any(|row| row.path == name))
+        self.read_debugger(|debugger| debugger.locals().iter().any(|row| row.path == name))
     }
 
     fn choose_process(&mut self, name: &str) {
-        let label = self.debugger(|debugger| {
+        let label = self.read_debugger(|debugger| {
             let session = debugger.sessions().iter().find(|session| session.name == name).unwrap();
             let state = if session.is_stopped() { "Parado" } else { "Em execução" };
             format!("[{}] {name} ({state})", session.process.unwrap())
@@ -172,7 +162,7 @@ fn attaches_lets_go_and_attaches_again() {
 
     // Letting go of a stopped program puts it back to work.
     ui.act(DetachAll);
-    assert!(!ui.debugger(Debugger::is_active));
+    assert!(!ui.read_debugger(Debugger::is_active));
     ui.settle();
     assert!(running.is_alive());
     ui.act(ReattachToProcess);
@@ -180,7 +170,7 @@ fn attaches_lets_go_and_attaches_again() {
 
     // "Parar" also only lets go, as the program was not started by Olaria.
     ui.press("shift-f5");
-    assert!(!ui.debugger(Debugger::is_active));
+    assert!(!ui.read_debugger(Debugger::is_active));
     assert!(running.is_alive());
     drop(running);
 
@@ -254,14 +244,14 @@ fn debugs_two_projects_together() {
     });
 
     // Ending one leaves the other in the debugger.
-    let current = ui.debugger(|debugger| debugger.session().unwrap().name.to_string());
+    let current = ui.read_debugger(|debugger| debugger.session().unwrap().name.to_string());
     ui.click("Encerrar só este processo");
     let left: Vec<_> = ui.sessions().into_iter().map(|(_, name, _)| name).collect();
     assert_eq!(left.len(), 1);
     assert_ne!(left[0], current);
     assert!(ui.shows("Parar"));
     ui.press("shift-f5");
-    assert!(!ui.debugger(Debugger::is_active));
+    assert!(!ui.read_debugger(Debugger::is_active));
     ui.settle();
     assert!(!ui.shows("Parar"));
 }

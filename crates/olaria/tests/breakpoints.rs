@@ -8,10 +8,7 @@ use std::fs;
 
 use common::Ui;
 use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, test::TestEventExt as _};
-use olaria::{
-    integrations::debugger::Debugger,
-    views::editor::{DebugPanelKind, EditorView},
-};
+use olaria::{integrations::debugger::Debugger, views::editor::DebugPanelKind};
 use olaria_core::debug::breakpoint::{Breakpoint, BreakpointId, HitCount, HitRule};
 
 const PROGRAM: &str = r#"var soma = 0m;
@@ -44,15 +41,6 @@ class Pedido(int id, decimal preco)
 "#;
 
 impl Ui {
-    fn editor<R>(&mut self, read: impl FnOnce(&EditorView, &gpui_kit::App) -> R) -> R {
-        let workspace = self.workspace.clone();
-        self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx), cx))
-    }
-
-    fn debugger<R>(&mut self, read: impl FnOnce(&Debugger) -> R) -> R {
-        self.editor(|editor, cx| read(editor.debugger().read(cx)))
-    }
-
     fn go_to_line(&mut self, line: usize) {
         self.press("ctrl-home");
         for _ in 1..line {
@@ -61,7 +49,7 @@ impl Ui {
     }
 
     fn margin(&mut self, line: usize) -> gpui_kit::Point<gpui_kit::Pixels> {
-        self.editor(|editor, cx| {
+        self.read_editor(|editor, cx| {
             let state = editor.active().unwrap().read(cx).editor().read(cx);
             let row = state.row_bounds(line - 1).unwrap();
             gpui_kit::point(row.left() + gpui_kit::px(12.), row.center().y)
@@ -87,7 +75,7 @@ impl Ui {
     }
 
     fn points(&mut self) -> Vec<Breakpoint> {
-        self.debugger(|debugger| debugger.breakpoints().to_vec())
+        self.read_debugger(|debugger| debugger.breakpoints().to_vec())
     }
 
     /// The breakpoint of a line, 1-based.
@@ -98,7 +86,7 @@ impl Ui {
 
     fn change(&mut self, line: usize, change: impl FnOnce(&mut Breakpoint)) -> BreakpointId {
         let id = self.point(line).id;
-        let debugger = self.editor(|editor, _| editor.debugger().clone());
+        let debugger = self.read_editor(|editor, _| editor.debugger().clone());
         self.with(|_, cx| {
             debugger.update(cx, |debugger, cx| debugger.change_breakpoint(id, change, cx));
         });
@@ -106,7 +94,7 @@ impl Ui {
     }
 
     fn stopped_line(&mut self) -> Option<u32> {
-        self.debugger(|debugger| {
+        self.read_debugger(|debugger| {
             let stopped = debugger.stopped()?;
             Some(stopped.frames.get(stopped.frame)?.source.as_ref()?.1 + 1)
         })
@@ -118,7 +106,7 @@ impl Ui {
 
     fn wait_local(&mut self, name: &str, value: &str) {
         self.wait_until(&format!("{name} ser {value}"), |ui| {
-            let rows = ui.debugger(Debugger::locals);
+            let rows = ui.read_debugger(Debugger::locals);
             rows.iter().any(|row| row.path == name && row.variable.value == value)
         });
     }
@@ -165,7 +153,7 @@ fn the_rules_decide_when_the_program_stops() {
     assert_eq!(ui.point(6).hits, Some(HitCount { rule: HitRule::Equal, count: 3 }));
     // No code here.
     let path = ui.point(6).path;
-    let debugger = ui.editor(|editor, _| editor.debugger().clone());
+    let debugger = ui.read_editor(|editor, _| editor.debugger().clone());
     ui.with(|_, cx| debugger.update(cx, |it, cx| it.toggle_breakpoint(&path, 26, cx)));
     ui.click_margin(12);
     ui.change(12, |point| point.filter = Some("ThreadName == \"Outra\"".into()));
@@ -179,14 +167,14 @@ fn the_rules_decide_when_the_program_stops() {
     ui.show_output();
     ui.shot("511-tracepoint-saida");
     let unbound = ui.point(27);
-    assert!(ui.debugger(|debugger| debugger.is_unbound(&unbound)));
+    assert!(ui.read_debugger(|debugger| debugger.is_unbound(&unbound)));
 
     // Stepping onto a line that writes also writes.
     ui.change(6, |point| point.hits = Some(HitCount { rule: HitRule::MultipleOf, count: 2 }));
     for line in [7, 2, 2, 3, 4, 5] {
         ui.press("f10");
         ui.wait_until(&format!("ir para a linha {line}"), |ui| {
-            ui.debugger(|debugger| debugger.stopped().is_some())
+            ui.read_debugger(|debugger| debugger.stopped().is_some())
         });
         ui.wait_line(line);
     }
@@ -217,9 +205,9 @@ fn the_rules_decide_when_the_program_stops() {
     ui.wait_local("numero", "6");
     ui.press("f5");
     ui.wait_line(11);
-    assert!(ui.debugger(|debugger| debugger.breakpoint(first).is_none()));
+    assert!(ui.read_debugger(|debugger| debugger.breakpoint(first).is_none()));
     ui.press("f5");
-    ui.wait_until("o programa terminar", |ui| !ui.debugger(Debugger::is_active));
+    ui.wait_until("o programa terminar", |ui| !ui.read_debugger(Debugger::is_active));
 }
 
 #[test]

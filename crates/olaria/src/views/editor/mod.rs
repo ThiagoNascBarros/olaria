@@ -49,6 +49,7 @@ mod split;
 mod startup;
 mod tab_bar;
 mod tab_menu;
+mod table;
 mod tabs;
 mod task_list;
 mod terminal;

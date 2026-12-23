@@ -10,18 +10,16 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Sizable as _, h_flex,
-        input::{Input, InputEvent, InputState},
+        ActiveTheme as _,
+        input::InputState,
         menu::{ContextMenuExt as _, PopupMenuItem},
-        scroll::ScrollableElement as _,
-        v_flex,
     },
-    div,
     prelude::FluentBuilder as _,
 };
 use olaria_core::debug::modules::{self, Module};
 
-use crate::{integrations::debugger::Debugger, theme::ui};
+use super::table::{cell, line, search_bar, search_field, table, wide_cell};
+use crate::integrations::debugger::Debugger;
 
 /// Request to show a file in the file manager.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,15 +38,8 @@ impl EventEmitter<RevealFile> for ModuleList {}
 
 impl ModuleList {
     pub fn new(debugger: Entity<Debugger>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar"));
-        let subscriptions = [
-            cx.observe(&debugger, |_, _, cx| cx.notify()),
-            cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-        ];
+        let (search, typing) = search_field(window, cx);
+        let subscriptions = [cx.observe(&debugger, |_, _, cx| cx.notify()), typing];
         Self {
             debugger,
             search,
@@ -94,7 +85,7 @@ impl ModuleList {
     ) -> impl IntoElement + use<> {
         let path = SharedString::from(module.path.to_string_lossy().into_owned());
         let is_mine = module.is_mine();
-        let cells = [
+        let texts = [
             module.name.clone().into(),
             process.clone().unwrap_or_default(),
             path.clone(),
@@ -104,7 +95,7 @@ impl ModuleList {
         ];
         let (this, file) = (cx.entity(), module.path.clone());
         let (hover, muted) = (cx.theme().list_hover, cx.theme().muted_foreground);
-        line(process.is_some(), cells)
+        cells(process.is_some(), texts)
             .id(("module", index))
             .aria_label(format!("Módulo {}", module.name))
             .when(!is_mine, |row| row.text_color(muted))
@@ -124,19 +115,13 @@ impl ModuleList {
     }
 }
 
-fn line(has_several: bool, cells: [SharedString; 6]) -> gpui_kit::Div {
+fn cells(has_several: bool, cells: [SharedString; 6]) -> gpui_kit::Div {
     let [name, process, path, mine, symbols, version] = cells;
-    let cell =
-        |width: f32, text: SharedString| div().w(ui(width)).flex_none().truncate().child(text);
-    h_flex()
-        .w_full()
-        .flex_none()
-        .h(ui(24.))
+    line(24.)
         .px_3()
-        .gap_2()
         .child(cell(230., name))
         .when(has_several, |row| row.child(cell(120., process)))
-        .child(div().flex_1().min_w_0().truncate().child(path))
+        .child(wide_cell(path))
         .child(cell(130., mine))
         .child(cell(120., symbols))
         .child(cell(110., version))
@@ -166,27 +151,9 @@ impl Render for ModuleList {
             .enumerate()
             .map(|(index, (process, module))| self.render_row(index, process, &module, cx))
             .collect();
-        let (border, muted) = (cx.theme().border, cx.theme().muted_foreground);
         let titles = ["Nome", "Processo", "Caminho", "Código do usuário", "Símbolos", "Versão"];
-        v_flex()
-            .size_full()
-            .child(
-                h_flex().flex_none().px_2().py_1().border_b_1().border_color(border).child(
-                    div().w(ui(220.)).child(
-                        Input::new(&self.search)
-                            .id("module-search")
-                            .xsmall()
-                            .aria_label("Buscar módulos"),
-                    ),
-                ),
-            )
-            .child(
-                line(has_several, titles.map(SharedString::from))
-                    .border_b_1()
-                    .border_color(border)
-                    .text_color(muted),
-            )
-            .children(empty.map(|text| div().px_3().py_2().text_color(muted).child(text)))
-            .child(v_flex().flex_1().min_h_0().overflow_y_scrollbar().children(rows))
+        let titles = cells(has_several, titles.map(SharedString::from));
+        let bar = search_bar(&self.search, "module-search", "Buscar módulos", cx);
+        table(bar, titles, rows, empty, cx)
     }
 }

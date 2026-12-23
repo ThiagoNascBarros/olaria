@@ -1,21 +1,19 @@
 //! The window "Threads" (OLARIA-053).
 
 use gpui_kit::{
-    AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, TestSupportExt as _, Window,
+    ClickEvent, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    Window,
     component::{
         ActiveTheme as _, Icon, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
-        input::{Input, InputEvent, InputState},
-        scroll::ScrollableElement as _,
-        v_flex,
+        input::InputState,
     },
-    div,
     prelude::FluentBuilder as _,
 };
 
+use super::table::{cell, line, search_bar, search_field, table, wide_cell};
 use crate::{
     assets::AppIcon,
     integrations::debugger::{Debugger, ThreadKey},
@@ -51,15 +49,8 @@ pub struct ThreadList {
 
 impl ThreadList {
     pub fn new(debugger: Entity<Debugger>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Buscar"));
-        let subscriptions = [
-            cx.observe(&debugger, |_, _, cx| cx.notify()),
-            cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-        ];
+        let (search, typing) = search_field(window, cx);
+        let subscriptions = [cx.observe(&debugger, |_, _, cx| cx.notify()), typing];
         Self { debugger, search, only_flagged: false, _subscriptions: subscriptions }
     }
 
@@ -99,7 +90,7 @@ impl ThreadList {
         };
         let label = if row.is_flagged { "Tirar a bandeira de" } else { "Sinalizar" };
         let hover = cx.theme().list_hover;
-        line(
+        cells(
             has_several,
             [number.clone(), row.process, row.kind.into(), row.name.clone(), row.place.clone()],
         )
@@ -138,22 +129,16 @@ impl ThreadList {
     }
 }
 
-fn line(has_several: bool, [id, process, kind, name, place]: [SharedString; 5]) -> gpui_kit::Div {
-    let cell =
-        |width: f32, text: SharedString| div().w(ui(width)).flex_none().truncate().child(text);
-    h_flex()
+fn cells(has_several: bool, [id, process, kind, name, place]: [SharedString; 5]) -> gpui_kit::Div {
+    line(26.)
         .relative()
-        .w_full()
-        .flex_none()
-        .h(ui(26.))
         .pl(ui(56.))
         .pr_2()
-        .gap_2()
         .child(cell(70., id))
         .when(has_several, |row| row.child(cell(120., process)))
         .child(cell(90., kind))
         .child(cell(170., name))
-        .child(div().flex_1().min_w_0().truncate().child(place))
+        .child(wide_cell(place))
 }
 
 impl Render for ThreadList {
@@ -177,41 +162,18 @@ impl Render for ThreadList {
                 self.render_row(row, is_current, has_several, cx)
             })
             .collect();
-        let (border, muted) = (cx.theme().border, cx.theme().muted_foreground);
         let titles = ["ID", "Processo", "Categoria", "Nome", "Local"].map(SharedString::from);
-        v_flex()
-            .size_full()
-            .child(
-                h_flex()
-                    .flex_none()
-                    .px_2()
-                    .py_1()
-                    .gap_2()
-                    .border_b_1()
-                    .border_color(border)
-                    .child(
-                        div().w(ui(220.)).child(
-                            Input::new(&self.search)
-                                .id("thread-search")
-                                .xsmall()
-                                .aria_label("Buscar threads"),
-                        ),
-                    )
-                    .child(
-                        Button::new("only-flagged")
-                            .ghost()
-                            .xsmall()
-                            .icon(Icon::new(AppIcon::Flag))
-                            .label("Só sinalizadas")
-                            .selected(self.only_flagged)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.only_flagged = !this.only_flagged;
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(line(has_several, titles).border_b_1().border_color(border).text_color(muted))
-            .children(empty.map(|text| div().px_3().py_2().text_color(muted).child(text)))
-            .child(v_flex().flex_1().min_h_0().overflow_y_scrollbar().children(rows))
+        let only_flagged = Button::new("only-flagged")
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(AppIcon::Flag))
+            .label("Só sinalizadas")
+            .selected(self.only_flagged)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.only_flagged = !this.only_flagged;
+                cx.notify();
+            }));
+        let bar = search_bar(&self.search, "thread-search", "Buscar threads", cx);
+        table(bar.child(only_flagged), cells(has_several, titles), rows, empty, cx)
     }
 }

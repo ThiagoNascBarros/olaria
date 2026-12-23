@@ -1,0 +1,68 @@
+//! The commands of the menu "Depurar".
+
+use gpui_kit::{Context, InteractiveElement as _, Stateful};
+
+use super::Workspace;
+use crate::actions::*;
+
+impl Workspace {
+    pub(super) fn debugger_actions(
+        root: Stateful<gpui_kit::Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<gpui_kit::Div> {
+        root.on_action(
+            cx.listener(|this, _: &Run, window, cx| this.start_program(false, window, cx)),
+        )
+        .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop_program(cx)))
+        .on_action(cx.listener(|this, _: &Debug, window, cx| this.debug(window, cx)))
+        .on_action(cx.listener(|this, _: &Watch, window, cx| {
+            this.start_program(true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &Pause, _, cx| this.pause(cx)))
+        .on_action(cx.listener(|this, _: &ToggleBreakpointEnabled, window, cx| {
+            this.change_breakpoint_here(BreakpointCommand::Enable, window, cx);
+        }))
+        .on_action(cx.listener(|this, action: &ChangeBreakpoint, window, cx| {
+            this.change_breakpoint(action.line, action.command, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &NewFunctionBreakpoint, window, cx| {
+            this.new_function_breakpoint(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteAllBreakpoints, _, cx| {
+            this.delete_all_breakpoints(cx);
+        }))
+        .on_action(cx.listener(|this, _: &AttachToProcess, window, cx| {
+            this.show_attach(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ReattachToProcess, window, cx| {
+            this.reattach(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &DetachAll, _, cx| this.detach_all(cx)))
+        .on_action(cx.listener(|this, _: &StopProcess, _, cx| {
+            this.stop_current(cx);
+        }))
+        .on_action(cx.listener(|this, _: &StepOver, _, cx| this.step("next", cx)))
+        .on_action(cx.listener(|this, _: &StepInto, _, cx| this.step("stepIn", cx)))
+        .on_action(cx.listener(|this, _: &StepOut, _, cx| this.step("stepOut", cx)))
+        .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
+            this.toggle_breakpoint(cx);
+        }))
+        .on_action(cx.listener(|this, _: &EditCondition, window, cx| {
+            this.change_breakpoint_here(BreakpointCommand::Settings, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &QuickWatch, window, cx| {
+            this.quick_watch(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ShowParallelStacks, window, cx| {
+            if let Some(editor) = this.editor().cloned() {
+                editor.update(cx, |editor, cx| editor.show_parallel_stacks(window, cx));
+            }
+        }))
+        .on_action(cx.listener(|this, window_of: &ShowDebugWindow, window, cx| {
+            if let Some(editor) = this.editor().cloned() {
+                let kind = window_of.0;
+                editor.update(cx, |editor, cx| editor.show_debug_panel(kind, window, cx));
+            }
+        }))
+    }
+}

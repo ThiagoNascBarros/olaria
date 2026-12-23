@@ -8,10 +8,7 @@ use std::{fs, path::Path, process::Command};
 
 use common::Ui;
 use gpui_kit::test::TestWindowExt as _;
-use olaria::{
-    actions::{ShowGit, ShowHistory},
-    views::editor::EditorView,
-};
+use olaria::actions::{ShowGit, ShowHistory};
 use olaria_core::vcs::git::{ChangeKind, Status};
 
 const PROGRAM: &str = "var total = 0;\nvar itens = 3;\nConsole.WriteLine(total);\n";
@@ -42,11 +39,6 @@ fn open_repository() -> Ui {
 }
 
 impl Ui {
-    fn editor<R>(&mut self, read: impl FnOnce(&EditorView, &gpui_kit::App) -> R) -> R {
-        let workspace = self.workspace.clone();
-        self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx), cx))
-    }
-
     fn focus_document(&mut self) {
         let workspace = self.workspace.clone();
         self.with(|window, cx| {
@@ -57,15 +49,15 @@ impl Ui {
     }
 
     fn status(&mut self) -> Status {
-        self.editor(|editor, cx| editor.git().read(cx).status().unwrap().clone())
+        self.read_editor(|editor, cx| editor.git().read(cx).status().unwrap().clone())
     }
 
     fn text(&mut self) -> String {
-        self.editor(|editor, cx| editor.active().unwrap().read(cx).text(cx).to_string())
+        self.read_editor(|editor, cx| editor.active().unwrap().read(cx).text(cx).to_string())
     }
 
     fn commits(&mut self) -> Vec<String> {
-        self.editor(|editor, cx| {
+        self.read_editor(|editor, cx| {
             let commits = editor.history().read(cx).commits();
             commits.iter().map(|commit| commit.subject.clone()).collect()
         })
@@ -83,7 +75,7 @@ fn reviews_stages_commits_and_discards() {
     ui.press("ctrl-s");
     ui.wait_until("a alteração aparecer", |ui| ui.shows("Alteração: Program.cs"));
     ui.click("Alteração: Program.cs");
-    let files = ui.editor(|editor, cx| editor.diff().map(|diff| diff.read(cx).file_count(cx)));
+    let files = ui.read_editor(|editor, cx| editor.diff().map(|diff| diff.read(cx).file_count(cx)));
     assert_eq!(files, Some(1));
     ui.shot("60-git");
 
@@ -165,5 +157,7 @@ fn folder_without_git_can_become_a_repository() {
     ui.open_solution(ui.home.join("Loja.csproj"));
     ui.act(ShowGit);
     ui.click("Criar repositório");
-    ui.wait_until("criar", |ui| ui.editor(|editor, cx| editor.git().read(cx).status().is_some()));
+    ui.wait_until("criar", |ui| {
+        ui.read_editor(|editor, cx| editor.git().read(cx).status().is_some())
+    });
 }

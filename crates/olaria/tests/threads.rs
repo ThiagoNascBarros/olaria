@@ -5,7 +5,7 @@
 mod common;
 
 use common::Ui;
-use olaria::{integrations::debugger::Debugger, views::editor::EditorView};
+use olaria::integrations::debugger::Debugger;
 
 const PROGRAM: &str = r#"var fila = new Fila();
 for (var numero = 1; numero <= 4; numero++)
@@ -50,18 +50,9 @@ class Fila
 "#;
 
 impl Ui {
-    fn editor<R>(&mut self, read: impl FnOnce(&EditorView, &gpui_kit::App) -> R) -> R {
-        let workspace = self.workspace.clone();
-        self.with(|_, cx| read(workspace.read(cx).editor().unwrap().read(cx), cx))
-    }
-
-    fn debugger<R>(&mut self, read: impl FnOnce(&Debugger) -> R) -> R {
-        self.editor(|editor, cx| read(editor.debugger().read(cx)))
-    }
-
     /// Thread, call and line, 1-based, in the panels.
     fn place(&mut self) -> Option<(String, String, u32)> {
-        self.debugger(|debugger| {
+        self.read_debugger(|debugger| {
             let stopped = debugger.stopped()?;
             let (_, id) = debugger.current_thread()?;
             let threads = debugger.session()?.threads();
@@ -72,13 +63,13 @@ impl Ui {
     }
 
     fn has_local(&mut self, name: &str, value: &str) -> bool {
-        let rows = self.debugger(Debugger::locals);
+        let rows = self.read_debugger(Debugger::locals);
         rows.iter().any(|row| row.path == name && row.variable.value == value)
     }
 
     /// The accessible name of a row of "Threads".
     fn thread_row(&mut self, name: &str) -> String {
-        self.debugger(|debugger| {
+        self.read_debugger(|debugger| {
             let threads = debugger.session().unwrap().threads();
             let thread = threads.iter().find(|thread| thread.name == name).unwrap();
             format!("Thread {} {}: {}", thread.id, thread.name, thread.place())
@@ -91,7 +82,7 @@ impl Ui {
 fn shows_every_thread_and_what_they_share() {
     let (mut ui, folder) = Ui::open_console(PROGRAM);
     let path = folder.join("Program.cs");
-    let debugger = ui.editor(|editor, _| editor.debugger().clone());
+    let debugger = ui.read_editor(|editor, _| editor.debugger().clone());
     ui.with(|_, cx| debugger.update(cx, |it, cx| it.toggle_breakpoint(&path, 36, cx)));
     ui.press("f5");
     ui.wait_until("parar no ponto", |ui| {
@@ -100,7 +91,7 @@ fn shows_every_thread_and_what_they_share() {
 
     ui.press("ctrl-alt-h");
     let is_ready = |ui: &mut Ui| {
-        let threads = ui.debugger(|debugger| debugger.session().unwrap().threads().to_vec());
+        let threads = ui.read_debugger(|debugger| debugger.session().unwrap().threads().to_vec());
         threads.iter().filter(|thread| thread.place().starts_with("Fila.Assar()")).count() == 3
     };
     ui.wait_until("as pilhas chegarem", is_ready);
@@ -136,7 +127,7 @@ fn shows_every_thread_and_what_they_share() {
     ui.shot("542-modulos");
 
     ui.click("Thread");
-    let main = ui.debugger(|debugger| {
+    let main = ui.read_debugger(|debugger| {
         let key = debugger.current_thread().unwrap().0;
         let threads = debugger.session().unwrap().threads();
         let id = threads.iter().find(|it| it.name == "Main Thread").unwrap().id;
@@ -147,5 +138,5 @@ fn shows_every_thread_and_what_they_share() {
         ui.place() == Some(("Main Thread".into(), "Fila.Conferir()".into(), 37))
     });
     ui.press("f5");
-    ui.wait_until("o programa terminar", |ui| !ui.debugger(Debugger::is_active));
+    ui.wait_until("o programa terminar", |ui| !ui.read_debugger(Debugger::is_active));
 }
