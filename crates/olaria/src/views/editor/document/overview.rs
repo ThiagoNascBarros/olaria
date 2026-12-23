@@ -99,7 +99,11 @@ impl Overview {
 }
 
 /// Bytes of whole lines `start..end`; an empty range marks the boundary before `start`.
-fn line_bytes(text: &Rope, start: usize, end: usize) -> std::ops::Range<usize> {
+pub(in crate::views::editor) fn line_bytes(
+    text: &Rope,
+    start: usize,
+    end: usize,
+) -> std::ops::Range<usize> {
     let lines = text.lines_len().max(1);
     let start = start.min(lines - 1);
     let from = text.line_start_offset(start);
@@ -332,5 +336,6 @@ impl DocumentPanel {
 
 fn read_head(path: &std::path::Path) -> Option<String> {
     let repository = Repository::find(path.parent()?).ok()??;
-    repository.head_text(path).ok()?
+    // The editor keeps the text with this ending, whatever the file has.
+    repository.head_text(path).ok()?.map(|text| text.replace("\r\n", "\n"))
 }

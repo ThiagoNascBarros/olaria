@@ -2,9 +2,11 @@
 
 pub mod api_browser;
 mod attach;
+mod blame;
 mod bookmarks_panel;
 mod breakpoint_settings;
 mod breakpoints;
+mod changes;
 mod charts;
 mod configs;
 pub mod context_menu;
@@ -16,6 +18,7 @@ mod document;
 mod explorer;
 mod find;
 mod git;
+mod git_tabs;
 mod groups;
 pub mod guides;
 pub mod hierarchy;
@@ -100,7 +103,10 @@ pub use explorer::{
     Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
 };
 pub use find::{FindEvent, FindPanel};
-pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
+pub use git::{
+    AfterCommit, Blocked, CommitRequest, DiffPanel, DiffSource, GitEvent, GitPanel, change_color,
+};
+pub use git_tabs::GitSource;
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};
 pub use hot_reload::HotReloadNotice;
@@ -129,6 +135,7 @@ pub use visualizer::{ExportCsv, VisualizerPanel};
 use crate::{
     integrations::{debugger::Debugger, diagnostics::Diagnostics},
     theme::ui_px,
+    views::{git_repository::GitRepositoryPanel, git_settings::GitSettingsPanel},
 };
 
 #[derive(Debug, Clone)]
@@ -181,6 +188,10 @@ pub enum EditorEvent {
     Edited(Entity<DocumentPanel>),
     /// "Comparar com a versão salva" in the tab's or the editor's menu.
     CompareWithSaved(Entity<DocumentPanel>),
+    /// A Git command of the tab's or the editor's menu.
+    DocumentGit(Entity<DocumentPanel>, DocumentGit),
+    /// "Anotar a revisão anterior".
+    OpenRevision(olaria_core::vcs::git::Revision),
     /// "Prévia lado a lado" of a Markdown document.
     MarkdownPreview(Entity<DocumentPanel>),
     /// The cursor moved in this tab: a long jump goes to the navigation history.
@@ -225,6 +236,16 @@ pub enum EditorEvent {
     Api(Entity<ApiBrowser>, ApiEvent),
 }
 
+/// What Git can say about a document (OLARIA-059).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentGit {
+    Blame,
+    History,
+    SelectionHistory,
+    /// "Comparar com Não Modificado".
+    Unmodified,
+}
+
 /// What can be started in the solution.
 #[derive(Debug, Clone, Default)]
 pub struct RunOptions {
@@ -247,7 +268,12 @@ pub struct EditorView {
     problems: Entity<ProblemsPanel>,
     tests: Entity<TestsPanel>,
     git: Entity<GitPanel>,
-    history: Entity<HistoryPanel>,
+    /// "Repositório Git", while its tab is open, and what it shows.
+    git_repository: Option<(Entity<GitRepositoryPanel>, Subscription)>,
+    git_settings: Option<(Entity<GitSettingsPanel>, Subscription)>,
+    /// The remotes and who keeps the passwords, as last read.
+    git_configuration: olaria_core::vcs::git::Configuration,
+    git_source: Option<GitSource>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
     /// Created on the first request.
@@ -334,14 +360,12 @@ impl EditorView {
         let tests = cx.new(TestsPanel::new);
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let git = cx.new(|cx| GitPanel::new(window, cx));
-        let history = cx.new(HistoryPanel::new);
         let tokens = olaria_core::editing::tasks::default_tokens();
         let marks = marks::Marks::new(solution.root.clone(), tokens, window, cx);
         let subscriptions = [
+            // The branches also drop from the status bar.
+            cx.observe(&git, |_, _, cx| cx.notify()),
             cx.subscribe(&git, |_, _, event: &GitEvent, cx| {
-                cx.emit(EditorEvent::Git(event.clone()));
-            }),
-            cx.subscribe(&history, |_, _, event: &GitEvent, cx| {
                 cx.emit(EditorEvent::Git(event.clone()));
             }),
             cx.subscribe(&tests, |_, _, event: &TestsEvent, cx| {
@@ -422,8 +446,7 @@ impl EditorView {
                 .panel_view(panel_handle(output.clone()), cx)
                 .panel_view(panel_handle(problems.clone()), cx)
                 .panel_view(panel_handle(find.clone()), cx)
-                .panel_view(panel_handle(test_result.clone()), cx)
-                .panel_view(panel_handle(history.clone()), cx);
+                .panel_view(panel_handle(test_result.clone()), cx);
             dock.set_dock(DockPlacement::Bottom, output, window, cx);
             dock.set_dock_size(DockPlacement::Bottom, ui_px(200., cx), window, cx);
         });
@@ -449,7 +472,10 @@ impl EditorView {
             problems,
             tests,
             git,
-            history,
+            git_repository: None,
+            git_settings: None,
+            git_configuration: Default::default(),
+            git_source: None,
             diff: None,
             test_result,
             response: None,
@@ -517,10 +543,6 @@ impl EditorView {
         &self.git
     }
 
-    pub fn history(&self) -> &Entity<HistoryPanel> {
-        &self.history
-    }
-
     pub fn diff(&self) -> Option<&Entity<DiffPanel>> {
         self.diff.as_ref().map(|(diff, _)| diff)
     }
@@ -540,6 +562,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let changed_blame = settings.git.inline_blame != self.settings.git.inline_blame;
         let changed_editor = settings.editor != self.settings.editor;
         let options = settings.debugger;
         self.debugger.update(cx, |debugger, cx| debugger.set_options(options, cx));
@@ -548,10 +571,17 @@ impl EditorView {
         self.tab_settings.set(settings.tabs);
         self.dock.update(cx, |_, cx| cx.notify());
         self.settings = settings;
+        self.refresh_git_settings(cx);
         if changed_editor {
             let options = self.settings.editor.clone();
             for panel in self.documents().cloned().collect::<Vec<_>>() {
                 panel.update(cx, |panel, cx| panel.set_visual_options(&options, window, cx));
+            }
+        }
+        if changed_blame {
+            let on = self.settings.git.inline_blame;
+            for panel in self.documents().cloned().collect::<Vec<_>>() {
+                panel.update(cx, |panel, cx| panel.set_inline_blame(on, cx));
             }
         }
         cx.notify();

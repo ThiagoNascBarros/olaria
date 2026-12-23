@@ -127,8 +127,18 @@ pub struct EditorColors {
     pub wrap_glyph: Hsla,
     /// Marks on the scrollbar (OLARIA-035).
     pub overview: OverviewColors,
+    /// Changes since the staged version, in the margin (OLARIA-058).
+    pub changes: ChangeColors,
     /// Blocks of the map: keyword, type, comment, string, number and other text.
     pub minimap: [Hsla; 6],
+}
+
+/// Bars in the margin, as in Visual Studio.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChangeColors {
+    pub added: Hsla,
+    pub modified: Hsla,
+    pub deleted: Hsla,
 }
 
 /// Colors of the marks on the scrollbar, as in Visual Studio's enhanced scrollbar.
@@ -145,6 +155,23 @@ pub struct OverviewColors {
     pub cursor: Hsla,
     /// The area of the code on screen, over the map.
     pub visible: Hsla,
+}
+
+/// Colors of the lines of the commit graph (OLARIA-056), told apart in both themes.
+const LANES: [[u32; 2]; 8] = [
+    [0xAD4E2BFF, 0xE0896FFF],
+    [0x1E7A94FF, 0x5CB8D1FF],
+    [0x5F7A1EFF, 0xA8C256FF],
+    [0x8B4BA8FF, 0xC792E0FF],
+    [0x9A6A00FF, 0xE0B04AFF],
+    [0x0B5CADFF, 0x6FA8EBFF],
+    [0xA8326BFF, 0xE883B0FF],
+    [0x1F7A5CFF, 0x5CC9A0FF],
+];
+
+/// The color of a line of the graph; they repeat when there are more lines than colors.
+pub fn lane_color(lane: usize, dark: bool) -> Hsla {
+    hex(LANES[lane % LANES.len()][usize::from(dark)])
 }
 
 fn hex(value: u32) -> Hsla {
@@ -166,6 +193,11 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
             guide: hex(0x4A4945FF),
             trailing: hex(0xF0605A40),
             wrap_glyph: hex(0x75726AFF),
+            changes: ChangeColors {
+                added: hex(0x6CC26EFF),
+                modified: hex(0x4A90D9FF),
+                deleted: hex(0xF0605AFF),
+            },
             overview: OverviewColors {
                 unsaved: hex(0xE5C07BFF),
                 git: hex(0x4A90D9FF),
@@ -195,6 +227,11 @@ pub(crate) fn editor_colors_for(dark: bool) -> EditorColors {
             guide: hex(0xD1CEC1FF),
             trailing: hex(0xB3261E30),
             wrap_glyph: hex(0x9A968AFF),
+            changes: ChangeColors {
+                added: hex(0x2E8B3DFF),
+                modified: hex(0x0B66BFFF),
+                deleted: hex(0xC50F1FFF),
+            },
             overview: OverviewColors {
                 unsaved: hex(0xD4A017FF),
                 git: hex(0x0B66BFFF),
@@ -312,6 +349,16 @@ mod tests {
                 assert!(ratio >= 3., "contraste {ratio:.2} abaixo de 3:1 (escuro: {dark})");
             }
         }
+    }
+
+    #[test]
+    fn graph_lines_stand_out_in_both_themes() {
+        for (dark, background) in [(false, 0xFAF9F5FF), (true, 0x1F1E1DFF)] {
+            for lane in 0..super::LANES.len() {
+                assert!(contrast(super::lane_color(lane, dark), super::hex(background)) >= 3.);
+            }
+        }
+        assert_eq!(super::lane_color(0, true), super::lane_color(super::LANES.len(), true));
     }
 
     #[test]

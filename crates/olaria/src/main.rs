@@ -5,12 +5,24 @@ use gpui_kit::{
     component::TitleBar, px, size,
 };
 use olaria::{assets::Assets, workspace::Workspace};
-use olaria_core::{config::settings::AppDirs, dotnet::Dotnet};
+use olaria_core::{
+    config::settings::AppDirs,
+    dotnet::Dotnet,
+    vcs::git::{SOCKET, ask},
+};
 
 fn main() {
     let argument = std::env::args_os().nth(1);
     if argument.as_deref().is_some_and(|argument| argument == "--version") {
         println!("Olaria {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if let (Some(socket), Some(question)) = (std::env::var_os(SOCKET), &argument) {
+        // Git or SSH ran Olaria to ask something: the open window answers.
+        match ask(socket.as_ref(), &question.to_string_lossy()) {
+            Some(answer) => println!("{answer}"),
+            None => std::process::exit(1),
+        }
         return;
     }
     let Some(dirs) = AppDirs::from_env() else {

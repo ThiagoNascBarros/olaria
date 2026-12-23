@@ -33,6 +33,7 @@ impl Workspace {
         match event {
             StartEvent::Open(path) => self.open_solution(path.clone(), window, cx),
             StartEvent::NewProject => self.show_new_project(window, cx),
+            StartEvent::Clone => self.show_clone(window, cx),
             StartEvent::OpenProject => self.pick_and_open(false, window, cx),
             StartEvent::OpenFolder => self.pick_and_open(true, window, cx),
             StartEvent::SetPinned(path, pinned) => {

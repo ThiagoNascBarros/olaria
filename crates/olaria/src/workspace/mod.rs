@@ -3,6 +3,7 @@
 mod apis;
 mod attach;
 mod autosave;
+mod branches;
 mod breakpoints;
 mod cleanup;
 mod clipboard;
@@ -18,6 +19,7 @@ mod diagnostics;
 mod documents;
 mod editorconfig;
 mod explorer_filter;
+mod file_history;
 mod files;
 mod git;
 mod go_to_all;
@@ -27,6 +29,7 @@ mod language_options;
 mod marks;
 mod moving;
 mod navigation;
+mod network;
 mod new_folder;
 mod new_item;
 mod new_project;
@@ -74,6 +77,8 @@ use crate::{
     integrations::language::{CSharp, LanguageStatus},
     menus, theme,
     views::{
+        clone::CloneView,
+        connection::ConnectionView,
         editor::{EditorEvent, EditorView},
         go_to_all::GoToAll as GoToAllView,
         go_to_line::GoToLine as GoToLineView,
@@ -130,6 +135,8 @@ pub struct Workspace {
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
     run: RunState,
     git: GitState,
+    connection: network::Connection,
+    clone_view: Option<Open<CloneView>>,
     profiling: diagnostics::Profiling,
     go_to_all: Option<Open<GoToAllView>>,
     go_to_line: Option<Open<GoToLineView>>,
@@ -170,13 +177,15 @@ pub struct Workspace {
     /// Preferences as they are on disk.
     saved_settings: Arc<async_lock::Mutex<Settings>>,
     focus_handle: FocusHandle,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 impl Workspace {
     pub fn new(dirs: AppDirs, dotnet: Dotnet, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let start = cx.new(|cx| StartView::new(dirs.home.clone(), window, cx));
+        let connection = cx.new(|cx| ConnectionView::new(window, cx));
         let subscriptions = [
+            cx.subscribe_in(&connection, window, Self::on_connection_event),
             cx.subscribe_in(&start, window, Self::on_start_event),
             // A focused panel can leave the screen, and with no focus no shortcut or button works.
             cx.on_focus_lost(window, |this, window, cx| this.focus_handle.focus(window, cx)),
@@ -250,6 +259,8 @@ impl Workspace {
             language: None,
             run: RunState::default(),
             git: GitState::default(),
+            connection: network::Connection::new(connection),
+            clone_view: None,
             profiling: Default::default(),
             go_to_all: None,
             go_to_line: None,
@@ -343,6 +354,12 @@ impl Workspace {
                 self.rescan_tasks_of(panel, cx);
                 let path = panel.read(cx).document().path().to_path_buf();
                 self.on_problem_file_edited(&path, cx);
+            }
+            EditorEvent::DocumentGit(panel, command) => {
+                self.on_document_git(editor, panel, *command, window, cx);
+            }
+            EditorEvent::OpenRevision(revision) => {
+                self.open_revision(editor, revision.clone(), window, cx);
             }
             EditorEvent::CompareWithSaved(panel) => self.compare_with_saved(panel, window, cx),
             EditorEvent::MarkdownPreview(panel) => editor.update(cx, |editor, cx| {

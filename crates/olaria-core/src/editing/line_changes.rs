@@ -16,6 +16,8 @@ pub enum ChangeKind {
 pub struct LineChange {
     pub start: usize,
     pub end: usize,
+    /// The lines of the older text it takes the place of; empty for new lines.
+    pub old: (usize, usize),
     pub kind: ChangeKind,
 }
 
@@ -27,21 +29,25 @@ pub fn changed_lines(old: &str, new: &str) -> Vec<LineChange> {
     let diff = TextDiff::from_lines(old, new);
     diff.ops()
         .iter()
-        .filter_map(|op| match *op {
-            DiffOp::Equal { .. } => None,
-            DiffOp::Insert { new_index, new_len, .. } => Some(LineChange {
-                start: new_index,
-                end: new_index + new_len,
-                kind: ChangeKind::Added,
-            }),
-            DiffOp::Delete { new_index, .. } => {
-                Some(LineChange { start: new_index, end: new_index, kind: ChangeKind::Deleted })
-            }
-            DiffOp::Replace { new_index, new_len, .. } => Some(LineChange {
-                start: new_index,
-                end: new_index + new_len,
-                kind: ChangeKind::Modified,
-            }),
+        .filter_map(|op| {
+            let (kind, (old_index, old_len), (start, len)) = match *op {
+                DiffOp::Equal { .. } => return None,
+                DiffOp::Insert { old_index, new_index, new_len } => {
+                    (ChangeKind::Added, (old_index, 0), (new_index, new_len))
+                }
+                DiffOp::Delete { old_index, old_len, new_index } => {
+                    (ChangeKind::Deleted, (old_index, old_len), (new_index, 0))
+                }
+                DiffOp::Replace { old_index, old_len, new_index, new_len } => {
+                    (ChangeKind::Modified, (old_index, old_len), (new_index, new_len))
+                }
+            };
+            Some(LineChange {
+                start,
+                end: start + len,
+                old: (old_index, old_index + old_len),
+                kind,
+            })
         })
         .collect()
 }
@@ -50,8 +56,8 @@ pub fn changed_lines(old: &str, new: &str) -> Vec<LineChange> {
 mod tests {
     use super::*;
 
-    fn change(start: usize, end: usize, kind: ChangeKind) -> LineChange {
-        LineChange { start, end, kind }
+    fn change(start: usize, end: usize, old: (usize, usize), kind: ChangeKind) -> LineChange {
+        LineChange { start, end, old, kind }
     }
 
     #[test]
@@ -66,15 +72,15 @@ mod tests {
         assert_eq!(
             changed_lines(old, new),
             [
-                change(0, 1, ChangeKind::Added),
-                change(2, 3, ChangeKind::Modified),
-                change(4, 4, ChangeKind::Deleted),
+                change(0, 1, (0, 0), ChangeKind::Added),
+                change(2, 3, (1, 2), ChangeKind::Modified),
+                change(4, 4, (3, 4), ChangeKind::Deleted),
             ]
         );
     }
 
     #[test]
     fn a_new_file_is_all_added() {
-        assert_eq!(changed_lines("", "a\nb\n"), [change(0, 2, ChangeKind::Added)]);
+        assert_eq!(changed_lines("", "a\nb\n"), [change(0, 2, (0, 0), ChangeKind::Added)]);
     }
 }

@@ -227,6 +227,7 @@ impl EditorView {
             }
             TabCommand::Promote => self.promote(&document, cx),
             TabCommand::CompareWithSaved => cx.emit(EditorEvent::CompareWithSaved(document)),
+            TabCommand::Git(command) => cx.emit(EditorEvent::DocumentGit(document, command)),
         }
     }
 
@@ -236,6 +237,12 @@ impl EditorView {
             return self.close_diff(window, cx);
         }
         let is = |id: gpui_kit::EntityId| PanelId::from(id) == panel;
+        if self.git_repository().is_some_and(|open| is(open.entity_id())) {
+            return self.close_git_repository(window, cx);
+        }
+        if self.git_settings().is_some_and(|open| is(open.entity_id())) {
+            return self.close_git_settings(window, cx);
+        }
         // Each panel answers for itself: closing in the middle of a change would lose it.
         if let Some(open) = self.packages().filter(|it| is(it.entity_id())).cloned() {
             open.update(cx, |open, cx| open.close(cx));

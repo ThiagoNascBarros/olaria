@@ -8,14 +8,14 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _, Toggle},
-        diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffSide, DiffState},
+        diff::{DiffEvent, DiffFile, DiffMode, DiffSide, DiffState},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex, v_flex,
     },
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::vcs::git::{ChangeKind, Comparison, count_changes};
+use olaria_core::vcs::git::{Block, ChangeKind, Comparison, blocks, count_changes};
 
 use super::{DiffSource, GitEvent};
 use crate::{
@@ -25,12 +25,16 @@ use crate::{
 
 /// Tab with the differences of a file or a commit.
 pub struct DiffPanel {
-    source: DiffSource,
+    pub(super) source: DiffSource,
     /// Text that produced what is on screen, to avoid redoing it needlessly.
-    patch: String,
-    state: Entity<DiffState>,
+    pub(super) patch: String,
+    /// The blocks of changed lines of a change that can be staged in parts.
+    pub(super) blocks: Vec<Block>,
+    /// The block waiting for a confirmation to leave the file.
+    pub(super) discarding: Option<usize>,
+    pub(super) state: Entity<DiffState>,
     /// What to show instead, as for a binary file.
-    notice: Option<SharedString>,
+    pub(super) notice: Option<SharedString>,
     /// Blocks of changed lines in a comparison of two files: "3 diferenças".
     changes: usize,
     /// Whether each side of a comparison came from a tab with unsaved changes.
@@ -50,13 +54,21 @@ impl DiffPanel {
             DiffState::new([], cx).with_mode(DiffMode::Split).with_context_lines(Some(3))
         });
         let subscription = cx.subscribe(&state, |_, _, event: &DiffEvent, cx| {
-            if matches!(event, DiffEvent::ConflictResolved(..)) {
+            let shows_on_bar = matches!(
+                event,
+                DiffEvent::ConflictResolved(..)
+                    | DiffEvent::SelectionChanged(_)
+                    | DiffEvent::SelectionEnded(_)
+            );
+            if shows_on_bar {
                 cx.notify();
             }
         });
         Self {
             source,
             patch: String::new(),
+            blocks: Vec::new(),
+            discarding: None,
             state,
             notice: None,
             changes: 0,
@@ -137,6 +149,11 @@ impl DiffPanel {
             }
             _ => DiffFile::parse(&text),
         };
+        self.blocks = match &self.source {
+            DiffSource::Change(change, _) if change.kind != ChangeKind::Conflicted => blocks(&text),
+            _ => Vec::new(),
+        };
+        self.discarding = None;
         self.patch = text;
         let same = match &self.source {
             DiffSource::Files { .. } => "Os arquivos são iguais.",
@@ -162,9 +179,18 @@ impl DiffPanel {
                 format!("{name} ({what})")
             }
             DiffSource::Commit(commit) => format!("Commit {}", commit.short_hash()),
+            DiffSource::CommitFile(commit, change) => {
+                let name = change.path.file_name().unwrap_or_default().to_string_lossy();
+                format!("{name} ({})", commit.short_hash())
+            }
+            DiffSource::Stash(stash) => format!("Guardado: {}", stash.message),
             DiffSource::Disk(path) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name} (disco e edição)")
+            }
+            DiffSource::Unmodified(path) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                format!("{name} (não modificado e edição)")
             }
             DiffSource::Files { left, right, .. } => {
                 let name = |path: &std::path::Path, unsaved: bool| {
@@ -304,6 +330,7 @@ impl DiffPanel {
     }
 
     fn render_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let selection = self.render_selection(cx);
         let is_split = self.state.read(cx).mode() == DiffMode::Split;
         let set_mode = |mode| {
             cx.listener(move |this: &mut Self, _: &bool, _, cx| {
@@ -315,7 +342,14 @@ impl DiffPanel {
             DiffSource::Change(change, true) => format!("{} (preparada)", change.path.display()),
             DiffSource::Change(change, false) => change.path.display().to_string(),
             DiffSource::Commit(commit) => format!("{}, por {}", commit.subject, commit.author),
+            DiffSource::CommitFile(commit, change) => {
+                format!("{}: {}, por {}", change.path.display(), commit.subject, commit.author)
+            }
+            DiffSource::Stash(stash) => format!("{}, em {}", stash.message, stash.branch),
             DiffSource::Disk(_) => "À esquerda, o disco; à direita, a sua edição".to_owned(),
+            DiffSource::Unmodified(_) => {
+                "À esquerda, o último commit; à direita, a sua edição".to_owned()
+            }
             DiffSource::Files { .. } => String::new(),
         };
         let resolved = match &self.source {
@@ -359,6 +393,7 @@ impl DiffPanel {
                         })),
                 ),
                 None => bar
+                    .children(selection)
                     .child(
                         Toggle::new("split")
                             .small()
@@ -449,7 +484,7 @@ impl Render for DiffPanel {
                         .test_support(),
                 ),
                 None => {
-                    panel.child(div().flex_1().min_h_0().child(Diff::new(&self.state).size_full()))
+                    panel.child(div().flex_1().min_h_0().child(self.render_diff(cx).size_full()))
                 }
             })
     }

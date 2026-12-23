@@ -1,24 +1,28 @@
-//! Git panel, commit history and the diff tab.
+//! Git panel and the diff tab.
 
+mod banners;
+mod blocks;
+mod commit_box;
+mod create;
 mod diff;
-mod history;
+mod stashes;
 
+pub use banners::Blocked;
+pub use commit_box::{AfterCommit, CommitRequest};
 pub use diff::DiffPanel;
-pub use history::HistoryPanel;
 
-use std::path::PathBuf;
+use std::{ops::Range, path::PathBuf};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StyleRefinement, Styled as _, Window,
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
-        input::{Textarea, TextareaState},
-        menu::{DropdownMenu as _, PopupMenuItem},
+        input::TextareaState,
         scroll::ScrollableElement as _,
         v_flex,
     },
@@ -26,23 +30,100 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use olaria_core::vcs::git::{Branch, Change, ChangeKind, Commit, Status};
+use olaria_core::{
+    config::settings::GitOptions,
+    vcs::git::{
+        Change, ChangeKind, Checkout, Commit, InTheWay, LineAction, Lines, NewBranch, Operation,
+        Remote, Repository, Stash, StashScope, Status,
+    },
+};
 
-use crate::{assets::AppIcon, theme::ui};
+use crate::{
+    assets::AppIcon,
+    theme::ui,
+    views::{
+        branch_picker::{BranchPicker, PickerPlace, branch_popover},
+        connection::ConnectionView,
+    },
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitEvent {
-    Create,
+    /// Creates the repository, maybe with .NET's `.gitignore` and a first commit.
+    Create {
+        ignore: bool,
+        commit: bool,
+    },
     Stage(Vec<PathBuf>),
     Unstage(Vec<PathBuf>),
     Discard(Vec<Change>),
-    Commit(String),
-    Switch(String),
-    CreateBranch,
+    Commit(CommitRequest),
+    /// "Corrigir" wants the message of the last commit.
+    LoadLastMessage,
+    /// Stages, unstages or discards only some lines of a change, chosen from the patch `shown`.
+    ApplyLines {
+        change: Change,
+        action: LineAction,
+        shown: String,
+        lines: Lines,
+    },
+    /// Stages the change of a file that is at these lines, starting at 1.
+    StageLines(PathBuf, Range<usize>),
+    Stash {
+        message: String,
+        scope: StashScope,
+    },
+    /// With `true`, the stash also goes away.
+    ApplyStash(Stash, bool),
+    DropStash(Stash),
+    Switch(Checkout),
+    /// After asking what to do with the changes in the way.
+    SwitchAnyway(Checkout, InTheWay),
+    CreateBranch(NewBranch),
+    RenameBranch {
+        branch: String,
+        new: String,
+    },
+    DeleteBranch {
+        branch: String,
+        /// Even with commits that are nowhere else.
+        force: bool,
+    },
+    DeleteRemoteBranch {
+        remote: String,
+        name: String,
+    },
+    SetUpstream {
+        branch: String,
+        upstream: Option<String>,
+    },
+    /// Joins this branch into the current one.
+    Merge(String),
+    /// Puts the current branch on top of this one.
+    Rebase(String),
+    /// With the message for the commit, for a merge.
+    ContinueOperation(Operation, Option<String>),
+    SkipStep(Operation),
+    AbortOperation(Operation),
     Fetch,
     Pull,
     Push,
+    /// Receives and then sends.
+    Sync,
+    /// Adds a remote, or changes the one that was called `previous`.
+    SaveRemote {
+        previous: Option<String>,
+        remote: Remote,
+    },
+    RemoveRemote(String),
+    SetOptions(GitOptions),
+    /// The tab with the remotes.
+    ShowSettings,
     ShowDiff(DiffSource),
+    /// The window with the branches and the history.
+    ShowRepository,
+    /// A commit in "Repositório Git".
+    ShowCommitDetails(String),
     Open(PathBuf),
     /// Writes the file with the conflicts resolved and stages it.
     Resolve {
@@ -60,8 +141,13 @@ pub enum GitEvent {
 pub enum DiffSource {
     Change(Change, bool),
     Commit(Commit),
+    /// What a commit changed in one file.
+    CommitFile(Commit, Change),
+    Stash(Stash),
     /// The disk and what is being edited.
     Disk(PathBuf),
+    /// The last commit and what is being edited (OLARIA-059).
+    Unmodified(PathBuf),
     /// Two files Git may know nothing about, from "Comparar com…" (OLARIA-040).
     Files {
         left: PathBuf,
@@ -82,17 +168,38 @@ pub struct GitPanel {
     status: Option<Status>,
     /// Why the repository could not be read.
     problem: Option<SharedString>,
-    branches: Vec<Branch>,
+    picker: Entity<BranchPicker>,
+    /// A checkout that waits for what to do with the changes.
+    blocked: Option<Blocked>,
+    losing: Option<banners::Losing>,
+    unmerged: Option<String>,
+    /// The message of a merge that started, to go to the field in the next drawing.
+    suggested: Option<SharedString>,
+    /// The last suggestion, which leaves with the merge if nobody changed it.
+    offered: Option<SharedString>,
     busy: Option<&'static str>,
     message: Entity<TextareaState>,
+    /// "Corrigir" is on.
+    amend: bool,
+    /// The message "Corrigir" brought.
+    last_message: Option<SharedString>,
+    stashes: Vec<Stash>,
+    stashes_open: bool,
+    /// The stash waiting for a confirmation to be deleted.
+    dropping: Option<String>,
     selected: Option<(Section, PathBuf)>,
+    /// What an operation with the server is doing and asks.
+    connection: Option<Entity<ConnectionView>>,
+    /// The last push was refused, because the server has more commits.
+    rejected: bool,
+    new_repository: create::NewRepository,
     focus_handle: FocusHandle,
 }
 
 impl EventEmitter<GitEvent> for GitPanel {}
 impl EventEmitter<PanelEvent> for GitPanel {}
 
-fn change_color(kind: ChangeKind, cx: &App) -> Hsla {
+pub fn change_color(kind: ChangeKind, cx: &App) -> Hsla {
     match kind {
         ChangeKind::Modified | ChangeKind::Renamed => cx.theme().warning,
         ChangeKind::Added | ChangeKind::Untracked => cx.theme().success,
@@ -106,18 +213,38 @@ fn both_names(change: &Change) -> Vec<PathBuf> {
 }
 
 impl GitPanel {
+    pub fn picker(&self) -> &Entity<BranchPicker> {
+        &self.picker
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let message = cx.new(|cx| {
             TextareaState::new(window, cx).auto_grow(2, 6).placeholder("Mensagem do commit")
         });
         cx.observe(&message, |_, _, cx| cx.notify()).detach();
+        let picker = cx.new(|cx| BranchPicker::new(window, cx));
+        cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&picker, |_, _, event: &GitEvent, cx| cx.emit(event.clone())).detach();
         Self {
             status: None,
             problem: None,
-            branches: Vec::new(),
+            picker,
+            blocked: None,
+            losing: None,
+            unmerged: None,
+            suggested: None,
+            offered: None,
             busy: None,
             message,
+            amend: false,
+            last_message: None,
+            stashes: Vec::new(),
+            stashes_open: true,
+            dropping: None,
             selected: None,
+            connection: None,
+            rejected: false,
+            new_repository: Default::default(),
             focus_handle: cx.focus_handle(),
         }
     }
@@ -126,15 +253,47 @@ impl GitPanel {
         self.status.as_ref()
     }
 
-    pub fn set(&mut self, status: Option<Status>, branches: Vec<Branch>, cx: &mut Context<Self>) {
-        if self.status != status || self.branches != branches {
-            (self.status, self.branches) = (status, branches);
+    pub fn set(
+        &mut self,
+        status: Option<Status>,
+        stashes: Vec<Stash>,
+        repository: Option<Repository>,
+        cx: &mut Context<Self>,
+    ) {
+        self.picker.update(cx, |picker, _| picker.set_repository(repository));
+        if self.status != status || self.stashes != stashes {
+            let operation = |status: &Option<Status>| status.as_ref()?.operation.clone();
+            let started = operation(&status).filter(|_| operation(&self.status).is_none());
+            if let Some(message) = started.and_then(|it| it.message) {
+                self.suggested = Some(message.into());
+            }
+            if operation(&status).is_none() {
+                self.suggested = self.offered.is_some().then(SharedString::default);
+                self.losing = self.losing.filter(|it| *it != banners::Losing::Operation);
+            }
+            (self.status, self.stashes) = (status, stashes);
             cx.notify();
         }
     }
 
+    pub fn is_busy(&self) -> bool {
+        self.busy.is_some()
+    }
+
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
+        self.rejected &= busy.is_none();
+        self.blocked = self.blocked.take().filter(|_| busy.is_none());
         self.busy = busy;
+        cx.notify();
+    }
+
+    pub fn set_connection(&mut self, connection: Entity<ConnectionView>, cx: &mut Context<Self>) {
+        self.connection = Some(connection);
+        cx.notify();
+    }
+
+    pub fn set_rejected(&mut self, cx: &mut Context<Self>) {
+        self.rejected = true;
         cx.notify();
     }
 
@@ -153,24 +312,8 @@ impl GitPanel {
         self.message.update(cx, |message, cx| message.set_value("", window, cx));
     }
 
-    fn can_commit(&self, cx: &App) -> bool {
-        let has_changes = self.status.as_ref().is_some_and(|status| {
-            status.conflicts.is_empty() && !(status.staged.is_empty() && status.changes.is_empty())
-        });
-        has_changes && self.busy.is_none() && !self.message.read(cx).value().trim().is_empty()
-    }
-
-    fn commit(&mut self, cx: &mut Context<Self>) {
-        if self.can_commit(cx) {
-            let message = self.message.read(cx).value().trim().to_owned();
-            cx.emit(GitEvent::Commit(message));
-        }
-    }
-
     fn render_branch(&self, status: &Status, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let name = status.branch.clone().unwrap_or_else(|| "Sem branch".into());
-        let this = cx.entity();
-        let branches = self.branches.clone();
         let is_busy = self.busy.is_some();
         let command = |id: &'static str, icon: AppIcon, hint: String, event: GitEvent| {
             Button::new(id)
@@ -195,51 +338,37 @@ impl GitPanel {
             .gap_1()
             .child(
                 div().flex_1().min_w_0().child(
-                    Button::new("branch")
-                        .outline()
-                        .small()
-                        .icon(AppIcon::Branch)
-                        .label(name)
-                        .accessibility_label("Trocar de branch")
-                        .disabled(is_busy)
-                        .dropdown_caret(true)
-                        .dropdown_menu(move |mut menu, _, _| {
-                            let create = this.clone();
-                            menu = menu.scrollable(true).max_h(px(420.)).item(
-                                PopupMenuItem::new("Nova branch...").icon(AppIcon::Add).on_click(
-                                    move |_, _, cx| {
-                                        create.update(cx, |_, cx| cx.emit(GitEvent::CreateBranch));
-                                    },
-                                ),
-                            );
-                            menu = menu.separator();
-                            for branch in branches.clone() {
-                                let this = this.clone();
-                                let label = match branch.is_remote {
-                                    true => format!("{} (no servidor)", branch.name),
-                                    false => branch.name.clone(),
-                                };
-                                menu = menu.item(
-                                    PopupMenuItem::new(label).checked(branch.is_current).on_click(
-                                        move |_, _, cx| {
-                                            let event = GitEvent::Switch(branch.name.clone());
-                                            this.update(cx, |_, cx| cx.emit(event));
-                                        },
-                                    ),
-                                );
-                            }
-                            menu
-                        }),
+                    branch_popover(
+                        &self.picker,
+                        PickerPlace::Panel,
+                        Button::new("branch")
+                            .outline()
+                            .small()
+                            .w_full()
+                            .icon(AppIcon::Branch)
+                            .label(name)
+                            .accessibility_label("Trocar de branch")
+                            .disabled(is_busy)
+                            .dropdown_caret(true),
+                        cx,
+                    )
+                    .trigger_style(StyleRefinement::default().w_full()),
                 ),
             )
             .child(command(
                 "fetch",
-                AppIcon::Sync,
+                AppIcon::CloudArrowDown,
                 "Buscar novidades do servidor".into(),
                 GitEvent::Fetch,
             ))
             .child(command("pull", AppIcon::ArrowDown, pull, GitEvent::Pull))
             .child(command("push", AppIcon::ArrowUp, push, GitEvent::Push))
+            .child(command(
+                "sync",
+                AppIcon::ArrowUpDown,
+                "Sincronizar: receber e enviar".into(),
+                GitEvent::Sync,
+            ))
     }
 
     fn render_section(
@@ -374,31 +503,6 @@ impl GitPanel {
             .children(actions)
             .into_any_element()
     }
-
-    fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(problem) = self.problem.clone() {
-            return div().p_3().text_color(cx.theme().danger).child(problem).into_any_element();
-        }
-        v_flex()
-            .p_3()
-            .gap_3()
-            .child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Esta solução não está em um repositório Git."),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("create-repository")
-                        .primary()
-                        .small()
-                        .label("Criar repositório")
-                        .disabled(self.busy.is_some())
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(GitEvent::Create))),
-                ),
-            )
-            .into_any_element()
-    }
 }
 
 impl BasePanel for GitPanel {
@@ -446,16 +550,19 @@ impl Focusable for GitPanel {
 }
 
 impl Render for GitPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(text) = self.suggested.take()
+            && (self.message(cx).is_empty() || Some(self.message(cx)) == self.offered)
+        {
+            self.offered = Some(text.clone()).filter(|text| !text.is_empty());
+            self.message.update(cx, |message, cx| message.set_value(text, window, cx));
+        }
         let panel = v_flex().size_full().bg(cx.theme().popover).track_focus(&self.focus_handle);
         let Some(status) = self.status.clone() else { return panel.child(self.render_empty(cx)) };
         let mut rows = self.render_section(Section::Conflicts, &status.conflicts, cx);
         rows.extend(self.render_section(Section::Staged, &status.staged, cx));
         rows.extend(self.render_section(Section::Changes, &status.changes, cx));
-        let label = match status.staged.is_empty() {
-            true => "Confirmar tudo",
-            false => "Confirmar preparadas",
-        };
+        let is_clean = rows.is_empty();
         panel
             .child(
                 v_flex()
@@ -465,40 +572,26 @@ impl Render for GitPanel {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .child(self.render_branch(&status, cx))
-                    .child(
-                        div()
-                            .id("commit-message")
-                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                                let key = &event.keystroke;
-                                if key.key == "enter" && key.modifiers.control {
-                                    cx.stop_propagation();
-                                    this.commit(cx);
-                                }
-                            }))
-                            .child(Textarea::new(&self.message).aria_label("Mensagem do commit")),
-                    )
-                    .child(
-                        Button::new("commit")
-                            .primary()
-                            .small()
-                            .w_full()
-                            .label(self.busy.unwrap_or(label))
-                            .accessibility_label("Confirmar alterações")
-                            .tooltip("Ctrl+Enter")
-                            .disabled(!self.can_commit(cx))
-                            .on_click(cx.listener(|this, _, _, cx| this.commit(cx))),
-                    ),
+                    .children(self.connection.clone())
+                    .children(self.render_blocked(cx))
+                    .children(self.render_operation(&status, cx))
+                    .children(self.rejected.then(|| self.render_rejected(cx)))
+                    .child(self.render_commit(&status, cx)),
             )
-            .map(|panel| match rows.is_empty() {
-                true => panel.child(
-                    div()
-                        .p_3()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("Nenhuma alteração para confirmar."),
-                ),
-                false => panel.child(
-                    v_flex().flex_1().min_h_0().py_1().overflow_y_scrollbar().children(rows),
-                ),
-            })
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .py_1()
+                    .overflow_y_scrollbar()
+                    .children(is_clean.then(|| {
+                        div()
+                            .p_3()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Nenhuma alteração para confirmar.")
+                    }))
+                    .children(rows)
+                    .children(self.render_stashes(cx)),
+            )
     }
 }

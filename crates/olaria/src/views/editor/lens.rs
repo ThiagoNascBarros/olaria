@@ -33,7 +33,7 @@ use olaria_core::{
     language::lens::{
         LensOptions, Member, ago, changes_label, members, references_label, tests_using,
     },
-    vcs::git::{History, Repository},
+    vcs::git::{Blame, History},
 };
 
 use super::{DocumentPanel, TestsPanel, guides, tests::outcome_icon};
@@ -95,7 +95,6 @@ pub(super) struct LensState {
     opening: Option<u32>,
     reading: Task<()>,
     asking: Option<Task<()>>,
-    blaming: Task<()>,
 }
 
 impl LensState {
@@ -110,7 +109,6 @@ impl LensState {
             opening: None,
             reading: Task::ready(()),
             asking: None,
-            blaming: Task::ready(()),
         }
     }
 
@@ -343,38 +341,16 @@ impl DocumentPanel {
         wanted.or_else(shown).map(|lens| lens.member.clone())
     }
 
-    /// Asks Git who changed each member. Called when the file is opened, edited or saved, and
-    /// when there is a new commit.
-    pub fn refresh_blame(&mut self, delay: Duration, cx: &mut Context<Self>) {
-        if !self.lens.options.enabled || !self.lens.options.shows_git() {
-            self.lens.blaming = Task::ready(());
-            return;
+    pub(super) fn lens_wants_blame(&self) -> bool {
+        self.lens.options.enabled && self.lens.options.shows_git()
+    }
+
+    /// Git said who changed each line; `None` when it does not know the file.
+    pub(super) fn update_lens_history(&mut self, blame: Option<&Blame>) {
+        for lens in &mut self.lens.lenses {
+            let lines = lens.member.lines.clone();
+            lens.history = blame.map(|blame| blame.history(lines));
         }
-        self.lens.blaming = cx.spawn(async move |this, cx| {
-            if !delay.is_zero() {
-                cx.background_executor().timer(delay).await;
-            }
-            let asked = this.read_with(cx, |this, cx| (this.document().clone(), this.text(cx)));
-            let Ok((document, text)) = asked else { return };
-            let source = text.clone();
-            let blaming = cx.background_spawn(async move {
-                let path = document.path();
-                let repository = Repository::find(path.parent()?).ok().flatten()?;
-                repository.blame(path, &document.encoded(&source)).ok().flatten()
-            });
-            let blame = blaming.await;
-            this.update(cx, |this, cx| {
-                if this.text(cx) != text {
-                    return;
-                }
-                for lens in &mut this.lens.lenses {
-                    let lines = lens.member.lines.clone();
-                    lens.history = blame.as_ref().map(|blame| blame.history(lines));
-                }
-                cx.notify();
-            })
-            .ok();
-        });
     }
 
     /// What the indicators of a line say, in order.

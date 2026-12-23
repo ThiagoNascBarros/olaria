@@ -4,6 +4,7 @@ mod data;
 mod metadata;
 mod minimap;
 mod overview;
+pub(super) use overview::line_bytes;
 mod quick;
 mod snippets;
 
@@ -52,7 +53,10 @@ pub use overview::OverviewLines;
 pub use quick::FindElsewhere;
 
 use super::{
-    QuickScope, guides,
+    QuickScope,
+    blame::BlameState,
+    changes::Changes,
+    guides,
     lens::LensState,
     multi_edit::CursorMemory,
     peek::{CodeTop, Peek, Strip},
@@ -66,11 +70,12 @@ use super::{
 use crate::{
     actions::{
         BreakpointCommand, ChangeBreakpoint, Chord, CollapseCurrentRegion, CollapseToDefinitions,
-        ExpandCurrentRegion, FindNext, FindPrevious, FindReferences, GoToBase, GoToImplementation,
-        GoToMatchingBrace, GoToTypeDefinition, HideSelection, HoldInlayHints, MenuChord,
-        NextReference, PeekDefinition, PreviousReference, RenameSymbol, RunToLine,
-        ShowLensReferences, ShowTypeHierarchy, StepIntoCall, StopHidingCurrent, StopOutlining,
-        ToggleAllOutlining, ToggleColumnGuide, ToggleOutliningExpansion, ToggleWordWrap,
+        CompareWithUnmodified, ExpandCurrentRegion, FindNext, FindPrevious, FindReferences,
+        GoToBase, GoToImplementation, GoToMatchingBrace, GoToTypeDefinition, HideSelection,
+        HoldInlayHints, MenuChord, NextReference, PeekDefinition, PreviousReference, RenameSymbol,
+        RunToLine, ShowFileHistory, ShowLensReferences, ShowSelectionHistory, ShowTypeHierarchy,
+        StepIntoCall, StopHidingCurrent, StopOutlining, ToggleAllOutlining, ToggleColumnGuide,
+        ToggleOutliningExpansion, ToggleWordWrap,
     },
     assets::AppIcon,
     theme::{code_size, ui},
@@ -90,6 +95,8 @@ pub enum DocumentEvent {
     Refactor(RefactorRequest),
     /// Click in the gutter, next to this line, starting at 0.
     GutterClicked(usize),
+    /// "Preparar alteração" in the margin, with the lines of the text, starting at 1.
+    StageLines(Range<usize>),
     /// A peek inside this tab shows this code.
     PeekShown(Entity<DocumentPanel>),
     /// The peeked file, without a tab, was edited in the peek.
@@ -98,6 +105,10 @@ pub enum DocumentEvent {
     PeekPromoted(PathBuf, (u32, u32)),
     /// Something to do from the balloon of a CodeLens.
     ShowCommit(olaria_core::vcs::git::Commit),
+    /// The details of a commit, in "Repositório Git".
+    CommitDetails(String),
+    /// "Anotar a revisão anterior".
+    OpenRevision(olaria_core::vcs::git::Revision),
     RunTests(Vec<olaria_core::dotnet::testing::TestId>),
     /// How to resolve what stopped autosave.
     Resolve(ConflictChoice),
@@ -167,6 +178,8 @@ pub struct DocumentPanel {
     ctrl_alt_press: Option<Vec<Sel>>,
     /// Marks on the scrollbar.
     overview: overview::Overview,
+    /// What differs from the staged version, in the margin.
+    pub(super) changes: Changes,
     minimap: minimap::Minimap,
     pub(super) outline: super::outline::Outline,
     /// Lines of the text before the last edit, to tell the navigation history what moved.
@@ -186,6 +199,7 @@ pub struct DocumentPanel {
     /// The line where the program is stopped here, and its calls.
     calls: (usize, Vec<String>),
     pub(super) lens: LensState,
+    pub(super) blame: BlameState,
     /// Whether the C# server can take the commands that go through the code.
     navigable: Option<Navigable>,
     pub(super) code_top: CodeTop,
@@ -255,9 +269,11 @@ impl DocumentPanel {
                             this.schedule_outline(cx);
                             this.report_lines_changed(cx);
                             this.lens_after_edit(cx);
+                            this.blame_after_edit(cx);
                             this.update_dirty(cx);
                             this.update_send_marks(cx);
                             this.schedule_overview(cx);
+                            this.schedule_changes(cx);
                             this.schedule_minimap_after_edit(cx);
                             cx.emit(DocumentEvent::Edited);
                         }
@@ -275,6 +291,7 @@ impl DocumentPanel {
                     this.refactorings_after_change(false, cx);
                     this.semantic_after_scroll(cx);
                     this.ask_uses(cx);
+                    this.blame_after_move(cx);
                     this.update_cursor_mark(cx);
                     this.sync_fold_candidates(cx);
                     this.report_folds(cx);
@@ -283,8 +300,10 @@ impl DocumentPanel {
                 cx.observe_global::<Theme>(|this, cx| this.refresh_semantic(cx)),
             ];
         let overview = overview::Overview::new(&editor, cx);
+        let changes = Changes::new(&editor, cx);
         let mut this = Self {
             overview,
+            changes,
             minimap: minimap::Minimap::new(),
             visuals: Visuals::new(language, style.column_guides()),
             menu_position: None,
@@ -307,6 +326,7 @@ impl DocumentPanel {
             strip: None,
             calls: Default::default(),
             lens: LensState::new(),
+            blame: BlameState::new(),
             navigable: None,
             code_top: CodeTop::default(),
             over_code: Vec::new(),
@@ -323,6 +343,7 @@ impl DocumentPanel {
         this.update_send_marks(cx);
         this.set_visual_options(options, window, cx);
         this.load_head(cx);
+        this.load_index(cx);
         this.init_outline(cx);
         this
     }
@@ -586,9 +607,22 @@ impl DocumentPanel {
         };
         if let DocumentEvent::LinesChanged { line, removed, added } = event {
             self.move_lenses(line, removed, added, cx);
+            self.move_blame(line, removed, added);
             self.move_peek(line, removed, added, cx);
         }
         cx.emit(event);
+    }
+
+    /// The lines of the selection, starting at 0; without one, the line of the cursor.
+    pub fn selected_lines(&self, cx: &App) -> std::ops::Range<u32> {
+        let editor = self.editor.read(cx);
+        let selection = editor.selected_range();
+        let text = editor.text();
+        let line = |offset| text.offset_to_position(offset).line;
+        let (first, last) = (line(selection.start), line(selection.end));
+        // A selection that ends at the start of a line does not have it.
+        let is_whole = last > first && text.line_start_offset(last as usize) == selection.end;
+        first..if is_whole { last } else { last + 1 }
     }
 
     pub fn word_at_cursor(&self, cx: &App) -> String {
@@ -625,6 +659,7 @@ impl DocumentPanel {
         self.update_dirty(cx);
         // A save can follow a commit made outside: Git's version is read again.
         self.load_head(cx);
+        self.load_index(cx);
         self.refresh_blame(Duration::ZERO, cx);
     }
 
@@ -805,12 +840,15 @@ impl Focusable for DocumentPanel {
 impl Render for DocumentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lenses = self.render_lenses(window, cx);
+        let (blame_width, blame) = (self.blame_width(cx), self.render_blame_column(cx));
+        let inline_blame = self.render_inline_blame(cx);
         let editor = self.editor.clone();
         let this = cx.entity();
         let bar = self.quick_find().cloned();
         let sticky = self.render_sticky(cx);
         let root = self.on_advanced_actions(v_flex(), cx);
         let root = self.on_snippet_actions(root, cx);
+        let root = self.on_change_actions(root, cx);
         let root = self.on_data_actions(root, cx);
         let root = self.on_signature_actions(root, cx);
         let popup = self.render_snippet_popup(cx);
@@ -883,7 +921,7 @@ impl Render for DocumentPanel {
                 this.stop_hiding_current(cx);
             }))
             .on_action(cx.listener(|this, _: &StopOutlining, _, cx| this.toggle_outlining(cx)))
-            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 if event.button == MouseButton::Right {
                     this.menu_position = Some(event.position);
                 }
@@ -909,7 +947,11 @@ impl Render for DocumentPanel {
                     && let Some(row) = hit.row
                 {
                     cx.stop_propagation();
-                    cx.emit(DocumentEvent::GutterClicked(row));
+                    // The bars of what changed have their own strip.
+                    let is_mark = column == Some(GutterColumn::Decorations);
+                    if !(is_mark && this.click_change(row, window, cx)) {
+                        cx.emit(DocumentEvent::GutterClicked(row));
+                    }
                 }
             }))
             .child(
@@ -955,6 +997,7 @@ impl Render for DocumentPanel {
                         .relative()
                         .flex_1()
                         .min_h_0()
+                        .pl(blame_width)
                         .child(
                             // Without this, the editor would use the input fields' border, too strong for a panel.
                             Editor::new(&self.editor)
@@ -992,8 +1035,10 @@ impl Render for DocumentPanel {
                             .size_full(),
                         )
                         .children(lenses)
+                        .children(inline_blame)
                         .child(self.render_peek(cx))
                         .children(self.over_code.clone())
+                        .children(blame)
                         .children(sticky)
                         // Clear of the scrollbar, with its marks.
                         .children(
@@ -1111,6 +1156,12 @@ impl DocumentPanel {
                 .separator()
                 .menu("Comparar com a versão salva", Box::new(crate::actions::CompareWithSaved));
         }
+        menu = menu
+            .separator()
+            .menu("Blame (Anotar)", Box::new(MenuChord(Chord::Blame)))
+            .menu("Exibir Histórico do Arquivo", Box::new(ShowFileHistory))
+            .menu("Exibir Histórico da Seleção", Box::new(ShowSelectionHistory))
+            .menu("Comparar com Não Modificado", Box::new(CompareWithUnmodified));
         // Guides of the `.editorconfig` are changed there, not here.
         if !self.visuals_follow_options() {
             return menu;

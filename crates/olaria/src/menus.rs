@@ -580,9 +580,19 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         choice(icon, gray, label, Box::new(RunOutside(outside)), state.runs_outside == outside)
     };
 
+    let repository = |label: &str| Entry::Chord {
+        icon: AppIcon::History,
+        color: clay,
+        label: label.to_owned().into(),
+        keys: "Ctrl+0, Ctrl+R".into(),
+        action: Box::new(MenuChord(Chord::GitRepository)),
+        disabled: !state.has_editor,
+    };
+
     let menus = [
         vec![
             any(AppIcon::DocumentAdd, clay, "Novo projeto...", Box::new(NewProject)),
+            any(AppIcon::CloudArrowDown, blue, "Clonar repositório...", Box::new(CloneRepository)),
             any(
                 AppIcon::DocumentFolder,
                 amber,
@@ -747,6 +757,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 action: Box::new(MenuChord(Chord::ShowBookmarks)),
                 disabled: false,
             },
+            repository("Repositório Git"),
             line(),
             submenu(
                 AppIcon::ZoomIn,
@@ -773,7 +784,34 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Branch, clay, "Alterações", Box::new(ShowGit)),
-            item(AppIcon::Clock, gray, "Histórico", Box::new(ShowHistory)),
+            repository("Repositório Git"),
+            line(),
+            item(AppIcon::CloudArrowDown, blue, "Buscar", Box::new(GitFetch)),
+            item(AppIcon::ArrowDown, blue, "Receber", Box::new(GitPull)),
+            item(AppIcon::ArrowUp, blue, "Enviar", Box::new(GitPush)),
+            item(AppIcon::ArrowUpDown, blue, "Sincronizar", Box::new(GitSync)),
+            line(),
+            any(AppIcon::CloudArrowDown, blue, "Clonar repositório...", Box::new(CloneRepository)),
+            item(AppIcon::Settings, gray, "Configurações do Git", Box::new(ShowGitSettings)),
+            line(),
+            Entry::Chord {
+                icon: AppIcon::PersonHistory,
+                color: clay,
+                label: "Blame (Anotar)".into(),
+                keys: "Ctrl+0, Ctrl+A".into(),
+                action: Box::new(MenuChord(Chord::Blame)),
+                disabled: !state.has_editor,
+            },
+            item(AppIcon::History, clay, "Histórico do arquivo", Box::new(ShowFileHistory)),
+            item(
+                AppIcon::Compare,
+                teal,
+                "Comparar com Não Modificado",
+                Box::new(CompareWithUnmodified),
+            ),
+            line(),
+            item(AppIcon::ArrowDown, blue, "Próxima alteração", Box::new(NextChange)),
+            item(AppIcon::ArrowUp, blue, "Alteração anterior", Box::new(PreviousChange)),
         ],
         vec![
             item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),

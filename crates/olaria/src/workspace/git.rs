@@ -1,6 +1,6 @@
 //! Connects the Git panels to the repository.
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, pin::Pin, time::Duration};
 
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, Task, WeakEntity, Window,
@@ -9,16 +9,22 @@ use gpui_kit::{
 use olaria_core::{
     dotnet::Dotnet,
     editing::document::Document,
-    vcs::git::{Branch, Change, ChangeKind, Commit, GitError, Repository, Status},
+    vcs::git::{
+        Change, ChangeKind, Checkout, Configuration, GitError, LineAction, Repository, Stash,
+        Status,
+    },
 };
 
 use super::{Workspace, notify_error};
 use crate::{
-    dialogs::{Choice, Tone, ask, ask_text},
-    views::editor::{DiffSource, EditorView, GitEvent},
+    dialogs::{Choice, Tone, ask},
+    views::editor::{
+        AfterCommit, Blocked, CommitRequest, DiffSource, EditorView, GitEvent, GitSource,
+    },
 };
 
-const HISTORY: usize = 500;
+/// Boxed so that an operation can start another when it ends.
+pub(super) type Operation = Pin<Box<dyn Future<Output = Result<(), GitError>> + Send>>;
 
 #[derive(Default)]
 pub(super) struct GitState {
@@ -30,6 +36,12 @@ pub(super) struct GitState {
     showing: Option<Task<()>>,
     /// User command in progress.
     running: Option<Task<()>>,
+    /// What the commit in progress asked to do after it.
+    then: Option<AfterCommit>,
+    /// Where the checkout in progress goes.
+    pub(super) switching: Option<Checkout>,
+    /// The command in progress may take away files that are open.
+    pub(super) leaves_files: bool,
     /// Files with changes, for the error list.
     pub(super) changed: std::collections::HashSet<std::path::PathBuf>,
     /// Periodic refresh, for what changes outside Olaria.
@@ -41,8 +53,11 @@ pub(super) struct GitState {
 struct Snapshot {
     repository: Option<Repository>,
     status: Option<Status>,
-    branches: Vec<Branch>,
-    commits: Vec<Commit>,
+    /// What changes when the history does.
+    state: String,
+    index: String,
+    stashes: Vec<Stash>,
+    configuration: Configuration,
     diff: Option<(DiffSource, String)>,
 }
 
@@ -58,23 +73,36 @@ impl Snapshot {
     fn load(folder: &std::path::Path, diff: Option<DiffSource>) -> Result<Self, GitError> {
         let Some(repository) = Repository::find(folder)? else { return Ok(Self::default()) };
         let status = repository.status()?;
-        let branches = repository.branches()?;
-        let commits = if status.has_commits { repository.log(HISTORY)? } else { Vec::new() };
-        // The change may have dropped off the list; then the tab keeps what it was showing.
-        let diff = diff.filter(|source| is_current(source, &status));
-        let diff =
-            diff.and_then(|source| Some((source.clone(), load_diff(&repository, &source).ok()?)));
-        Ok(Self { repository: Some(repository), status: Some(status), branches, commits, diff })
+        let state = repository.references_state()?;
+        let index = repository.index_state()?;
+        let stashes = repository.stashes()?;
+        let configuration = repository.configuration()?;
+        let diff = diff
+            .and_then(|source| Some((source.clone(), reload_diff(&repository, &source, &status)?)));
+        Ok(Self {
+            repository: Some(repository),
+            status: Some(status),
+            state,
+            index,
+            stashes,
+            configuration,
+            diff,
+        })
     }
 }
 
-fn is_current(source: &DiffSource, status: &Status) -> bool {
-    match source {
-        DiffSource::Change(change, true) => status.staged.contains(change),
-        DiffSource::Change(change, false) => {
-            status.changes.contains(change) || status.conflicts.contains(change)
-        }
-        DiffSource::Commit(_) | DiffSource::Disk(_) | DiffSource::Files { .. } => false,
+/// What the diff tab should show now, or `None` when it stays as it is.
+fn reload_diff(repository: &Repository, source: &DiffSource, status: &Status) -> Option<String> {
+    let DiffSource::Change(change, staged) = source else { return None };
+    let is_there = match staged {
+        true => status.staged.contains(change),
+        false => status.changes.contains(change) || status.conflicts.contains(change),
+    };
+    match is_there {
+        true => load_diff(repository, source).ok(),
+        // Nothing left of it: committed, staged whole or discarded.
+        false if change.kind != ChangeKind::Conflicted => Some(String::new()),
+        false => None,
     }
 }
 
@@ -85,8 +113,12 @@ fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, Git
         }
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
+        DiffSource::Stash(stash) => repository.stash_diff(stash),
+        DiffSource::CommitFile(commit, change) => repository.commit_file_diff(&commit.hash, change),
         // Autosave is what compares; nothing in the Git panel leads here.
-        DiffSource::Disk(_) | DiffSource::Files { .. } => Ok(String::new()),
+        DiffSource::Disk(_) | DiffSource::Unmodified(_) | DiffSource::Files { .. } => {
+            Ok(String::new())
+        }
     }
 }
 
@@ -106,6 +138,12 @@ impl Workspace {
                 }
             }
         });
+        // An operation of the previous solution has nowhere to show any more.
+        self.disconnect(window, cx);
+        if let Some(editor) = self.editor().cloned() {
+            let connection = self.connection().clone();
+            editor.update(cx, |editor, cx| editor.set_git_connection(connection, cx));
+        }
         self.git = GitState { _timer: Some(timer), ..GitState::default() };
         self.refresh_git(cx);
     }
@@ -134,14 +172,15 @@ impl Workspace {
                         this.update_problem_files(cx);
                         let explorer = editor.read(cx).explorer().clone();
                         explorer.update(cx, |explorer, cx| explorer.set_pending(pending, cx));
+                        let source = snapshot.repository.clone().map(|repository| GitSource {
+                            repository,
+                            state: snapshot.state,
+                            index: snapshot.index,
+                            configuration: snapshot.configuration,
+                        });
                         this.git.repository = snapshot.repository;
                         editor.update(cx, |editor, cx| {
-                            editor.set_git(
-                                snapshot.status,
-                                snapshot.branches,
-                                snapshot.commits,
-                                cx,
-                            );
+                            editor.set_git(snapshot.status, snapshot.stashes, source, cx);
                             if let Some((source, text)) = snapshot.diff {
                                 editor.update_diff(source, text, cx);
                             }
@@ -168,7 +207,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event.clone() {
-            GitEvent::Create => self.create_repository(window, cx),
+            GitEvent::Create { ignore, commit } => {
+                self.create_repository(ignore, commit, window, cx);
+            }
             GitEvent::Stage(paths) => {
                 self.run_git("Preparando...", false, window, cx, move |git| git.stage(&paths));
             }
@@ -180,34 +221,43 @@ impl Workspace {
                 });
             }
             GitEvent::Discard(changes) => self.discard(changes, window, cx),
-            GitEvent::Commit(message) => self.commit(editor, message, window, cx),
-            GitEvent::Switch(name) => {
-                self.run_git("Trocando de branch...", true, window, cx, move |git| {
-                    git.switch(&name)
+            GitEvent::Commit(request) => self.commit(editor, request, window, cx),
+            GitEvent::LoadLastMessage => self.load_last_message(editor, window, cx),
+            GitEvent::ApplyLines { change, action, shown, lines } => {
+                let busy = match action {
+                    LineAction::Stage => "Preparando...",
+                    LineAction::Unstage => "Retirando...",
+                    LineAction::Discard => "Desfazendo...",
+                };
+                // Only what is on disk can be discarded, and a tab with changes would hide it.
+                let save = action == LineAction::Discard;
+                self.run_git(busy, save, window, cx, move |git| {
+                    git.apply_lines(&change, action, &shown, &lines)
                 });
             }
-            GitEvent::CreateBranch => {
-                cx.spawn_in(window, async move |this, cx| {
-                    let Some(name) = ask_text("Nova branch", "Criar", "", cx).await else { return };
-                    if name.is_empty() {
-                        return;
+            GitEvent::StageLines(path, lines) => {
+                self.run_git("Preparando...", true, window, cx, move |git| {
+                    match git.unstaged_change(&path)? {
+                        Some(change) => git.stage_block(&change, lines),
+                        None => Ok(()),
                     }
-                    this.update_in(cx, |this, window, cx| {
-                        this.run_git("Criando a branch...", false, window, cx, move |git| {
-                            git.create_branch(&name)
-                        });
-                    })
-                    .ok();
-                })
-                .detach();
+                });
             }
-            GitEvent::Fetch => self.run_git("Buscando...", false, window, cx, Repository::fetch),
-            GitEvent::Pull => self.run_git("Recebendo...", true, window, cx, Repository::pull),
-            GitEvent::Push => {
-                let status = editor.read(cx).git().read(cx).status();
-                let has_upstream = status.is_some_and(|status| status.upstream.is_some());
-                self.run_git("Enviando...", false, window, cx, move |git| git.push(has_upstream));
+            GitEvent::Stash { message, scope } => {
+                self.run_git(STASHING, true, window, cx, move |git| git.stash(&message, scope));
             }
+            GitEvent::ApplyStash(stash, remove) => {
+                self.run_git("Aplicando...", true, window, cx, move |git| {
+                    git.apply_stash(&stash, remove)
+                });
+            }
+            GitEvent::DropStash(stash) => {
+                self.run_git("Excluindo...", false, window, cx, move |git| git.drop_stash(&stash));
+            }
+            GitEvent::Fetch => self.fetch(window, cx),
+            GitEvent::Pull => self.pull(window, cx),
+            GitEvent::Push => self.push(editor, window, cx),
+            GitEvent::Sync => self.sync(editor, window, cx),
             GitEvent::ShowDiff(DiffSource::Files { left, right, ignore_space }) => {
                 self.compare_files(left, right, ignore_space, window, cx);
             }
@@ -226,14 +276,47 @@ impl Workspace {
                     git.resolve(&path, &original, &resolved)
                 });
             }
+            GitEvent::ShowCommitDetails(hash) => editor.update(cx, |editor, cx| {
+                let panel = editor.show_git_repository(window, cx);
+                panel.update(cx, |panel, cx| panel.select(hash, cx));
+            }),
+            GitEvent::ShowRepository => {
+                editor.update(cx, |editor, cx| editor.show_git_repository(window, cx));
+            }
+            GitEvent::SaveRemote { previous, remote } => {
+                self.run_git("Salvando...", false, window, cx, move |git| match previous {
+                    Some(name) => git.edit_remote(&name, &remote),
+                    None => git.add_remote(&remote),
+                });
+            }
+            GitEvent::RemoveRemote(name) => {
+                self.run_git("Removendo...", false, window, cx, move |git| {
+                    git.remove_remote(&name)
+                });
+            }
+            GitEvent::SetOptions(options) => {
+                self.change_settings(|settings| settings.git = options, window, cx);
+            }
+            GitEvent::ShowSettings => {
+                editor.update(cx, |editor, cx| editor.show_git_settings(window, cx));
+            }
             GitEvent::CloseDiff => editor.update(cx, |editor, cx| editor.close_diff(window, cx)),
+            event => self.on_branch_event(event, window, cx),
         }
+    }
+
+    pub(super) fn is_git_running(&self) -> bool {
+        self.git.running.is_some()
+    }
+
+    pub(super) fn git_repository(&self) -> Option<&Repository> {
+        self.git.repository.as_ref()
     }
 
     /// Runs a command and refreshes the panels and tabs. One at a time.
     ///
     /// `save` first writes the tabs' changes, for commands that touch the files.
-    fn run_git(
+    pub(super) fn run_git(
         &mut self,
         busy: &'static str,
         save: bool,
@@ -242,16 +325,16 @@ impl Workspace {
         operation: impl FnOnce(&Repository) -> Result<(), GitError> + Send + 'static,
     ) {
         let Some(repository) = self.git.repository.clone() else { return };
-        self.run_git_task(busy, save, window, cx, move || operation(&repository));
+        self.run_git_task(busy, save, window, cx, Box::pin(async move { operation(&repository) }));
     }
 
-    fn run_git_task(
+    pub(super) fn run_git_task(
         &mut self,
         busy: &'static str,
         save: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-        operation: impl FnOnce() -> Result<(), GitError> + Send + 'static,
+        operation: Operation,
     ) {
         if self.git.running.is_some() {
             return;
@@ -261,31 +344,61 @@ impl Workspace {
         git.update(cx, |git, cx| git.set_busy(Some(busy), cx));
         let dirty = if save { self.dirty(cx) } else { Vec::new() };
         // The field stays editable during the commit; only the message that was used may be cleared.
-        let used = (busy == COMMITTING).then(|| git.read(cx).message(cx));
+        let used = [COMMITTING, STASHING].contains(&busy).then(|| git.read(cx).message(cx));
         self.git.running = Some(cx.spawn_in(window, async move |this, cx| {
             let mut saved = true;
             for panel in dirty {
                 saved = saved && Self::save_document(&this, &panel, cx).await;
             }
             let result = match saved {
-                true => cx.background_spawn(async move { operation() }).await,
+                true => cx.background_spawn(operation).await,
                 false => Ok(()),
             };
             Self::reload_changed(&this, cx).await;
             this.update_in(cx, |this, window, cx| {
                 this.git.running = None;
+                this.disconnect(window, cx);
                 git.update(cx, |git, cx| {
                     git.set_busy(None, cx);
-                    if saved && result.is_ok() && used.is_some_and(|used| used == git.message(cx)) {
-                        git.clear_message(window, cx);
+                    if let Some(used) = used.filter(|_| saved && result.is_ok()) {
+                        git.committed(&used, window, cx);
                     }
                 });
-                if let Err(error) = result {
-                    this.log(format!("Git: {error}"), cx);
-                    notify_error(error.to_string(), window, cx);
+                let switching = this.git.switching.take();
+                if std::mem::take(&mut this.git.leaves_files) {
+                    this.close_missing(&editor, window, cx);
+                }
+                let explorer = editor.read(cx).explorer().clone();
+                explorer.update(cx, |explorer, cx| explorer.reload(cx));
+                let then = this.git.then.take().filter(|_| saved && result.is_ok());
+                match result {
+                    Ok(()) => {}
+                    Err(GitError::Cancelled) => this.log("Git: operação cancelada.", cx),
+                    Err(error) => {
+                        this.log(format!("Git: {error}"), cx);
+                        match (error, switching) {
+                            (GitError::WouldOverwrite(files), Some(target)) => {
+                                let blocked = Some(Blocked { target, files });
+                                git.update(cx, |git, cx| git.set_blocked(blocked, cx));
+                                editor.update(cx, |editor, cx| editor.show_git(window, cx));
+                            }
+                            (GitError::NotMerged(name), _) => {
+                                git.update(cx, |git, cx| git.set_unmerged(Some(name), cx));
+                            }
+                            (GitError::Rejected, _) => {
+                                git.update(cx, |git, cx| git.set_rejected(cx))
+                            }
+                            (error, _) => notify_error(error.to_string(), window, cx),
+                        }
+                    }
                 }
                 this.refresh_git(cx);
                 this.discover_tests(cx);
+                match then {
+                    Some(AfterCommit::Push) => this.push(&editor, window, cx),
+                    Some(AfterCommit::Sync) => this.sync(&editor, window, cx),
+                    Some(AfterCommit::Nothing) | None => {}
+                }
             })
             .ok();
         }));
@@ -294,12 +407,19 @@ impl Workspace {
     fn commit(
         &mut self,
         editor: &Entity<EditorView>,
-        message: String,
+        request: CommitRequest,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(status) = editor.read(cx).git().read(cx).status().cloned() else { return };
+        let CommitRequest { message, amend, then } = request;
+        if self.git.running.is_none() {
+            self.git.then = Some(then);
+        }
         self.run_git(COMMITTING, true, window, cx, move |git| {
+            if amend {
+                return git.amend(&message);
+            }
             if status.staged.is_empty() {
                 // Saving the tabs just now may have created new changes.
                 let changes = git.status()?.changes;
@@ -310,19 +430,43 @@ impl Workspace {
         });
     }
 
-    fn create_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn load_last_message(
+        &mut self,
+        editor: &Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(repository) = self.git.repository.clone() else { return };
+        let git = editor.read(cx).git().downgrade();
+        let reading = cx.background_spawn(async move { repository.last_message() });
+        cx.spawn_in(window, async move |_, cx| {
+            if let Ok(message) = reading.await {
+                git.update_in(cx, |git, window, cx| git.set_last_message(message, window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    fn create_repository(
+        &mut self,
+        ignore: bool,
+        commit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.editor() else { return };
         let root = editor.read(cx).solution().root.clone();
         let dotnet: Dotnet = self.dotnet.clone();
-        self.run_git_task("Criando...", false, window, cx, move || {
-            Repository::create(&root)?;
-            if !root.join(".gitignore").exists() {
+        let create = async move {
+            let repository = Repository::create(&root)?;
+            if ignore && !root.join(".gitignore").exists() {
                 // Without it, `bin` and `obj` would go into the first commit. If it fails, the repository
                 // stays valid and the user sees the folders in the list.
                 dotnet.capture(&["new", "gitignore"], &root).ok();
             }
-            Ok(())
-        });
+            if commit { repository.first_commit() } else { Ok(()) }
+        };
+        self.run_git_task("Criando...", false, window, cx, Box::pin(create));
     }
 
     fn discard(&mut self, changes: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {
@@ -410,4 +554,5 @@ impl Workspace {
     }
 }
 
-const COMMITTING: &str = "Confirmando...";
+pub(super) const COMMITTING: &str = "Confirmando...";
+const STASHING: &str = "Guardando...";
