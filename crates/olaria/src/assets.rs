@@ -158,6 +158,8 @@ app_icons! {
     FolderAdd => "folder-add",
     TaskList => "task-list-square-ltr",
     ToggleAll => "toggle-multiple",
+    Edit => "edit",
+    Export => "arrow-export",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

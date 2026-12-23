@@ -1,6 +1,6 @@
 //! Editor integration: gutter marks, inline values and hover.
 
-use std::{ops::Range, path::PathBuf, rc::Rc};
+use std::{ops::Range, path::PathBuf, rc::Rc, time::Duration};
 
 use gpui_kit::{
     App, Task, WeakEntity, Window,
@@ -10,10 +10,15 @@ use gpui_kit::{
         RopeExt as _,
     },
 };
-use lsp_types::{Hover, HoverContents, InlayHint, InlayHintLabel, MarkupContent, MarkupKind};
+use lsp_types::{Hover, InlayHint, InlayHintLabel};
 
-use super::{Debugger, Stopped, Variable};
+use olaria_core::debug::eval::Variable;
+
+use super::{Debugger, Stopped};
 use crate::{assets::AppIcon, theme::accents, views::editor::DocumentPanel};
+
+/// Pause before a DataTip, besides the one of the editor.
+const TIP_DELAY: Duration = Duration::from_millis(250);
 
 /// Path of the document now. It changes when the file is renamed or moved, so the decorations
 /// ask the tab instead of keeping the path from when it was opened.
@@ -179,31 +184,74 @@ impl HoverProvider for Values {
             Some(inner) => inner.hover(text, offset, window, cx),
             None => Task::ready(Ok(None)),
         };
-        let source = text.to_string();
-        let start = source[..offset].rfind('\n').map_or(0, |end| end + 1);
-        let line = source[start..].split('\n').next().unwrap_or_default();
-        let Some((range, expression)) = expression_at(line, offset - start) else {
+        let Some(debugger) = self.debugger.upgrade() else { return fallback };
+        let Some(path) = document_path(&self.panel, cx) else { return fallback };
+        if debugger.read(cx).stopped().is_none() {
             return fallback;
-        };
-        let evaluating = self
-            .debugger
-            .upgrade()
-            .and_then(|debugger| debugger.read(cx).evaluate(expression, "hover"));
-        let Some(evaluating) = evaluating else { return fallback };
-        let expression = expression.to_owned();
-        let range = lsp_types::Range::new(
-            text.offset_to_position(start + range.start),
-            text.offset_to_position(start + range.end),
-        );
-        cx.spawn(async move |_| {
+        }
+        if debugger.read(cx).tip_covers(&path, offset) {
+            return Task::ready(Ok(None));
+        }
+        let (debugger, panel, source) =
+            (self.debugger.clone(), self.panel.clone(), text.to_string());
+        cx.spawn(async move |cx| {
+            // Moving the mouse gives up on this one.
+            cx.background_executor().timer(TIP_DELAY).await;
+            let selection = panel.read_with(cx, |panel, cx| {
+                let editor = panel.editor().read(cx);
+                (editor.selected_range(), editor.selected_text().to_string())
+            });
+            let Some((range, expression)) = hovered_expression(&source, offset, selection.ok())
+            else {
+                return fallback.await;
+            };
+            let evaluating = debugger.update(cx, |debugger, _| {
+                debugger.evaluate(&expression, "hover").map(|value| (value, debugger.generation))
+            });
+            let Ok(Some((evaluating, generation))) = evaluating else { return fallback.await };
             let Ok(variable) = evaluating.await else { return fallback.await };
-            let value =
-                format!("```csharp\n{expression} = {}\n```\n{}", variable.value, variable.kind);
-            let contents =
-                HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value });
-            Ok(Some(Hover { contents, range: Some(range) }))
+            debugger
+                .update(cx, |debugger, cx| {
+                    if debugger.generation == generation {
+                        debugger.show_tip(path, range, variable, cx);
+                    }
+                })
+                .ok();
+            // The balloon is the debugger's own, with a tree and buttons.
+            Ok(None)
         })
     }
+}
+
+/// What the mouse asks about: the selection, if it is under it, or the name with its path. Calls
+/// are left out, because they could change the program.
+fn hovered_expression(
+    source: &str,
+    offset: usize,
+    selection: Option<(Range<usize>, String)>,
+) -> Option<(Range<usize>, String)> {
+    if let Some((range, text)) = selection
+        && range.contains(&offset)
+        && !text.trim().is_empty()
+        && !text.contains(['(', '\n', '=', ';'])
+    {
+        return Some((range, text.trim().to_owned()));
+    }
+    let start = source[..offset].rfind('\n').map_or(0, |end| end + 1);
+    let line = source[start..].split('\n').next().unwrap_or_default();
+    let (range, expression) = expression_at(line, offset - start)?;
+    Some((start + range.start..start + range.end, expression.to_owned()))
+}
+
+/// The expression at the cursor of a tab, for "Inspeção Rápida".
+pub fn expression_at_cursor(panel: &DocumentPanel, cx: &App) -> Option<String> {
+    let editor = panel.editor().read(cx);
+    let selected = editor.selected_text().to_string();
+    if !selected.trim().is_empty() {
+        return (!selected.contains('\n')).then(|| selected.trim().to_owned());
+    }
+    let source = editor.text().to_string();
+    hovered_expression(&source, editor.selected_range().start, None).map(|(_, text)| text)
 }
 
 #[cfg(test)]
@@ -222,12 +270,27 @@ mod tests {
     }
 
     #[test]
+    fn hovering_takes_the_selection_but_never_a_call() {
+        let source = "x;\nvar n = a.B + c;";
+        let at = |text: &str| source.find(text).unwrap();
+        let start = at("a.B");
+        let sum = Some((start..start + 7, "a.B + c".to_owned()));
+        assert_eq!(hovered_expression(source, start + 1, sum.clone()).unwrap().1, "a.B + c");
+        assert_eq!(hovered_expression(source, at("n ="), sum).unwrap().1, "n");
+        let call = Some((start..start + 3, "f()".to_owned()));
+        assert_eq!(
+            hovered_expression(source, start + 2, call).unwrap(),
+            (start..start + 3, "a.B".to_owned())
+        );
+    }
+
+    #[test]
     fn values_go_to_the_closest_mention_above() {
         let variable = |name: &str, value: &str| Variable {
             name: name.into(),
             value: value.into(),
             kind: String::new(),
-            reference: 0,
+            ..Variable::default()
         };
         let source = "int a = 1;\nint b = a;\nx.b = 2;\nfim(a);\na = 3;";
         let variables = [variable("a", "1"), variable("b", "7"), variable("z", "0")];

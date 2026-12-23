@@ -9,6 +9,8 @@ use olaria_core::{
     language::refactoring::Refactoring,
 };
 
+use crate::views::editor::DebugPanelKind;
+
 actions!([
     NewProject,
     OpenProject,
@@ -328,6 +330,8 @@ pub enum Chord {
     QuickInfo,
     CallHierarchy,
     Cleanup,
+    BreakpointCondition,
+    DebugWindow(DebugPanelKind),
     Refactor(Refactoring),
 }
 
@@ -360,6 +364,8 @@ impl Chord {
             Self::ShowBookmarks => Box::new(ShowBookmarks),
             Self::ShowTaskList => Box::new(ShowTaskList),
             Self::CallHierarchy => Box::new(ShowCallHierarchy),
+            Self::BreakpointCondition => Box::new(EditCondition),
+            Self::DebugWindow(kind) => Box::new(ShowDebugWindow(kind)),
             Self::Refactor(refactoring) => Box::new(Refactor(refactoring)),
             Self::QuickInfo => Box::new(input::ShowHover),
         }
@@ -368,6 +374,14 @@ impl Chord {
 
 /// Where the Edit › Advanced shortcuts act: the code editor, not one-line fields.
 pub const CODE_EDITOR: &str = "Input && mode == editor";
+
+/// Shows a window of the debugger ("Depurar › Janelas").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct ShowDebugWindow(pub DebugPanelKind);
+
+// "Inspeção Rápida": watches the expression at the cursor (OLARIA-049).
+actions!([QuickWatch]);
 
 /// The code editor of a tab with a snippet being filled.
 /// The code editor while "Informações de Parâmetro" is open, and with overloads to choose from.
@@ -447,7 +461,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-r", SendRequest, None),
         KeyBinding::new("shift-f5", Stop, None),
         KeyBinding::new("f9", ToggleBreakpoint, None),
-        KeyBinding::new("shift-f9", EditCondition, None),
+        KeyBinding::new("alt-f9 c", EditCondition, None),
+        KeyBinding::new("shift-f9", QuickWatch, None),
+        KeyBinding::new("ctrl-alt-i", ShowDebugWindow(DebugPanelKind::Immediate), None),
+        KeyBinding::new("ctrl-alt-v a", ShowDebugWindow(DebugPanelKind::Autos), None),
+        KeyBinding::new("ctrl-alt-v l", ShowDebugWindow(DebugPanelKind::Locals), None),
+        KeyBinding::new("ctrl-alt-w 1", ShowDebugWindow(DebugPanelKind::Watch), None),
+        KeyBinding::new("ctrl-alt-c", ShowDebugWindow(DebugPanelKind::CallStack), None),
+        KeyBinding::new("ctrl-alt-b", ShowDebugWindow(DebugPanelKind::Breakpoints), None),
         KeyBinding::new("ctrl-shift-t", RunTests, None),
         KeyBinding::new("ctrl-shift-g", ShowGit, None),
         KeyBinding::new("f10", StepOver, None),

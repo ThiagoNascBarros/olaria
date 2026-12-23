@@ -13,6 +13,7 @@ mod git;
 mod groups;
 pub mod guides;
 pub mod hierarchy;
+mod immediate;
 mod layout;
 mod layout_state;
 pub mod lens;
@@ -46,7 +47,9 @@ mod tabs;
 mod task_list;
 mod terminal;
 mod tests;
+mod variables;
 mod view_panel;
+mod visualizer;
 pub mod visuals;
 
 use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc};
@@ -98,7 +101,9 @@ pub use tab_menu::TabCommand;
 pub use task_list::{ScopeContext, TaskColumn, TaskListPanel, TaskRow, TaskScope, TasksEvent};
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
+pub use variables::VariableTree;
 pub use view_panel::DocumentViewPanel;
+pub use visualizer::{ExportCsv, VisualizerPanel};
 
 use crate::{integrations::debugger::Debugger, theme::ui_px};
 
@@ -184,6 +189,8 @@ pub enum EditorEvent {
     Bookmarks(BookmarksEvent),
     /// Something to do from the Task List.
     Tasks(TasksEvent),
+    /// "Exportar CSV" of a visualizer: the name suggested and the contents.
+    ExportCsv(String, String),
     /// Something to do from Class View or the Object Browser.
     Api(Entity<ApiBrowser>, ApiEvent),
 }
@@ -252,6 +259,8 @@ pub struct EditorView {
     marks: marks::Marks,
     /// "Exibição de Classes" and "Pesquisador de Objetos".
     apis: api_browser::ApiPanels,
+    /// The open visualizers of the debugger.
+    visualizers: Vec<(gpui_kit::WeakEntity<VisualizerPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
     _subscriptions: [Subscription; 8],
@@ -427,6 +436,7 @@ impl EditorView {
             navigation: Default::default(),
             marks,
             apis: Default::default(),
+            visualizers: Vec::new(),
             previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
         }

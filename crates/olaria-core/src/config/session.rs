@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::layout::DocumentLayout;
 use crate::{
-    debug::breakpoint::Breakpoint,
+    debug::{breakpoint::Breakpoint, eval::PinnedTip},
     editing::document::hash,
     files::remap,
     support::fs::{read_json, write_atomic, write_json},
@@ -22,6 +22,9 @@ pub struct Session {
     pub active: Option<PathBuf>,
     pub run: RunChoice,
     pub breakpoints: Vec<Breakpoint>,
+    /// DataTips fixed in the code.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tips: Vec<PinnedTip>,
     /// How the tabs were arranged. Sessions saved before it open every tab in one group.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<DocumentLayout>,
@@ -48,6 +51,7 @@ impl Session {
         self.run.project.iter_mut().for_each(moved);
         self.unloaded.iter_mut().for_each(moved);
         self.breakpoints.iter_mut().for_each(|point| moved(&mut point.path));
+        self.tips.iter_mut().for_each(|tip| moved(&mut tip.path));
         self.bookmarks.remap_paths(from, to);
         if let Some(layout) = &mut self.layout {
             layout.remap_paths(from, to);
@@ -59,6 +63,7 @@ impl Session {
         self.documents.retain(|document| !document.path.starts_with(path));
         self.active = self.active.take().filter(|active| !active.starts_with(path));
         self.breakpoints.retain(|point| !point.path.starts_with(path));
+        self.tips.retain(|tip| !tip.path.starts_with(path));
         self.bookmarks.forget_under(path);
         if let Some(layout) = &mut self.layout {
             layout.forget_under(path);

@@ -44,6 +44,7 @@ impl Workspace {
                 active,
                 run: editor.run_choice().clone(),
                 breakpoints: editor.debugger().read(cx).breakpoints().to_vec(),
+                tips: editor.debugger().read(cx).pins().iter().map(|pin| pin.tip.clone()).collect(),
                 layout: editor.document_layout(cx),
                 show_all_files: editor.explorer().read(cx).show_all(),
                 unloaded: editor.unloaded_by_hand(),
@@ -149,7 +150,7 @@ impl Workspace {
                 documents,
                 session.active,
                 session.run,
-                (session.breakpoints, session.bookmarks),
+                (session.breakpoints, session.tips, session.bookmarks),
                 layout,
                 show_all,
                 recovered,
@@ -160,7 +161,7 @@ impl Workspace {
             documents,
             active,
             run,
-            (breakpoints, bookmarks),
+            (breakpoints, tips, bookmarks),
             layout,
             show_all,
             recovered,
@@ -193,7 +194,10 @@ impl Workspace {
         })
         .ok();
         let debugger = editor.read_with(cx, |editor, _| editor.debugger().clone());
-        debugger.update(cx, |debugger, cx| debugger.set_breakpoints(breakpoints, cx));
+        debugger.update(cx, |debugger, cx| {
+            debugger.set_breakpoints(breakpoints, cx);
+            debugger.set_pins(tips, cx);
+        });
         let store = editor.read_with(cx, |editor, _| editor.bookmarks().clone());
         store.update(cx, |store, cx| store.set(bookmarks, cx));
         this.update(cx, |this, cx| this.load_run_options(editor, run, cx)).ok();
