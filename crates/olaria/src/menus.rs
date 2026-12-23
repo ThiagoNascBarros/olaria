@@ -592,6 +592,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
     let menus = [
         vec![
             any(AppIcon::DocumentAdd, clay, "Novo projeto...", Box::new(NewProject)),
+            any(AppIcon::CloudArrowDown, blue, "Clonar repositório...", Box::new(CloneRepository)),
             any(
                 AppIcon::DocumentFolder,
                 amber,
@@ -784,6 +785,14 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         vec![
             item(AppIcon::Branch, clay, "Alterações", Box::new(ShowGit)),
             repository("Repositório Git"),
+            line(),
+            item(AppIcon::CloudArrowDown, blue, "Buscar", Box::new(GitFetch)),
+            item(AppIcon::ArrowDown, blue, "Receber", Box::new(GitPull)),
+            item(AppIcon::ArrowUp, blue, "Enviar", Box::new(GitPush)),
+            item(AppIcon::ArrowUpDown, blue, "Sincronizar", Box::new(GitSync)),
+            line(),
+            any(AppIcon::CloudArrowDown, blue, "Clonar repositório...", Box::new(CloneRepository)),
+            item(AppIcon::Settings, gray, "Configurações do Git", Box::new(ShowGitSettings)),
             line(),
             item(AppIcon::ArrowDown, blue, "Próxima alteração", Box::new(NextChange)),
             item(AppIcon::ArrowUp, blue, "Alteração anterior", Box::new(PreviousChange)),

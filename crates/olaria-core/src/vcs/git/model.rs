@@ -10,6 +10,11 @@ pub enum GitError {
     NotFound,
     #[error("{0}")]
     Failed(String),
+    /// A push that would lose commits of the server.
+    #[error("O remoto tem commits que você não tem.")]
+    Rejected,
+    #[error("Operação cancelada.")]
+    Cancelled,
     #[error("Não foi possível executar o Git: {0}")]
     Io(#[from] io::Error),
 }

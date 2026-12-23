@@ -8,27 +8,35 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+mod askpass;
 mod blame;
 mod compare;
 mod graph;
 mod hunks;
 mod log;
 mod model;
+mod network;
 mod parse;
+mod progress;
 mod refs;
+mod remotes;
 mod show;
 mod stash;
 #[cfg(test)]
 mod testing;
 
+pub use askpass::{Askpass, Question, Reply, Request, SOCKET, ask};
 pub use blame::{Blame, History};
 pub use compare::{Comparison, MAX_COMPARE_SIZE, Side, compare_files, count_changes};
 pub use graph::{Edge, Graph, GraphRow};
 pub use hunks::{Block, LineAction, Lines, blocks};
 pub use log::{LogEntry, LogMatch, LogQuery, LogScope};
 pub use model::*;
+pub use network::{Cancel, Network, default_clone_folder, forget_credential, keeps_credentials};
 use parse::{parse_branches, parse_log, parse_status};
+pub use progress::Progress;
 pub use refs::{LocalBranch, References, RemoteBranch, Tag};
+pub use remotes::{Configuration, Remote, check_address, name_from_address};
 pub use show::CommitDetails;
 pub use stash::{Stash, StashScope};
 
@@ -56,6 +64,19 @@ impl Repository {
     pub fn create(folder: &Path) -> Result<Self, GitError> {
         check(command(folder).arg("init").output())?;
         Self::find(folder)?.ok_or_else(|| GitError::Failed("O repositório não foi criado.".into()))
+    }
+
+    /// Commits everything that is in the folder, for a repository that has just been created.
+    pub fn first_commit(&self) -> Result<(), GitError> {
+        self.run(["add", "--all"])?;
+        self.commit("Adiciona os arquivos do projeto").map_err(|error| match error {
+            GitError::Failed(text) if text.contains("user.email") => GitError::Failed(
+                "O repositório foi criado, mas o commit inicial não: o Git ainda não sabe o seu \
+                 nome e e-mail. Defina-os com git config --global user.name e user.email."
+                    .into(),
+            ),
+            error => error,
+        })
     }
 
     pub fn root(&self) -> &Path {
@@ -138,44 +159,6 @@ impl Repository {
         self.run(["check-ref-format", "--branch", name])
             .map_err(|_| GitError::Failed(format!("“{name}” não serve como nome de branch.")))?;
         self.run(["switch", "--create", name]).map(drop)
-    }
-
-    pub fn fetch(&self) -> Result<(), GitError> {
-        self.run_on_network(&["fetch", "--prune"])
-    }
-
-    pub fn pull(&self) -> Result<(), GitError> {
-        // Divergence calls for a user decision, so here it is just an error.
-        self.run_on_network(&["pull", "--ff-only"])
-    }
-
-    pub fn push(&self, has_upstream: bool) -> Result<(), GitError> {
-        match has_upstream {
-            true => self.run_on_network(&["push"]),
-            false => self.run_on_network(&["push", "--set-upstream", "origin", "HEAD"]),
-        }
-    }
-
-    /// Commands that may ask for a password. Without a terminal, the system `askpass` asks; if
-    /// there is none, the command fails instead of waiting for an answer nobody sees.
-    fn run_on_network(&self, arguments: &[&str]) -> Result<(), GitError> {
-        let git = command(&self.root);
-        let mut detached = Command::new("setsid");
-        // A server that stops responding must not hold the panel forever.
-        detached.args(["--wait", "timeout", "--kill-after=5", "600"]);
-        detached.arg(git.get_program()).args(git.get_args()).args(arguments);
-        detached.current_dir(&self.root).stdin(Stdio::null());
-        for (name, value) in git.get_envs() {
-            if let Some(value) = value {
-                detached.env(name, value);
-            }
-        }
-        match detached.output() {
-            Ok(output) if output.status.code() == Some(124) => {
-                Err(GitError::Failed("O servidor demorou demais para responder.".into()))
-            }
-            output => check(output).map(drop),
-        }
     }
 
     /// Text of a file with conflicts, with Git's markers.
@@ -500,14 +483,15 @@ mod tests {
         let server = tempfile::tempdir().unwrap();
         check(command(server.path()).args(["init", "--bare"]).output()).unwrap();
         let url = server.path().to_str().unwrap();
+        let network = Network::silent();
         repository.run(["remote", "add", "origin", url]).unwrap();
-        repository.push(false).unwrap();
+        repository.push(&network, false).unwrap();
         commit("depois\n");
         let status = repository.status().unwrap();
         assert_eq!((status.upstream.as_deref(), status.ahead), (Some("origin/main"), 1));
-        repository.push(true).unwrap();
-        repository.fetch().unwrap();
-        repository.pull().unwrap();
+        repository.push(&network, true).unwrap();
+        repository.fetch(&network, true).unwrap();
+        repository.pull(&network, false, true).unwrap();
         assert_eq!(repository.status().unwrap().ahead, 0);
         // The server's branch with the same name does not appear twice.
         assert_eq!(repository.branches().unwrap().len(), 2);
@@ -523,6 +507,15 @@ mod tests {
     fn folder_without_repository_is_not_an_error() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Repository::find(dir.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn a_new_repository_can_start_with_everything_in_it() {
+        let sandbox = testing::Sandbox::new();
+        sandbox.write("src/a.cs", "um\n");
+        sandbox.repository.first_commit().unwrap();
+        let status = sandbox.repository.status().unwrap();
+        assert!(status.has_commits && status.changes.is_empty());
     }
 
     #[test]

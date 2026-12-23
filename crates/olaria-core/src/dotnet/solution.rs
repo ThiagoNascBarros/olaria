@@ -358,6 +358,19 @@ pub fn list_dir(path: &Path) -> io::Result<Vec<DirEntry>> {
     list_dir_with(path, false)
 }
 
+/// Solutions in a folder and a few levels below, the ones closest to the top first.
+pub fn solutions_in(folder: &Path) -> Vec<PathBuf> {
+    let walker = ignore::WalkBuilder::new(folder).max_depth(Some(4)).build();
+    let files = walker.flatten().filter(|entry| {
+        let extension = entry.path().extension();
+        entry.file_type().is_some_and(|kind| kind.is_file())
+            && extension.is_some_and(|it| it == "sln" || it == "slnx")
+    });
+    let mut found: Vec<_> = files.map(|entry| (entry.depth(), entry.into_path())).collect();
+    found.sort();
+    found.into_iter().map(|(_, path)| path).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,5 +491,17 @@ EndGlobal
         std::os::unix::fs::symlink("/nao/existe", dir.path().join("quebrado")).unwrap();
         let entries = list_dir(dir.path()).unwrap();
         assert_eq!(entries.iter().map(|e| e.is_dir).collect::<Vec<_>>(), [true, false]);
+    }
+
+    #[test]
+    fn finds_the_solutions_of_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        fs::create_dir_all(path("a/b")).unwrap();
+        for name in ["a/b/Zero.sln", "Loja.slnx", "a/Outra.sln", "a/Loja.csproj"] {
+            fs::write(path(name), "").unwrap();
+        }
+        let expected = ["Loja.slnx", "a/Outra.sln", "a/b/Zero.sln"].map(path);
+        assert_eq!(solutions_in(dir.path()), expected);
     }
 }

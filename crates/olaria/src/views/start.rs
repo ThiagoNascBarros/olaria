@@ -21,7 +21,7 @@ use gpui_kit::{
 use jiff::{Zoned, tz::TimeZone};
 use olaria_core::config::recent::{self, RecentEntry, RecentGroup};
 
-use super::{display_path, logo};
+use super::{clone::CloneView, display_path, logo};
 use crate::{
     assets::AppIcon,
     theme::{accents, editor_background, ui},
@@ -33,6 +33,8 @@ pub enum StartEvent {
     SetPinned(PathBuf, bool),
     Remove(PathBuf),
     NewProject,
+    /// "Clonar um repositório".
+    Clone,
     OpenProject,
     OpenFolder,
 }
@@ -41,6 +43,8 @@ pub struct StartView {
     home: PathBuf,
     entries: Vec<RecentEntry>,
     query: Entity<InputState>,
+    /// Takes the place of the lists while it is open.
+    clone: Option<Entity<CloneView>>,
     _subscription: Subscription,
 }
 
@@ -54,11 +58,16 @@ impl StartView {
                 cx.notify();
             }
         });
-        Self { home, entries: Vec::new(), query, _subscription: subscription }
+        Self { home, entries: Vec::new(), query, clone: None, _subscription: subscription }
     }
 
     pub fn set_entries(&mut self, entries: Vec<RecentEntry>, cx: &mut Context<Self>) {
         self.entries = entries;
+        cx.notify();
+    }
+
+    pub fn set_clone(&mut self, clone: Option<Entity<CloneView>>, cx: &mut Context<Self>) {
+        self.clone = clone;
         cx.notify();
     }
 
@@ -69,7 +78,7 @@ impl StartView {
         self.entries.iter().filter(matches).cloned().collect()
     }
 
-    fn render_recents(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_recents(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let now = Zoned::now();
         let entries = self.matching(cx);
         let message = match (self.entries.is_empty(), entries.is_empty()) {
@@ -179,6 +188,71 @@ impl StartView {
             )
     }
 
+    /// The recent projects and what to start.
+    fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let heading = |text: &'static str| div().text_lg().font_semibold().child(text);
+        h_flex()
+            .items_start()
+            .flex_wrap()
+            .gap_12()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(ui(400.))
+                    .gap_2()
+                    .child(div().px_3().child(heading("Abrir recente")))
+                    .child(
+                        div().px_3().child(
+                            Input::new(&self.query)
+                                .id("recent-query")
+                                .aria_label("Pesquisar recentes")
+                                .bg(editor_background(cx))
+                                .cleanable(true)
+                                .prefix(Icon::new(AppIcon::Search).small()),
+                        ),
+                    )
+                    .child(self.render_recents(cx)),
+            )
+            .child(
+                v_flex()
+                    .w(ui(400.))
+                    .gap_3()
+                    .child(heading("Começar"))
+                    .child(self.render_action(
+                        "clone-repository",
+                        AppIcon::CloudArrowDown,
+                        "Clonar um repositório",
+                        "Trazer o código de um servidor Git",
+                        StartEvent::Clone,
+                        cx,
+                    ))
+                    .child(self.render_action(
+                        "new-project",
+                        AppIcon::DocumentAdd,
+                        "Criar um projeto",
+                        "Começar um aplicativo de console em C#",
+                        StartEvent::NewProject,
+                        cx,
+                    ))
+                    .child(self.render_action(
+                        "open-project",
+                        AppIcon::FolderOpen,
+                        "Abrir um projeto ou solução",
+                        "Abrir um arquivo .sln, .slnx, .slnf ou .csproj",
+                        StartEvent::OpenProject,
+                        cx,
+                    ))
+                    .child(self.render_action(
+                        "open-folder",
+                        AppIcon::DocumentFolder,
+                        "Abrir uma pasta local",
+                        "Navegar e editar os arquivos de uma pasta",
+                        StartEvent::OpenFolder,
+                        cx,
+                    )),
+            )
+    }
+
     fn render_action(
         &self,
         id: &'static str,
@@ -246,7 +320,6 @@ fn when(entry: &RecentEntry, group: RecentGroup) -> String {
 
 impl Render for StartView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = |text: &'static str| div().text_lg().font_semibold().child(text);
         v_flex().size_full().overflow_y_scrollbar().child(
             v_flex()
                 .w_full()
@@ -272,60 +345,10 @@ impl Render for StartView {
                             ),
                     ),
                 )
-                .child(
-                    h_flex()
-                        .items_start()
-                        .flex_wrap()
-                        .gap_12()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w(ui(400.))
-                                .gap_2()
-                                .child(div().px_3().child(heading("Abrir recente")))
-                                .child(
-                                    div().px_3().child(
-                                        Input::new(&self.query)
-                                            .id("recent-query")
-                                            .aria_label("Pesquisar recentes")
-                                            .bg(editor_background(cx))
-                                            .cleanable(true)
-                                            .prefix(Icon::new(AppIcon::Search).small()),
-                                    ),
-                                )
-                                .child(self.render_recents(cx)),
-                        )
-                        .child(
-                            v_flex()
-                                .w(ui(400.))
-                                .gap_3()
-                                .child(heading("Começar"))
-                                .child(self.render_action(
-                                    "new-project",
-                                    AppIcon::DocumentAdd,
-                                    "Criar um projeto",
-                                    "Começar um aplicativo de console em C#",
-                                    StartEvent::NewProject,
-                                    cx,
-                                ))
-                                .child(self.render_action(
-                                    "open-project",
-                                    AppIcon::FolderOpen,
-                                    "Abrir um projeto ou solução",
-                                    "Abrir um arquivo .sln, .slnx, .slnf ou .csproj",
-                                    StartEvent::OpenProject,
-                                    cx,
-                                ))
-                                .child(self.render_action(
-                                    "open-folder",
-                                    AppIcon::DocumentFolder,
-                                    "Abrir uma pasta local",
-                                    "Navegar e editar os arquivos de uma pasta",
-                                    StartEvent::OpenFolder,
-                                    cx,
-                                )),
-                        ),
-                ),
+                .child(match &self.clone {
+                    Some(clone) => clone.clone().into_any_element(),
+                    None => self.render_home(cx).into_any_element(),
+                }),
         )
     }
 }

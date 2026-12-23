@@ -17,13 +17,14 @@ use olaria_core::config::settings::{AutoSave, ThemeChoice};
 use super::{Screen, Workspace, run::BuildKind};
 use crate::{
     actions::{
-        Build, Clean, CloseDocument, CloseSolution, ConfigurationManager, DecreaseScale,
-        ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch, ExplorerSyncActive, FindInFiles,
-        FindReferences, FormatDocument, GoToFile, IncreaseScale, ManagePackages,
-        ManageSolutionPackages, NewProject, NewTerminal, OpenFolder, OpenProject, Quit, Rebuild,
-        RenameSymbol, ReplaceInFiles, ResetScale, RunOutside, RunTests, Save, SaveAll, SendRequest,
-        SetAppScale, SetAutoSave, SetEditorZoom, SetMapWidth, SetScrollbarMode, SetShowWhitespace,
-        ShowGit, ShowGitRepository, ShowProblems, ShowTests, ToggleBracketColors,
+        Build, Clean, CloneRepository, CloseDocument, CloseSolution, ConfigurationManager,
+        DecreaseScale, ExplorerFilterOpen, ExplorerFilterPending, ExplorerSearch,
+        ExplorerSyncActive, FindInFiles, FindReferences, FormatDocument, GitFetch, GitPull,
+        GitPush, GitSync, GoToFile, IncreaseScale, ManagePackages, ManageSolutionPackages,
+        NewProject, NewTerminal, OpenFolder, OpenProject, Quit, Rebuild, RenameSymbol,
+        ReplaceInFiles, ResetScale, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
+        SetAutoSave, SetEditorZoom, SetMapWidth, SetScrollbarMode, SetShowWhitespace, ShowGit,
+        ShowGitRepository, ShowGitSettings, ShowProblems, ShowTests, ToggleBracketColors,
         ToggleBracketMatch, ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer,
         ToggleMapPreview, ToggleOutput, ToggleReferenceHighlight, ToggleScrollbarBreakpoints,
         ToggleScrollbarChanges, ToggleScrollbarCursor, ToggleScrollbarMarks, ToggleTrackActive,
@@ -121,6 +122,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &OpenProject, window, cx| {
                 this.pick_and_open(false, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CloneRepository, window, cx| {
+                this.show_clone(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| {
                 this.pick_and_open(true, window, cx);
@@ -350,6 +354,23 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ShowGitRepository, window, cx| {
                 if let Some(editor) = this.editor().cloned() {
                     editor.update(cx, |editor, cx| editor.show_git_repository(window, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowGitSettings, window, cx| {
+                if let Some(editor) = this.editor().cloned() {
+                    editor.update(cx, |editor, cx| editor.show_git_settings(window, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &GitFetch, window, cx| this.fetch(window, cx)))
+            .on_action(cx.listener(|this, _: &GitPull, window, cx| this.pull(window, cx)))
+            .on_action(cx.listener(|this, _: &GitPush, window, cx| {
+                if let Some(editor) = this.editor().cloned() {
+                    this.push(&editor, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &GitSync, window, cx| {
+                if let Some(editor) = this.editor().cloned() {
+                    this.sync(&editor, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowTests, window, cx| {

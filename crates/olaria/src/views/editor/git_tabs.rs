@@ -6,10 +6,12 @@ use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, Window,
     component::dock::{DockPlacement, panel_handle},
 };
-use olaria_core::vcs::git::{Branch, Repository, Stash, Status};
+use olaria_core::vcs::git::{Branch, Configuration, Repository, Stash, Status};
 
 use super::{DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent};
-use crate::views::git_repository::GitRepositoryPanel;
+use crate::views::{
+    connection::ConnectionView, git_repository::GitRepositoryPanel, git_settings::GitSettingsPanel,
+};
 
 /// The repository of the solution and what its branches and tags were when last read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +21,7 @@ pub struct GitSource {
     pub state: String,
     /// From [`Repository::index_state`]: what is staged.
     pub index: String,
+    pub configuration: Configuration,
 }
 
 impl EditorView {
@@ -44,6 +47,9 @@ impl EditorView {
                 panel.update(cx, |panel, cx| panel.load_index(cx));
             }
         }
+        let configuration = source.as_ref().map(|it| it.configuration.clone());
+        self.git_configuration = configuration.unwrap_or_default();
+        self.refresh_git_settings(cx);
         self.git_source = source;
         self.refresh_git_repository(cx);
         // The branch also shows in the status bar.
@@ -90,6 +96,55 @@ impl EditorView {
 
     pub fn close_git_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((panel, _)) = self.git_repository.take() {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+    }
+
+    /// Where what the server asks shows.
+    pub fn set_git_connection(
+        &mut self,
+        connection: Entity<ConnectionView>,
+        cx: &mut Context<Self>,
+    ) {
+        self.git.update(cx, |git, cx| git.set_connection(connection, cx));
+    }
+
+    pub fn git_settings(&self) -> Option<&Entity<GitSettingsPanel>> {
+        self.git_settings.as_ref().map(|(panel, _)| panel)
+    }
+
+    pub(super) fn refresh_git_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = &self.git_settings {
+            let (configuration, options) = (self.git_configuration.clone(), self.settings.git);
+            panel.update(cx, |panel, cx| panel.set(configuration, options, cx));
+        }
+    }
+
+    /// The tab with the remotes and the Git options.
+    pub fn show_git_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = match self.git_settings() {
+            Some(panel) => panel.clone(),
+            None => {
+                let git = self.git.clone();
+                let panel = cx.new(|cx| GitSettingsPanel::new(git, window, cx));
+                let subscription = cx.subscribe(&panel, |_, _, event: &GitEvent, cx| {
+                    cx.emit(EditorEvent::Git(event.clone()));
+                });
+                self.git_settings = Some((panel.clone(), subscription));
+                self.dock.update(cx, |dock, cx| {
+                    let handle = panel_handle(panel.clone());
+                    dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+                });
+                self.refresh_git_settings(cx);
+                panel
+            }
+        };
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel.focus_handle(cx).focus(window, cx);
+    }
+
+    pub fn close_git_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((panel, _)) = self.git_settings.take() {
             self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
         }
     }

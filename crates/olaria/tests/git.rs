@@ -5,6 +5,8 @@
 #[path = "git/changes.rs"]
 mod changes;
 mod common;
+#[path = "git/network.rs"]
+mod network;
 #[path = "git/repository.rs"]
 mod repository;
 
