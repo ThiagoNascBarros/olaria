@@ -81,6 +81,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.make_comparison(left, right, ignore_space, true, window, cx);
+    }
+
+    /// Compares and shows the tab. With `reveal` false, only updates a tab already showing
+    /// the same comparison, leaving the focus where it is.
+    fn make_comparison(
+        &mut self,
+        left: PathBuf,
+        right: PathBuf,
+        ignore_space: bool,
+        reveal: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.editor().cloned() else { return };
         let panels: Vec<_> = editor.read(cx).documents().cloned().collect();
         let texts = [unsaved_text(&panels, &left, cx), unsaved_text(&panels, &right, cx)];
@@ -98,8 +112,9 @@ impl Workspace {
             cx.update(|window, cx| match compared {
                 Ok(comparison) => {
                     editor
-                        .update(cx, |editor, cx| {
-                            editor.show_comparison(source, comparison, unsaved, window, cx);
+                        .update(cx, |editor, cx| match reveal {
+                            true => editor.show_comparison(source, comparison, unsaved, window, cx),
+                            false => editor.update_comparison(source, comparison, unsaved, cx),
                         })
                         .ok();
                 }
@@ -113,6 +128,16 @@ impl Workspace {
     pub(super) fn compare_with_saved(
         &mut self,
         panel: &Entity<DocumentPanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.make_saved_comparison(panel, true, window, cx);
+    }
+
+    fn make_saved_comparison(
+        &mut self,
+        panel: &Entity<DocumentPanel>,
+        reveal: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -132,8 +157,9 @@ impl Workspace {
             cx.update(|window, cx| match compared {
                 Ok(patch) => {
                     editor
-                        .update(cx, |editor, cx| {
-                            editor.show_diff(DiffSource::Disk(path), patch, window, cx);
+                        .update(cx, |editor, cx| match reveal {
+                            true => editor.show_diff(DiffSource::Disk(path), patch, window, cx),
+                            false => editor.update_diff(DiffSource::Disk(path), patch, cx),
                         })
                         .ok();
                 }
@@ -143,7 +169,8 @@ impl Workspace {
         }));
     }
 
-    /// After `path` was saved, the comparison on screen that uses it is made again.
+    /// After `path` was saved, the comparison on screen that uses it is made again, without
+    /// taking the focus from the editor.
     pub(super) fn recompare(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.editor().cloned() else { return };
         let Some(source) = editor.read(cx).diff().map(|panel| panel.read(cx).source().clone())
@@ -152,7 +179,7 @@ impl Workspace {
         };
         match source {
             DiffSource::Files { left, right, ignore_space } if left == path || right == path => {
-                self.compare_files(left, right, ignore_space, window, cx);
+                self.make_comparison(left, right, ignore_space, false, window, cx);
             }
             DiffSource::Disk(disk) if disk == path => {
                 let panel = editor
@@ -160,7 +187,7 @@ impl Workspace {
                     .documents()
                     .find(|panel| panel.read(cx).document().path() == path);
                 if let Some(panel) = panel.cloned() {
-                    self.compare_with_saved(&panel, window, cx);
+                    self.make_saved_comparison(&panel, false, window, cx);
                 }
             }
             _ => {}

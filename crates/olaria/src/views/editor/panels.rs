@@ -92,6 +92,23 @@ impl EditorView {
         self.show_panel(&panel, DockPlacement::Center, window, cx);
     }
 
+    /// Updates the comparison, if the tab still shows it, without bringing the tab forward.
+    pub fn update_comparison(
+        &mut self,
+        source: DiffSource,
+        comparison: olaria_core::vcs::git::Comparison,
+        unsaved: [bool; 2],
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.diff().cloned() {
+            panel.update(cx, |panel, cx| {
+                if *panel.source() == source {
+                    panel.show_comparison(source, comparison, unsaved, cx);
+                }
+            });
+        }
+    }
+
     fn diff_panel(
         &mut self,
         source: &DiffSource,
