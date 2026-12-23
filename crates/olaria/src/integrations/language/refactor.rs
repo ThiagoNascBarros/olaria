@@ -142,7 +142,8 @@ async fn in_own_file(
     let real = this
         .update(cx, |this, cx| {
             let panel = this.documents.get(path)?.panel.upgrade()?;
-            this.sync(path, &text);
+            this.send(path, &text);
+            this.drafting = Some(path.clone());
             Some(panel.read(cx).text(cx))
         })
         .ok()
@@ -151,6 +152,7 @@ async fn in_own_file(
     this.update(cx, |this, cx| {
         let open = this.documents.get(path).and_then(|open| open.panel.upgrade());
         let now = open.map_or(real, |panel| panel.read(cx).text(cx));
+        this.drafting = None;
         this.sync(path, &now);
     })
     .ok();
