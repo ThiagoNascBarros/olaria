@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CodeSnippets xmlns="http://schemas.microsoft.com/VisualStudio/2005/CodeSnippet">
+  <CodeSnippet Format="1.0.0">
+    <Header>
+      <Title>invoke</Title>
+      <Shortcut>invoke</Shortcut>
+      <Description>Disparar evento</Description>
+      <Author>Olaria</Author>
+      <SnippetTypes>
+        <SnippetType>Expansion</SnippetType>
+      </SnippetTypes>
+    </Header>
+    <Snippet>
+      <Declarations>
+        <Literal>
+          <ID>event</ID>
+          <ToolTip>Nome do evento</ToolTip>
+          <Default>MyEvent</Default>
+        </Literal>
+      </Declarations>
+      <Code Language="csharp"><![CDATA[$event$?.Invoke(this, System.EventArgs.Empty);$end$]]></Code>
+    </Snippet>
+  </CodeSnippet>
+</CodeSnippets>

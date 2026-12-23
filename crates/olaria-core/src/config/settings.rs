@@ -270,6 +270,11 @@ impl AppDirs {
         self.config.join("settings.json")
     }
 
+    /// The user's code snippets, one folder per language.
+    pub fn snippets_dir(&self) -> PathBuf {
+        self.config.join("snippets")
+    }
+
     /// The user's trash: next to Olaria's own data, in `$XDG_DATA_HOME/Trash`.
     pub fn trash(&self) -> crate::files::Trash {
         crate::files::Trash::new(self.data.parent().unwrap_or(&self.data).join("Trash"))

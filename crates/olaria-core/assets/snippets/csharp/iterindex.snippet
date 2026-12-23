@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CodeSnippets xmlns="http://schemas.microsoft.com/VisualStudio/2005/CodeSnippet">
+  <CodeSnippet Format="1.0.0">
+    <Header>
+      <Title>iterindex</Title>
+      <Shortcut>iterindex</Shortcut>
+      <Description>Iterador nomeado com indexador</Description>
+      <Author>Olaria</Author>
+      <SnippetTypes>
+        <SnippetType>Expansion</SnippetType>
+      </SnippetTypes>
+    </Header>
+    <Snippet>
+      <Declarations>
+        <Literal>
+          <ID>name</ID>
+          <ToolTip>Nome do iterador</ToolTip>
+          <Default>MyView</Default>
+        </Literal>
+        <Literal>
+          <ID>type</ID>
+          <ToolTip>Tipo dos itens</ToolTip>
+          <Default>ElementType</Default>
+        </Literal>
+      </Declarations>
+      <Code Language="csharp"><![CDATA[public $name$Iterator $name$
+{
+	get
+	{
+		return new $name$Iterator(this);
+	}
+}
+
+public class $name$Iterator
+{
+	readonly object outer;
+
+	public $name$Iterator(object outer)
+	{
+		this.outer = outer;
+	}
+
+	public System.Collections.Generic.IEnumerator<$type$> GetEnumerator()
+	{
+		throw new System.NotImplementedException();
+		yield return default($type$);
+		$end$
+	}
+}]]></Code>
+    </Snippet>
+  </CodeSnippet>
+</CodeSnippets>
