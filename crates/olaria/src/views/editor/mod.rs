@@ -41,6 +41,7 @@ mod parallel_stacks;
 mod peek;
 mod problems;
 mod profiler;
+mod pulls;
 mod quick_find;
 pub mod refactor_preview;
 pub mod refactoring;
@@ -284,6 +285,7 @@ pub struct EditorView {
     merges: Vec<(Entity<MergePanel>, Subscription)>,
     /// The comparison of two points of the history.
     range: Option<(Entity<ComparePanel>, Subscription)>,
+    pulls: pulls::Pulls,
     /// Leaves by itself when the time is up.
     reset_undo: Option<(ResetUndo, Rc<gpui_kit::Task<()>>)>,
     test_result: Entity<TestResultPanel>,
@@ -490,6 +492,7 @@ impl EditorView {
             diff: None,
             merges: Vec::new(),
             range: None,
+            pulls: pulls::Pulls::default(),
             reset_undo: None,
             test_result,
             response: None,

@@ -46,6 +46,8 @@ pub(super) struct GitState {
     pub(super) offers: Option<Option<ResetUndo>>,
     /// The command in progress may take away files that are open.
     pub(super) leaves_files: bool,
+    /// The operation in progress sends the branch.
+    pub(super) sends: bool,
     /// Files with changes, for the error list.
     pub(super) changed: std::collections::HashSet<std::path::PathBuf>,
     /// Periodic refresh, for what changes outside Olaria.
@@ -407,6 +409,9 @@ impl Workspace {
                 }
                 if std::mem::take(&mut this.git.leaves_files) {
                     this.close_missing(&editor, window, cx);
+                }
+                if std::mem::take(&mut this.git.sends) && saved && result.is_ok() {
+                    editor.update(cx, |editor, cx| editor.offer_pull(window, cx));
                 }
                 let explorer = editor.read(cx).explorer().clone();
                 explorer.update(cx, |explorer, cx| explorer.reload(cx));

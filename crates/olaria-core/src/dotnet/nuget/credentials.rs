@@ -2,35 +2,10 @@
 //! (libsecret: GNOME Keyring, KWallet), never in a `nuget.config`. `dotnet` receives them in the
 //! `NuGetPackageSourceCredentials_<fonte>` variable of its own process.
 
-use std::{
-    io::Write as _,
-    path::PathBuf,
-    process::{Command, Stdio},
-};
+use crate::support::keyring::SecretTool;
+pub use crate::support::keyring::{Credential, KeyringError as CredentialError};
 
 const SERVICE: &str = "olaria-nuget";
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct Credential {
-    pub username: String,
-    pub password: String,
-}
-
-impl std::fmt::Debug for Credential {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Credential").field("username", &self.username).finish_non_exhaustive()
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum CredentialError {
-    #[error(
-        "O secret-tool não está instalado. Instale o pacote libsecret-tools para guardar a senha no chaveiro."
-    )]
-    Missing,
-    #[error("O chaveiro recusou a senha: {0}")]
-    Refused(String),
-}
 
 /// The variable `dotnet` reads for the source `name`.
 pub fn variable_name(name: &str) -> String {
@@ -48,66 +23,23 @@ pub fn needs_credentials(output: &str) -> bool {
     ["401", "403", "Unauthorized", "Forbidden"].iter().any(|code| output.contains(code))
 }
 
-/// The system keyring through `secret-tool`.
-#[derive(Debug, Clone)]
-pub struct Keyring {
-    program: PathBuf,
-}
-
-impl Default for Keyring {
-    fn default() -> Self {
-        Self { program: "secret-tool".into() }
-    }
-}
+/// The passwords of the sources in the system keyring.
+#[derive(Debug, Clone, Default)]
+pub struct Keyring(SecretTool);
 
 impl Keyring {
-    pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into() }
+    pub fn new(program: impl Into<std::path::PathBuf>) -> Self {
+        Self(SecretTool::new(program))
     }
 
     pub fn store(&self, url: &str, credential: &Credential) -> Result<(), CredentialError> {
         let label = format!("Olaria NuGet {url}");
-        let mut child = Command::new(&self.program)
-            .args(["store", "--label", &label, "service", SERVICE, "source", url])
-            .args(["username", &credential.username])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|_| CredentialError::Missing)?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(credential.password.as_bytes())
-                .map_err(|e| CredentialError::Refused(e.to_string()))?;
-        }
-        let output =
-            child.wait_with_output().map_err(|e| CredentialError::Refused(e.to_string()))?;
-        match output.status.success() {
-            true => Ok(()),
-            false => Err(CredentialError::Refused(
-                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            )),
-        }
+        self.0.store(&label, &[("service", SERVICE), ("source", url)], credential)
     }
 
     /// The credential kept for `url`, if any.
     pub fn lookup(&self, url: &str) -> Option<Credential> {
-        let output = Command::new(&self.program)
-            .args(["search", "--unlock", "service", SERVICE, "source", url])
-            .stdin(Stdio::null())
-            .output()
-            .ok()
-            .filter(|output| output.status.success())?;
-        // `search` writes the attributes and the secret as "name = value" lines.
-        let text = String::from_utf8_lossy(&output.stdout).into_owned()
-            + &String::from_utf8_lossy(&output.stderr);
-        let value = |key: &str| {
-            text.lines().find_map(|line| {
-                let (name, value) = line.split_once(" = ")?;
-                (name.trim() == key).then(|| value.to_owned())
-            })
-        };
-        Some(Credential { username: value("attribute.username")?, password: value("secret")? })
+        self.0.lookup(&[("service", SERVICE), ("source", url)])
     }
 }
 

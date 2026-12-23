@@ -13,7 +13,7 @@ pub use commit_box::{AfterCommit, CommitRequest};
 pub use diff::DiffPanel;
 pub use merge::MergePanel;
 
-use std::{ops::Range, path::PathBuf};
+use std::{collections::HashSet, ops::Range, path::PathBuf};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
@@ -49,6 +49,7 @@ use crate::{
     views::{
         branch_picker::{BranchPicker, PickerPlace, branch_popover},
         connection::ConnectionView,
+        pull_requests::PullsPage,
     },
 };
 
@@ -127,6 +128,15 @@ pub enum GitEvent {
     },
     /// Lists what changed between two points of the history.
     Compare(GitRange),
+    /// The tab with the pull requests, at one of its pages.
+    ShowPulls(PullsPage),
+    /// Brings the branch of a pull request and checks it out. `branch` is `None` when it is in
+    /// someone else's repository.
+    CheckoutPull {
+        remote: String,
+        number: u64,
+        branch: Option<String>,
+    },
     /// With the message for the commit, for a merge.
     ContinueOperation(Operation, Option<String>),
     SkipStep(Operation),
@@ -229,6 +239,10 @@ pub struct GitPanel {
     connection: Option<Entity<ConnectionView>>,
     /// The last push was refused, because the server has more commits.
     rejected: bool,
+    /// The branch just sent, which may become a pull request.
+    pull_offer: Option<String>,
+    /// The branches "Agora não" was said about.
+    declined: HashSet<String>,
     new_repository: create::NewRepository,
     focus_handle: FocusHandle,
 }
@@ -281,6 +295,8 @@ impl GitPanel {
             selected: None,
             connection: None,
             rejected: false,
+            pull_offer: None,
+            declined: HashSet::new(),
             new_repository: Default::default(),
             focus_handle: cx.focus_handle(),
         }
@@ -326,6 +342,12 @@ impl GitPanel {
 
     pub fn set_connection(&mut self, connection: Entity<ConnectionView>, cx: &mut Context<Self>) {
         self.connection = Some(connection);
+        cx.notify();
+    }
+
+    /// Offers to create a pull request from a branch that was just sent.
+    pub fn offer_pull(&mut self, branch: String, cx: &mut Context<Self>) {
+        self.pull_offer = Some(branch).filter(|it| !self.declined.contains(it));
         cx.notify();
     }
 
@@ -614,6 +636,7 @@ impl Render for GitPanel {
                     .children(self.render_blocked(cx))
                     .children(self.render_operation(&status, cx))
                     .children(self.rejected.then(|| self.render_rejected(cx)))
+                    .children(self.render_pull_offer(cx))
                     .child(self.render_commit(&status, cx)),
             )
             .child(

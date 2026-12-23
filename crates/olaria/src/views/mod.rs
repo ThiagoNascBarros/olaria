@@ -15,6 +15,7 @@ pub mod menu_bar;
 pub mod new_item;
 pub mod new_project;
 pub mod project_properties;
+pub mod pull_requests;
 pub mod reference_manager;
 pub mod start;
 pub mod startup_projects;

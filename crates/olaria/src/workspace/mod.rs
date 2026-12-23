@@ -40,6 +40,7 @@ mod preferences;
 mod problems;
 mod project_actions;
 mod project_properties;
+mod pulls;
 mod refactor;
 mod rename;
 mod render;

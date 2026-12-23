@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 
 use super::{GitEvent, GitPanel};
-use crate::assets::AppIcon;
+use crate::{assets::AppIcon, views::pull_requests::PullsPage};
 
 /// Choices of "Criar repositório".
 pub(super) struct NewRepository {
@@ -142,5 +142,45 @@ impl GitPanel {
                             })),
                     ),
             )
+    }
+
+    /// Only while the branch that was sent is the current one.
+    pub(super) fn render_pull_offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let branch = self.pull_offer.clone()?;
+        if self.busy.is_some() || self.status()?.branch.as_ref() != Some(&branch) {
+            return None;
+        }
+        let text = format!("“{branch}” foi enviada.");
+        let create =
+            Button::new("offer-pull").primary().xsmall().label("Criar uma pull request").on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.pull_offer = None;
+                    cx.emit(GitEvent::ShowPulls(PullsPage::New));
+                    cx.notify();
+                }),
+            );
+        let decline = Button::new("decline-pull")
+            .ghost()
+            .xsmall()
+            .label("Agora não")
+            .accessibility_label("Não criar pull request agora")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.declined.extend(this.pull_offer.take());
+                cx.notify();
+            }));
+        let block = v_flex()
+            .p_2()
+            .gap_2()
+            .border_1()
+            .border_color(cx.theme().border)
+            .rounded(cx.theme().radius)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(Icon::new(AppIcon::BranchRequest).small().flex_none())
+                    .child(div().flex_1().min_w_0().child(text)),
+            )
+            .child(h_flex().gap_2().child(create).child(decline));
+        Some(block.into_any_element())
     }
 }

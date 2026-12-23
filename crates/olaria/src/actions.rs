@@ -50,6 +50,8 @@ actions!([
     ShowGit,
     ShowGitRepository,
     ShowGitSettings,
+    ShowPullRequests,
+    ShowAccounts,
     GitFetch,
     GitPull,
     GitPush,
