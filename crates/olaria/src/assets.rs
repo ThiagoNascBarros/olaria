@@ -168,6 +168,9 @@ app_icons! {
     ToggleAll => "toggle-multiple",
     Edit => "edit",
     Export => "arrow-export",
+    DataTrending => "data-trending",
+    Camera => "camera",
+    TopSpeed => "top-speed",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

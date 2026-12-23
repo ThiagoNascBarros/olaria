@@ -42,12 +42,7 @@ impl RoslynServer {
         dotnet: &Dotnet,
         on_line: &(dyn Fn(String) + Sync),
     ) -> Result<(), DotnetError> {
-        let parent = self.dir.parent().unwrap_or(&self.dir);
-        std::fs::create_dir_all(parent)?;
-        let arguments = ["tool", "install", PACKAGE, "--version", VERSION, "--tool-path"];
-        let mut arguments: Vec<_> = arguments.iter().map(std::ffi::OsString::from).collect();
-        arguments.push(self.dir.clone().into());
-        dotnet.run(&arguments, parent, on_line)
+        dotnet.install_tool(PACKAGE, VERSION, &self.dir, on_line)
     }
 
     pub fn command(&self, dotnet: &Dotnet, log_dir: &Path) -> Command {

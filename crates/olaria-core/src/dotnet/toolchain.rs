@@ -147,6 +147,22 @@ impl Dotnet {
         SdkVersion::parse(&text).ok_or_else(|| DotnetError::UnknownVersion(text.trim().to_owned()))
     }
 
+    /// Downloads a tool from NuGet to a folder of its own.
+    pub fn install_tool(
+        &self,
+        package: &str,
+        version: &str,
+        folder: &Path,
+        on_line: &(dyn Fn(String) + Sync),
+    ) -> Result<(), DotnetError> {
+        let parent = folder.parent().unwrap_or(folder);
+        std::fs::create_dir_all(parent)?;
+        let arguments = ["tool", "install", package, "--version", version, "--tool-path"];
+        let mut arguments: Vec<_> = arguments.iter().map(OsString::from).collect();
+        arguments.push(folder.into());
+        self.run(&arguments, parent, on_line)
+    }
+
     /// Runs `dotnet` and delivers each output line as soon as it arrives.
     ///
     /// `on_line` is called from two threads, one per stream, so that neither of them fills the

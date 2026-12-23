@@ -3,6 +3,7 @@
 pub mod bookmarks;
 pub mod data;
 pub mod debugger;
+pub mod diagnostics;
 pub mod language;
 pub mod snippets;
 
