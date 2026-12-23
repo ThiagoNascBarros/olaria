@@ -92,6 +92,7 @@ actions!([
     NextTab,
     PreviousTab,
     PreviousUsedTab,
+    ResetWindowLayout,
 ]);
 
 // "Espiar Definição" and the hierarchies (OLARIA-042).

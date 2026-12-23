@@ -8,7 +8,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        dock::{DockPlacement, PanelEvent, panel_handle},
+        dock::{DockPlacement, PanelEvent},
         h_flex,
         menu::{DropdownMenu as _, PopupMenuItem},
         scroll::ScrollableElement as _,
@@ -18,7 +18,10 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::diagnostics::heap::{readable_count, readable_size};
+use olaria_core::{
+    config::window_layout::Side,
+    diagnostics::heap::{readable_count, readable_size},
+};
 
 use super::{
     EditorView,
@@ -480,10 +483,7 @@ impl EditorView {
         let panel = open.unwrap_or_else(|| {
             let panel = cx.new(|cx| DiagnosticsPanel::new(self.diagnostics.clone(), cx));
             self.diagnostics_panel = Some(panel.downgrade());
-            self.dock.update(cx, |dock, cx| {
-                let handle = panel_handle(panel.clone());
-                dock.add_panel_view(handle, DockPlacement::Right, None, window, cx);
-            });
+            self.add_tool(&panel, "diagnostics", Side::Right, window, cx);
             panel
         });
         self.show_panel(&panel, DockPlacement::Right, window, cx);

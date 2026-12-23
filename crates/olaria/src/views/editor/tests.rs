@@ -336,11 +336,11 @@ impl BasePanel for TestsPanel {
 }
 
 impl Panel for TestsPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        match self.counts().1 {
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some(match self.counts().1 {
             0 => SharedString::from("Testes"),
             failed => format!("Testes ({failed})").into(),
-        }
+        })
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -510,8 +510,8 @@ impl BasePanel for TestResultPanel {
 }
 
 impl Panel for TestResultPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Resultado do teste"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Resultado do teste".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

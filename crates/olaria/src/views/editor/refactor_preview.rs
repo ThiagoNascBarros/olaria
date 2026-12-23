@@ -390,8 +390,8 @@ impl BasePanel for RefactorPreview {
 }
 
 impl Panel for RefactorPreview {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Visualizar alterações"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Visualizar alterações".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

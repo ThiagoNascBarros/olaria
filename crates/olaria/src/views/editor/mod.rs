@@ -17,6 +17,7 @@ mod diagnostics;
 mod document;
 mod explorer;
 mod find;
+mod floating;
 mod git;
 mod git_tabs;
 mod groups;
@@ -64,6 +65,8 @@ mod task_list;
 mod terminal;
 mod tests;
 mod threads;
+mod tool_bar;
+mod tool_windows;
 mod variables;
 mod view_panel;
 mod visualizer;
@@ -73,14 +76,13 @@ use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window,
-    component::dock::{
-        DockArea, DockEvent, DockLayout, DockPlacement, DockSkin, PanelId, PanelStyle, panel_handle,
-    },
+    component::dock::{DockArea, DockEvent, DockSkin, PanelId, PanelStyle},
 };
 use olaria_core::{
     config::{
         session::RunChoice,
         settings::{OpenSource, Settings, TabSettings},
+        window_layout::Side,
     },
     dotnet::solution::{DirEntry, Project, Solution},
     editing::{replace::ReplacePlan, search::SearchQuery},
@@ -132,14 +134,15 @@ pub use task_list::{ScopeContext, TaskColumn, TaskListPanel, TaskRow, TaskScope,
 pub use terminal::{TerminalCommand, TerminalEvent, TerminalPanel};
 pub use tests::{TestResultPanel, TestsEvent, TestsPanel};
 pub use threads::ThreadList;
+pub use tool_windows::{ToolCommand, ToolPlace};
 pub use variables::VariableTree;
 pub use view_panel::DocumentViewPanel;
 pub use visualizer::{ExportCsv, VisualizerPanel};
 
 use crate::{
     integrations::{debugger::Debugger, diagnostics::Diagnostics},
-    theme::ui_px,
     views::{
+        arrangement,
         git_repository::{ComparePanel, GitRepositoryPanel},
         git_settings::GitSettingsPanel,
     },
@@ -261,6 +264,9 @@ pub struct RunOptions {
     pub profiles: HashMap<PathBuf, Vec<String>>,
 }
 
+/// The name that every terminal keeps its place by.
+const TERMINAL: &str = "terminal";
+
 pub struct EditorView {
     solution: Solution,
     debugger: Entity<Debugger>,
@@ -269,6 +275,7 @@ pub struct EditorView {
     profiler: Option<(gpui_kit::WeakEntity<ProfilerPanel>, Subscription)>,
     debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
+    tool_windows: tool_windows::ToolWindows,
     explorer: Entity<ExplorerPanel>,
     output: Entity<OutputPanel>,
     find: Entity<FindPanel>,
@@ -448,30 +455,26 @@ impl EditorView {
         };
         let Some(skin) = skin else { unreachable!("DockSkin::new runs inside the constructor") };
         skin.set_panel_style(PanelStyle::TabBar, cx);
-        dock.update(cx, |dock, cx| {
-            let explorer = DockLayout::tabs()
-                .panel_view(panel_handle(explorer.clone()), cx)
-                .panel_view(panel_handle(git.clone()), cx)
-                .panel_view(panel_handle(tests.clone()), cx);
-            dock.set_dock(DockPlacement::Right, explorer, window, cx);
-            dock.set_dock_size(DockPlacement::Right, ui_px(320., cx), window, cx);
-            let output = DockLayout::tabs()
-                .panel_view(panel_handle(output.clone()), cx)
-                .panel_view(panel_handle(problems.clone()), cx)
-                .panel_view(panel_handle(find.clone()), cx)
-                .panel_view(panel_handle(test_result.clone()), cx);
-            dock.set_dock(DockPlacement::Bottom, output, window, cx);
-            dock.set_dock_size(DockPlacement::Bottom, ui_px(200., cx), window, cx);
-        });
+        let mut tool_windows = tool_windows::ToolWindows::default();
+        tool_windows.register(&explorer, "explorer", Side::Right);
+        tool_windows.register(&git, "git", Side::Right);
+        tool_windows.register(&tests, "tests", Side::Right);
+        tool_windows.register(&output, "output", Side::Bottom);
+        tool_windows.register(&problems, "problems", Side::Bottom);
+        tool_windows.register(&find, "find", Side::Bottom);
+        tool_windows.register(&test_result, "test-result", Side::Bottom);
+        let layout = arrangement::layout(cx);
+        dock.update(cx, |dock, cx| tool_windows.arrange(&layout, dock, window, cx));
 
         // Moving tabs between groups changes the layout that the session saves.
-        let layout = cx.subscribe(&dock, |_, _, event: &DockEvent, cx| {
+        let layout = cx.subscribe_in(&dock, window, |this, _, event: &DockEvent, window, cx| {
             if matches!(event, DockEvent::LayoutChanged) {
-                cx.notify();
+                this.dock_changed(window, cx);
             }
         });
         let [a, b, c, d, e, f, g] = subscriptions;
-        Self {
+        cx.on_release(|this, cx| this.close_all_floating(cx)).detach();
+        let mut this = Self {
             solution,
             debugger,
             diagnostics,
@@ -479,6 +482,7 @@ impl EditorView {
             profiler: None,
             debug_panels: Vec::new(),
             dock,
+            tool_windows,
             explorer,
             output,
             find,
@@ -527,7 +531,9 @@ impl EditorView {
             parallel_stacks: None,
             previews: Vec::new(),
             _subscriptions: [a, b, c, d, e, f, g, layout],
-        }
+        };
+        this.restore_floating(window, cx);
+        this
     }
 
     pub fn solution(&self) -> &Solution {

@@ -10,6 +10,7 @@ use olaria_core::editing::tab_order::{self, CloseScope, TabFlags};
 
 use super::{
     ApiEvent, ApiView, DocumentPanel, EditorEvent, EditorView, ExplorerCommand, Target, TargetKind,
+    ToolCommand,
     tab_menu::TabCommand,
     view_panel::{DocumentViewPanel, ViewEvent},
 };
@@ -233,6 +234,9 @@ impl EditorView {
 
     /// The panel isn't a document: closes it if it can be closed.
     fn close_other_panel(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_tool(panel) {
+            return self.tool_command(panel, ToolCommand::Hide, window, cx);
+        }
         if self.diff().is_some_and(|diff| PanelId::from(diff.entity_id()) == panel) {
             return self.close_diff(window, cx);
         }

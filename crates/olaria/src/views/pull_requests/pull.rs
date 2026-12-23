@@ -7,6 +7,7 @@ use gpui_kit::{
     component::{
         diff::DiffState,
         input::{Textarea, TextareaState},
+        resizable::{h_resizable, resizable_panel},
         tag::Tag,
     },
     prelude::FluentBuilder as _,
@@ -15,7 +16,13 @@ use gpui_kit::{
 use olaria_core::hosting::github::{EventKind, FileChange, PullDetails, Thread};
 
 use super::*;
-use crate::{theme::ui, views::editor::change_color};
+use crate::{
+    theme::ui,
+    views::{
+        arrangement::{pane, remember},
+        editor::change_color,
+    },
+};
 
 /// What the right side shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,12 +219,13 @@ impl PullsPanel {
             Shown::Conversation => self.render_conversation(open, details, cx),
             Shown::File(path) => self.render_review(open, details, path, cx),
         };
-        let body = h_flex()
-            .flex_1()
-            .min_h_0()
-            .items_start()
-            .child(self.render_files(open, details, cx))
-            .child(div().flex_1().min_w_0().h_full().child(page));
+        let files = pane("pull.files", 280., 160.0..600., cx);
+        let body = div().flex_1().min_h_0().child(
+            h_resizable("pull-panes")
+                .child(files.child(self.render_files(open, details, cx)))
+                .child(resizable_panel().child(div().size_full().child(page)))
+                .on_resize(remember([Some("pull.files"), None])),
+        );
         v_flex().size_full().child(bar).child(body).into_any_element()
     }
 
@@ -288,12 +296,8 @@ impl PullsPanel {
         let files: Vec<_> = files.collect();
         v_flex()
             .id("pull-files")
-            .flex_none()
-            .w(ui(280.))
-            .h_full()
+            .size_full()
             .overflow_y_scroll()
-            .border_r_1()
-            .border_color(cx.theme().border)
             .child(conversation)
             .child(title)
             .children(files)

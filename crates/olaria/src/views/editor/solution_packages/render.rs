@@ -10,6 +10,7 @@ use gpui_kit::{
         h_flex,
         input::Input,
         menu::{DropdownMenu as _, PopupMenuItem},
+        resizable::{h_resizable, resizable_panel},
         scroll::ScrollableElement as _,
         spinner::Spinner,
         v_flex,
@@ -23,6 +24,7 @@ use super::{SolutionPackagesEvent, SolutionPackagesPanel, SolutionTab};
 use crate::{
     assets::AppIcon,
     theme::{editor_background, ui},
+    views::arrangement::{pane, remember},
 };
 
 /// What a row of the list shows.
@@ -294,11 +296,7 @@ impl SolutionPackagesPanel {
             (true, _) => Some("Nenhum pacote instalado na solução.".into()),
         };
         v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .border_r_1()
-            .border_color(cx.theme().border)
+            .size_full()
             .children(toolbar)
             .children(
                 self.message
@@ -314,12 +312,18 @@ impl Render for SolutionPackagesPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match self.showing_sources {
             true => self.render_sources(cx).into_any_element(),
-            false => h_flex()
+            false => div()
                 .flex_1()
                 .min_h_0()
-                .items_start()
-                .child(self.render_list(cx))
-                .child(self.render_detail(cx))
+                .child(
+                    h_resizable("packages-panes")
+                        .child(resizable_panel().child(self.render_list(cx)))
+                        .child(
+                            pane("packages.detail", 440., 280.0..800., cx)
+                                .child(self.render_detail(cx)),
+                        )
+                        .on_resize(remember([None, Some("packages.detail")])),
+                )
                 .into_any_element(),
         };
         v_flex()

@@ -111,6 +111,8 @@ app_icons! {
     Send => "send",
     PlayCircle => "play-circle",
     PanelBottom => "panel-bottom",
+    PanelLeft => "panel-left",
+    PanelRight => "panel-right",
     Layer => "layer",
     Warning => "warning",
     CodeCs => "code-cs-rectangle",

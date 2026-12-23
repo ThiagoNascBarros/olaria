@@ -48,7 +48,7 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(900.), px(600.))),
+            window_min_size: Some(size(px(640.), px(480.))),
             window_decorations: Some(WindowDecorations::Client),
             app_id: Some("olaria".into()),
             ..TitleBar::window_options()

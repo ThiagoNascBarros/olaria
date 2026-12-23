@@ -4,9 +4,12 @@
 
 use gpui_kit::{
     AppContext as _, Context, Entity, Focusable as _, SharedString, Window,
-    component::dock::{DockPlacement, panel_handle},
+    component::dock::{DockPlacement, PanelId},
 };
-use olaria_core::language::{edit_plan::EditPlan, hierarchy::Item};
+use olaria_core::{
+    config::window_layout::Side,
+    language::{edit_plan::EditPlan, hierarchy::Item},
+};
 
 use super::{
     EditorEvent, EditorView,
@@ -23,9 +26,6 @@ pub(super) struct Marks {
     pub(super) bookmarks: Entity<BookmarksPanel>,
     pub(super) tasks: Entity<TaskListPanel>,
     pub(super) hierarchy: Entity<HierarchyPanel>,
-    bookmarks_docked: bool,
-    tasks_docked: bool,
-    hierarchy_docked: bool,
     refactor: Option<RefactorDock>,
     _subscriptions: [gpui_kit::Subscription; 4],
 }
@@ -62,19 +62,11 @@ impl Marks {
             // The session keeps the bookmarks, and it is saved when the editor changes.
             cx.observe(&store, |_, _, cx| cx.notify()),
         ];
-        Self {
-            store,
-            bookmarks,
-            tasks,
-            hierarchy,
-            bookmarks_docked: false,
-            tasks_docked: false,
-            hierarchy_docked: false,
-            refactor: None,
-            _subscriptions: subscriptions,
-        }
+        Self { store, bookmarks, tasks, hierarchy, refactor: None, _subscriptions: subscriptions }
     }
 }
+
+const REFACTOR_PREVIEW: &str = "refactor-preview";
 
 impl EditorView {
     pub fn bookmarks(&self) -> &Entity<BookmarkStore> {
@@ -92,19 +84,9 @@ impl EditorView {
     /// `Ctrl+K, Ctrl+W`: Exibir › Outras Janelas › Indicadores.
     pub fn show_bookmarks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let panel = self.marks.bookmarks.clone();
-        if !std::mem::replace(&mut self.marks.bookmarks_docked, true) {
-            self.dock.update(cx, |dock, cx| {
-                dock.add_panel_view(
-                    panel_handle(panel.clone()),
-                    DockPlacement::Bottom,
-                    None,
-                    window,
-                    cx,
-                );
-            });
-        }
+        self.add_tool(&panel, "bookmarks", Side::Bottom, window, cx);
         self.show_panel(&panel, DockPlacement::Bottom, window, cx);
-        panel.read(cx).focus_handle(cx).focus(window, cx);
+        self.focus_tool(&panel, window, cx);
     }
 
     pub fn hierarchy(&self) -> &Entity<HierarchyPanel> {
@@ -121,20 +103,10 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let panel = self.marks.hierarchy.clone();
-        if !std::mem::replace(&mut self.marks.hierarchy_docked, true) {
-            self.dock.update(cx, |dock, cx| {
-                dock.add_panel_view(
-                    panel_handle(panel.clone()),
-                    DockPlacement::Bottom,
-                    None,
-                    window,
-                    cx,
-                );
-            });
-        }
+        self.add_tool(&panel, "hierarchy", Side::Bottom, window, cx);
         self.show_panel(&panel, DockPlacement::Bottom, window, cx);
         panel.update(cx, |panel, cx| panel.show(item, types, lines, cx));
-        panel.read(cx).focus_handle(cx).focus(window, cx);
+        self.focus_tool(&panel, window, cx);
     }
 
     pub fn refactor_preview(&self) -> Option<&Entity<RefactorPreview>> {
@@ -162,25 +134,21 @@ impl EditorView {
         let subscription = cx.subscribe(&panel, |_, _, event: &RefactorPreviewEvent, cx| {
             cx.emit(EditorEvent::RefactorPreview(event.clone()));
         });
-        let was_open = self.dock.read(cx).is_dock_open(DockPlacement::Bottom);
-        self.dock.update(cx, |dock, cx| {
-            let handle = panel_handle(panel.clone());
-            dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
-        });
+        let was_open = self.is_side_open(REFACTOR_PREVIEW, Side::Bottom, cx);
+        self.add_tool(&panel, REFACTOR_PREVIEW, Side::Bottom, window, cx);
         self.show_panel(&panel, DockPlacement::Bottom, window, cx);
-        panel.read(cx).focus_handle(cx).focus(window, cx);
+        self.focus_tool(&panel, window, cx);
         self.marks.refactor = Some(RefactorDock { panel, was_open, _subscription: subscription });
     }
 
     /// The code gets the focus back.
     pub fn close_refactor_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dock) = self.marks.refactor.take() else { return };
-        self.dock.update(cx, |view, cx| {
-            view.remove_panel(dock.panel, window, cx);
-            if !dock.was_open && view.is_dock_open(DockPlacement::Bottom) {
-                view.toggle_dock(DockPlacement::Bottom, window, cx);
-            }
-        });
+        let id = PanelId::from(dock.panel.entity_id());
+        if !dock.was_open {
+            self.close_side_of(id, window, cx);
+        }
+        self.remove_tool(id, window, cx);
         if let Some(active) = self.active() {
             active.read(cx).focus_handle(cx).focus(window, cx);
         }
@@ -189,17 +157,7 @@ impl EditorView {
     /// `Ctrl+\, Ctrl+T`: Exibir › Lista de Tarefas.
     pub fn show_task_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let panel = self.marks.tasks.clone();
-        if !std::mem::replace(&mut self.marks.tasks_docked, true) {
-            self.dock.update(cx, |dock, cx| {
-                dock.add_panel_view(
-                    panel_handle(panel.clone()),
-                    DockPlacement::Bottom,
-                    None,
-                    window,
-                    cx,
-                );
-            });
-        }
+        self.add_tool(&panel, "task-list", Side::Bottom, window, cx);
         self.show_panel(&panel, DockPlacement::Bottom, window, cx);
     }
 }

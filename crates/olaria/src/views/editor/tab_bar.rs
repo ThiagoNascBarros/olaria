@@ -1,21 +1,22 @@
 //! The tab bar of the document groups, drawn by Olaria as in Visual Studio: pinned tabs on the
 //! left, the preview tab on the right in italics, tabs on several rows or down the side, and the
-//! tab's own menu. The side and bottom docks keep the GPUI Kit's bar.
+//! tab's own menu. The tool windows have the bar of [`super::tool_bar`].
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::base::ResizeHandleContext;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Render, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render, Role,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    WeakEntity, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
         dock::{
             BasePanelView, DockArea, DockAreaRenderer, DockContext, DockPlacement, DockSkin,
-            DragPanel, DropIndicator, NodeId, PanelHandle, PanelId, PanelState, TabGroupContext,
-            TabGroupRenderer,
+            DragPanel, DropIndicator, NodeId, PaneRef, PanelHandle, PanelId, PanelState,
+            TabGroupContext, TabGroupRenderer,
         },
         h_flex,
         menu::ContextMenuExt as _,
@@ -30,6 +31,7 @@ use super::{
     ApiBrowser, DiffPanel, DocumentPanel, EditorView, MergePanel, PackagesPanel,
     SolutionPackagesPanel,
     tab_menu::{TabCommand, TabMenuState, fill_tab_menu},
+    tool_bar::{ToolBar, fill_tool_menu},
     view_panel::DocumentViewPanel,
 };
 use crate::views::{editorconfig::EditorConfigPanel, project_properties::ProjectPropertiesPanel};
@@ -131,6 +133,8 @@ pub(super) struct TabInfo {
     /// Neither a document nor one of its views, like the diff tab.
     pub other: bool,
     pub closable: bool,
+    /// A tool window that was docked among the documents.
+    pub tool: bool,
 }
 
 impl TabInfo {
@@ -151,6 +155,7 @@ impl TabInfo {
                 project: tab.project,
                 other: false,
                 closable: true,
+                tool: false,
             };
         }
         if let Ok(view) = view.downcast::<DocumentViewPanel>() {
@@ -167,6 +172,7 @@ impl TabInfo {
                 project: source.tab().project,
                 other: false,
                 closable: true,
+                tool: false,
             };
         }
         let title = PanelHandle::of(panel)
@@ -187,6 +193,7 @@ impl TabInfo {
             other: true,
             // These answer that the dock must not close them by itself; the editor does.
             closable: panel.closable(cx) || is_tool_tab(&panel.view()),
+            tool: false,
         }
     }
 }
@@ -210,6 +217,25 @@ impl DocumentTabs {
             area.layout(DockPlacement::Center)
                 .is_some_and(|tree| tree.find_node(group.node()).is_some())
         })
+    }
+
+    /// The side a group of tools is at, and whether it is the first one there.
+    fn place(&self, group: &TabGroupContext, cx: &App) -> (DockPlacement, bool) {
+        let Some(area) = self.area.upgrade() else { return (DockPlacement::Right, false) };
+        let area = area.read(cx);
+        for placement in [DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
+            let Some(tree) = area.layout(placement) else { continue };
+            if tree.find_node(group.node()).is_some() {
+                let mut first = None;
+                tree.root().walk(&mut |node| {
+                    if matches!(node.kind(), PaneRef::Tabs { .. }) {
+                        first.get_or_insert(node.id());
+                    }
+                });
+                return (placement, first == Some(group.node()));
+            }
+        }
+        (DockPlacement::Right, false)
     }
 
     fn side(&self, group: &TabGroupContext, cx: &App) -> Option<TabPlacement> {
@@ -246,11 +272,22 @@ impl TabGroupRenderer for DocumentTabs {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        if !self.is_documents(group, cx) || group.panels().is_empty() {
+        if group.panels().is_empty() {
             return self.inner.render_tab_bar(group, window, cx);
         }
+        if !self.is_documents(group, cx) {
+            let (placement, is_first) = self.place(group, cx);
+            let (group, editor) = (Rc::new(group.clone()), self.editor.clone());
+            return ToolBar { group, editor, placement, is_first }.render(window, cx);
+        }
         let settings = self.tabs.get();
-        let tabs: Vec<_> = group.panels().iter().map(|panel| TabInfo::of(panel, cx)).collect();
+        let mut tabs: Vec<_> = group.panels().iter().map(|panel| TabInfo::of(panel, cx)).collect();
+        if let Some(editor) = self.editor.upgrade() {
+            for tab in &mut tabs {
+                tab.tool = editor.read(cx).is_tool(tab.id);
+                tab.closable |= tab.tool;
+            }
+        }
         let bar =
             Bar { group: Rc::new(group.clone()), tabs, settings, editor: self.editor.clone() };
         bar.render(cx)
@@ -272,6 +309,11 @@ impl TabGroupRenderer for DocumentTabs {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
+        // The pointer is over a guide, which shows its own place.
+        let is_guided = |editor: Entity<EditorView>| editor.read(cx).tool_windows.target.is_some();
+        if self.editor.upgrade().is_some_and(is_guided) {
+            return None;
+        }
         self.inner.render_drop_indicator(indicator, window, cx)
     }
 
@@ -294,7 +336,7 @@ struct Bar {
 }
 
 /// What follows the pointer while a tab is dragged.
-struct TabDragPreview(SharedString);
+pub(super) struct TabDragPreview(pub SharedString);
 
 impl Render for TabDragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -521,10 +563,11 @@ impl Bar {
                 }
             })
             .when_some(drag, |row, drag| {
-                let title = tab.title.clone();
+                let (title, dragging) = (tab.title.clone(), self.editor.clone());
                 row.on_drag(drag, move |drag, offset, window, cx| {
                     cx.stop_propagation();
                     drag.set_drag_offset(offset);
+                    dragging.update(cx, |editor, cx| editor.start_dragging(tab.id, cx)).ok();
                     // Moving the preview tab keeps it, as in Visual Studio.
                     promote_on_drag(window, cx);
                     let title = title.clone();
@@ -566,8 +609,9 @@ impl Bar {
                 (None, _) => row,
             })
             .test_support()
-            .context_menu(move |menu, window, cx| {
-                fill_tab_menu(menu, &menu_state, &editor, tab.id, window, cx)
+            .context_menu(move |menu, window, cx| match tab.tool {
+                true => fill_tool_menu(menu, tab.id, &editor, cx),
+                false => fill_tab_menu(menu, &menu_state, &editor, tab.id, window, cx),
             })
             .into_any_element()
     }

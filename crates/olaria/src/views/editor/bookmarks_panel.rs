@@ -411,8 +411,8 @@ impl BasePanel for BookmarksPanel {
 }
 
 impl Panel for BookmarksPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Indicadores"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Indicadores".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

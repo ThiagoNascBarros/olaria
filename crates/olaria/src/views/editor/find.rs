@@ -545,8 +545,8 @@ impl BasePanel for FindPanel {
 }
 
 impl Panel for FindPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Localizar"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Localizar".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

@@ -268,6 +268,16 @@ fn task_list_finds_comments_conflicts_and_new_tokens() {
     assert!(!ui.task_texts().iter().any(|text| text.contains("não é tarefa")));
     ui.shot("272-lista-de-tarefas");
 
+    // The columns take the width they are given, and the less useful one leaves a narrow window.
+    let divider = ui.bounds("Largura da coluna Arquivo").center();
+    let before = ui.bounds("Ordenar por Arquivo").left();
+    ui.drag_between(divider, divider - gpui_kit::point(gpui_kit::px(90.), gpui_kit::px(0.)));
+    assert!(before - ui.bounds("Ordenar por Arquivo").left() > gpui_kit::px(50.));
+    ui.resize(700., 800.);
+    assert!(ui.shows("Ordenar por Arquivo") && !ui.shows("Ordenar por Projeto"));
+    ui.shot("962-tarefas-estreita");
+    ui.resize(1440., 900.);
+
     // A new token, from the panel, scans the solution again.
     ui.click("Tokens");
     ui.with(|window, cx| window.input("REVISAR", cx));

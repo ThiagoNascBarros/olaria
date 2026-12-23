@@ -19,6 +19,7 @@ use gpui_kit::{
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
         input::{Input, InputEvent, InputState},
+        resizable::{h_resizable, resizable_panel},
         v_flex,
     },
     div,
@@ -32,6 +33,7 @@ use olaria_core::dotnet::csproj::{
 use crate::{
     assets::AppIcon,
     theme::{editor_background, ui},
+    views::arrangement::{pane, remember},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -331,9 +333,7 @@ impl ProjectPropertiesPanel {
         }
         v_flex()
             .id("properties-nav")
-            .flex_none()
-            .w(ui(200.))
-            .h_full()
+            .size_full()
             .p_1p5()
             .gap_0p5()
             .border_r_1()
@@ -494,12 +494,15 @@ impl Render for ProjectPropertiesPanel {
                 ),
             )
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_start()
-                    .child(self.render_nav(&visible, cx))
-                    .child(self.render_list(&visible, window, cx)),
+                div().flex_1().min_h_0().child(
+                    h_resizable("properties-panes")
+                        .child(
+                            pane("properties.nav", 200., 120.0..400., cx)
+                                .child(self.render_nav(&visible, cx)),
+                        )
+                        .child(resizable_panel().child(self.render_list(&visible, window, cx)))
+                        .on_resize(remember([Some("properties.nav"), None])),
+                ),
             )
     }
 }
