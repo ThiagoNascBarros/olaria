@@ -6,6 +6,8 @@
 mod branches;
 #[path = "git/changes.rs"]
 mod changes;
+#[path = "git/commit_actions.rs"]
+mod commit_actions;
 mod common;
 #[path = "git/file_history.rs"]
 mod file_history;

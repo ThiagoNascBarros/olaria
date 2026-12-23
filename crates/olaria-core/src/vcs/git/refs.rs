@@ -7,6 +7,8 @@ pub struct References {
     pub local: Vec<LocalBranch>,
     pub remote: Vec<RemoteBranch>,
     pub tags: Vec<Tag>,
+    /// The names of the servers, even the ones nothing was read from yet.
+    pub remotes: Vec<String>,
     /// The commit that is checked out; `None` before the first one.
     pub head: Option<String>,
 }
@@ -64,6 +66,7 @@ impl Repository {
         let remotes = self.run(["remote"])?;
         let remotes = String::from_utf8_lossy(&remotes);
         let mut references = parse(&String::from_utf8_lossy(&output), &remotes);
+        references.remotes = remotes.lines().map(str::to_owned).collect();
         references.head = self.head()?;
         Ok(references)
     }

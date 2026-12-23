@@ -10,15 +10,17 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
-        menu::{PopupMenu, PopupMenuItem},
+        menu::PopupMenu,
         v_flex,
     },
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::vcs::git::{Checkout, LocalBranch, References, check_branch_name};
+use olaria_core::vcs::git::{Checkout, LocalBranch, Range, References, check_branch_name};
 
-use super::{BranchRow, GitEvent, GitRepositoryPanel, NewBranchEvent, NewBranchForm};
+use super::{
+    BranchRow, GitEvent, GitRepositoryPanel, MenuItems, NewBranchEvent, NewBranchForm, fill_menu,
+};
 use crate::{
     assets::AppIcon,
     theme::{accents, ui},
@@ -31,11 +33,13 @@ pub(super) struct Renaming {
     _subscription: Subscription,
 }
 
-/// A branch waiting for the confirmation to be deleted.
+/// A branch or a tag waiting for the confirmation to be deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Deleting {
     Local(String),
     Remote { remote: String, name: String },
+    Tag(String),
+    RemoteTag { remote: String, name: String },
 }
 
 /// What an item of the menu does.
@@ -60,10 +64,7 @@ pub fn distance(branch: &LocalBranch) -> String {
 }
 
 /// The items for a row, `None` for a line between them.
-fn actions(
-    references: &References,
-    row: &BranchRow,
-) -> Vec<Option<(AppIcon, String, BranchAction)>> {
+fn actions(references: &References, row: &BranchRow) -> MenuItems<BranchAction> {
     use BranchAction::{Delete, Emit, New, Rename};
     let current = references.current().map(|it| it.name.clone());
     let join = |name: &str| {
@@ -82,6 +83,13 @@ fn actions(
             None,
         ])
     };
+    // What it brings, and not what the current one did meanwhile.
+    let compare = |name: &str| {
+        let from = current.clone()?;
+        let label = format!("Comparar com “{from}”");
+        let range = Range { from, to: Some(name.to_owned()), since_base: true };
+        Some([Some((AppIcon::BranchCompare, label, Emit(GitEvent::Compare(range)))), None])
+    };
     let checkout = |target| {
         Some((AppIcon::Checkmark, "Fazer checkout".to_owned(), Emit(GitEvent::Switch(target))))
     };
@@ -99,6 +107,7 @@ fn actions(
             }
             items.extend([new(&name), None]);
             if !branch.is_current {
+                items.extend(compare(&name).into_iter().flatten());
                 items.extend(join(&name).into_iter().flatten());
             }
             let same_name = references.remote.iter().find(|it| it.name == name);
@@ -132,6 +141,7 @@ fn actions(
             let (remote, name) = (branch.remote.clone(), branch.name.clone());
             let target = Checkout::Remote { remote: remote.clone(), name: name.clone() };
             items.extend([checkout(target), new(&branch.full_name()), None]);
+            items.extend(compare(&branch.full_name()).into_iter().flatten());
             items.extend(join(&branch.full_name()).into_iter().flatten());
             items.push(Some((
                 AppIcon::Delete,
@@ -141,7 +151,20 @@ fn actions(
         }
         BranchRow::Tag(index) => {
             let Some(tag) = references.tags.get(*index) else { return items };
-            items.extend([checkout(Checkout::Detached(tag.name.clone())), new(&tag.name)]);
+            let name = tag.name.clone();
+            items.extend([checkout(Checkout::Detached(name.clone())), new(&name), None]);
+            for remote in &references.remotes {
+                let push = GitEvent::PushTag { remote: remote.clone(), name: name.clone() };
+                items.push(Some((AppIcon::Send, format!("Enviar para {remote}"), Emit(push))));
+            }
+            let delete = Delete(Deleting::Tag(name.clone()));
+            items.push(Some((AppIcon::Delete, "Excluir local".into(), delete)));
+            for remote in &references.remotes {
+                let (remote, name) = (remote.clone(), name.clone());
+                let label = format!("Excluir de {remote}");
+                let delete = Delete(Deleting::RemoteTag { remote, name });
+                items.push(Some((AppIcon::Delete, label, delete)));
+            }
         }
     }
     items
@@ -154,29 +177,7 @@ impl GitRepositoryPanel {
         cx: &mut Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static + use<>
     {
-        let items = actions(&self.references, row);
-        let this = cx.weak_entity();
-        let is_busy = self.git.read(cx).is_busy();
-        move |menu, _, _| {
-            items.iter().fold(menu, |menu, item| match item {
-                None => menu.separator(),
-                Some((icon, label, action)) => {
-                    let (this, action) = (this.clone(), action.clone());
-                    menu.item(
-                        PopupMenuItem::new(label.clone())
-                            .icon(Icon::new(*icon))
-                            .disabled(is_busy)
-                            .on_click(move |_, window, cx| {
-                                // After the menu gives the focus back.
-                                let (this, action) = (this.clone(), action.clone());
-                                window.defer(cx, move |window, cx| {
-                                    this.update(cx, |this, cx| this.act(&action, window, cx)).ok();
-                                });
-                            }),
-                    )
-                }
-            })
-        }
+        fill_menu(self, actions(&self.references, row), Self::act, cx)
     }
 
     fn act(&mut self, action: &BranchAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -207,6 +208,7 @@ impl GitRepositoryPanel {
             }
             cx.notify();
         });
+        self.new_tag = None;
         self.new_branch = Some((form, subscription));
         cx.notify();
     }
@@ -291,12 +293,20 @@ impl GitRepositoryPanel {
                 format!("{name} tem commits que não estão em nenhuma outra branch.")
             }
             Deleting::Local(name) => format!("Excluir {name}?"),
+            Deleting::Tag(name) => format!("Excluir a marca {name} daqui?"),
             Deleting::Remote { remote, name } => format!("Excluir {name} de {remote}?"),
+            Deleting::RemoteTag { remote, name } => {
+                format!("Excluir a marca {name} de {remote}, para todos?")
+            }
         };
         let confirm = if is_unmerged { "Excluir mesmo assim" } else { "Excluir" };
+        let is_tag = matches!(deleting, Deleting::Tag(_) | Deleting::RemoteTag { .. });
+        let what = if is_tag { "marca" } else { "branch" };
         let event = match deleting {
             Deleting::Local(branch) => GitEvent::DeleteBranch { branch, force: is_unmerged },
             Deleting::Remote { remote, name } => GitEvent::DeleteRemoteBranch { remote, name },
+            Deleting::Tag(name) => GitEvent::DeleteTag(name),
+            Deleting::RemoteTag { remote, name } => GitEvent::DeleteRemoteTag { remote, name },
         };
         let is_busy = self.git.read(cx).is_busy();
         let buttons = h_flex()
@@ -306,16 +316,22 @@ impl GitRepositoryPanel {
                     .danger()
                     .xsmall()
                     .label(confirm)
-                    .accessibility_label("Confirmar exclusão da branch")
+                    .accessibility_label(format!("Confirmar exclusão da {what}"))
                     .loading(is_busy)
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(event.clone()))),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if is_tag {
+                            // Nothing else can be missing; the tags of a server are not read.
+                            this.deleting = None;
+                        }
+                        cx.emit(event.clone());
+                    })),
             )
             .child(
                 Button::new("keep-branch")
                     .ghost()
                     .xsmall()
                     .label("Cancelar")
-                    .accessibility_label("Manter a branch")
+                    .accessibility_label(format!("Manter a {what}"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.deleting = None;
                         cx.notify();
@@ -335,7 +351,30 @@ impl GitRepositoryPanel {
             Deleting::Remote { remote, name } => {
                 references.remote.iter().any(|it| it.remote == *remote && it.name == *name)
             }
+            Deleting::Tag(name) => references.tags.iter().any(|it| it.name == *name),
+            Deleting::RemoteTag { remote, .. } => references.remotes.contains(remote),
         });
+    }
+
+    /// Outside any branch, new commits are easy to lose.
+    pub(super) fn render_detached(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let status = self.git.read(cx).status()?;
+        let is_detached = self.references.head.is_some()
+            && self.references.current().is_none()
+            // A rebase is also outside until it ends.
+            && status.operation.is_none();
+        if !is_detached {
+            return None;
+        }
+        let warning = "Você está fora de uma branch: os commits novos não ficam em nenhuma.";
+        let create = Button::new("branch-here")
+            .outline()
+            .xsmall()
+            .label("Criar branch aqui")
+            .on_click(cx.listener(|this, _, window, cx| this.start_branch(None, window, cx)));
+        let text = div().id("detached").aria_label(warning).child(warning).test_support();
+        let block = v_flex().p_2().gap_1p5().bg(cx.theme().warning.opacity(0.12));
+        Some(block.child(text).child(h_flex().child(create)).into_any_element())
     }
 
     fn render_renaming(&self, renaming: &Renaming, cx: &mut Context<Self>) -> AnyElement {

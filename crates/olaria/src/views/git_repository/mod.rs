@@ -5,13 +5,17 @@
 mod bar;
 mod branch_actions;
 mod branches;
+mod commit_actions;
+mod compare;
 mod details;
 mod file;
 mod history;
 mod new_branch;
+mod new_tag;
 
 pub use branch_actions::distance;
 pub use branches::{BranchRow, branch_rows};
+pub use compare::ComparePanel;
 pub use file::FileHistory;
 pub use new_branch::{NewBranchEvent, NewBranchForm};
 
@@ -26,9 +30,10 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy, SharedString,
     Styled as _, Subscription, Task, UniformListScrollHandle, Window,
     component::{
-        ActiveTheme as _,
+        ActiveTheme as _, Icon,
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         input::{InputEvent, InputState},
+        menu::{PopupMenu, PopupMenuItem},
         resizable::{h_resizable, resizable_panel, v_resizable},
         v_flex,
     },
@@ -36,11 +41,12 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 use olaria_core::vcs::git::{
-    CommitDetails, GitError, Graph, GraphRow, LogEntry, LogMatch, LogQuery, LogScope, References,
-    Repository,
+    Commit, CommitDetails, GitError, Graph, GraphRow, LogEntry, LogMatch, LogQuery, LogScope,
+    References, Repository,
 };
 
 use crate::{
+    assets::AppIcon,
     theme::{editor_background, ui_px},
     views::editor::{GitEvent, GitPanel},
 };
@@ -118,6 +124,10 @@ pub struct GitRepositoryPanel {
     matches: Option<Vec<LogMatch>>,
     matching: HashSet<String>,
     selected: Option<String>,
+    /// The commits chosen with `Ctrl`, when there is more than one.
+    marked: HashSet<String>,
+    /// A commit waiting for the confirmation to go back to it.
+    resetting: Option<Commit>,
     details: Option<CommitDetails>,
     reading_details: Option<Task<()>>,
     file: Option<PathBuf>,
@@ -129,6 +139,7 @@ pub struct GitRepositoryPanel {
     branch_scroll: UniformListScrollHandle,
     /// "Nova branch" while it is open.
     new_branch: Option<(Entity<NewBranchForm>, Subscription)>,
+    new_tag: Option<(Entity<new_tag::NewTagForm>, Subscription)>,
     renaming: Option<branch_actions::Renaming>,
     deleting: Option<branch_actions::Deleting>,
     focus_handle: FocusHandle,
@@ -183,6 +194,8 @@ impl GitRepositoryPanel {
             matches: None,
             matching: HashSet::new(),
             selected: None,
+            marked: HashSet::new(),
+            resetting: None,
             details: None,
             reading_details: None,
             file: None,
@@ -192,6 +205,7 @@ impl GitRepositoryPanel {
             scroll: UniformListScrollHandle::new(),
             branch_scroll: UniformListScrollHandle::new(),
             new_branch: None,
+            new_tag: None,
             renaming: None,
             deleting: None,
             focus_handle: cx.focus_handle(),
@@ -436,6 +450,7 @@ impl GitRepositoryPanel {
         }
         let is_new = self.details.as_ref().is_none_or(|it| it.commit.hash != hash);
         self.selected = Some(hash.clone());
+        self.marked.clear();
         cx.notify();
         let Some(repository) = self.repository.clone().filter(|_| is_new) else { return };
         self.file = None;
@@ -456,6 +471,42 @@ impl GitRepositoryPanel {
 
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |search, cx| search.focus(window, cx));
+    }
+}
+
+/// The items of a menu, `None` for a line between them.
+type MenuItems<A> = Vec<Option<(AppIcon, String, A)>>;
+
+/// A menu whose items do something in the panel.
+fn fill_menu<A: Clone + 'static>(
+    panel: &GitRepositoryPanel,
+    items: MenuItems<A>,
+    act: fn(&mut GitRepositoryPanel, &A, &mut Window, &mut Context<GitRepositoryPanel>),
+    cx: &mut Context<GitRepositoryPanel>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static + use<A> {
+    let this = cx.weak_entity();
+    let is_busy = panel.git.read(cx).is_busy();
+    move |menu, window, _| {
+        // The kit stops at half of the window.
+        let menu = menu.max_h(window.viewport_size().height);
+        items.iter().fold(menu, |menu, item| match item {
+            None => menu.separator(),
+            Some((icon, label, action)) => {
+                let (this, action) = (this.clone(), action.clone());
+                menu.item(
+                    PopupMenuItem::new(label.clone())
+                        .icon(Icon::new(*icon))
+                        .disabled(is_busy)
+                        .on_click(move |_, window, cx| {
+                            // After the menu gives the focus back.
+                            let (this, action) = (this.clone(), action.clone());
+                            window.defer(cx, move |window, cx| {
+                                this.update(cx, |this, cx| act(this, &action, window, cx)).ok();
+                            });
+                        }),
+                )
+            }
+        })
     }
 }
 
@@ -563,6 +614,7 @@ impl Render for GitRepositoryPanel {
             .bg(editor_background(cx))
             .child(self.render_bar(cx))
             .children(self.render_file_bar(cx))
+            .children(self.render_resetting(cx))
             .children(self.problem.clone().map(|problem| {
                 div().flex_none().px_3().py_1().text_color(cx.theme().danger).child(problem)
             }))

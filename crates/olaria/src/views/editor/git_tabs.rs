@@ -58,6 +58,7 @@ impl EditorView {
             self.mark_conflicted(panel, cx);
         }
         self.refresh_git_repository(cx);
+        self.refresh_range(cx);
         // The branch also shows in the status bar.
         cx.notify();
     }

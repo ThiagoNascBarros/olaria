@@ -22,6 +22,7 @@ mod git_tabs;
 mod groups;
 pub mod guides;
 pub mod hierarchy;
+mod history_tools;
 mod hot_reload;
 mod immediate;
 mod layout;
@@ -110,6 +111,7 @@ pub use git::{
 pub use git_tabs::GitSource;
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};
+pub use history_tools::ResetUndo;
 pub use hot_reload::HotReloadNotice;
 pub use markdown_preview::MarkdownPreview;
 pub use modules::{ModuleList, RevealFile};
@@ -136,7 +138,10 @@ pub use visualizer::{ExportCsv, VisualizerPanel};
 use crate::{
     integrations::{debugger::Debugger, diagnostics::Diagnostics},
     theme::ui_px,
-    views::{git_repository::GitRepositoryPanel, git_settings::GitSettingsPanel},
+    views::{
+        git_repository::{ComparePanel, GitRepositoryPanel},
+        git_settings::GitSettingsPanel,
+    },
 };
 
 #[derive(Debug, Clone)]
@@ -277,6 +282,10 @@ pub struct EditorView {
     git_source: Option<GitSource>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
     merges: Vec<(Entity<MergePanel>, Subscription)>,
+    /// The comparison of two points of the history.
+    range: Option<(Entity<ComparePanel>, Subscription)>,
+    /// Leaves by itself when the time is up.
+    reset_undo: Option<(ResetUndo, Rc<gpui_kit::Task<()>>)>,
     test_result: Entity<TestResultPanel>,
     /// Created on the first request.
     response: Option<Entity<ResponsePanel>>,
@@ -480,6 +489,8 @@ impl EditorView {
             git_source: None,
             diff: None,
             merges: Vec::new(),
+            range: None,
+            reset_undo: None,
             test_result,
             response: None,
             language: SharedString::default(),

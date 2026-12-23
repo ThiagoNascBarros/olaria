@@ -47,11 +47,11 @@ impl Workspace {
                 });
             }
             GitEvent::Merge(name) => {
-                self.run_git("Mesclando...", true, window, cx, move |git| git.merge(&name));
+                self.run_joining("Mesclando...", window, cx, move |git| git.merge(&name));
             }
             GitEvent::Rebase(name) => {
                 self.git.leaves_files = true;
-                self.run_git("Rebaseando...", true, window, cx, move |git| git.rebase(&name));
+                self.run_joining("Rebaseando...", window, cx, move |git| git.rebase(&name));
             }
             GitEvent::ContinueOperation(operation, message) => {
                 self.run_git(COMMITTING, true, window, cx, move |git| {
@@ -67,7 +67,7 @@ impl Workspace {
                     git.abort_operation(&operation)
                 });
             }
-            _ => {}
+            event => self.on_history_event(event, window, cx),
         }
     }
 

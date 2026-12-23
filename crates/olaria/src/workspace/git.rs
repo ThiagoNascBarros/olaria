@@ -19,7 +19,7 @@ use super::{Workspace, notify_error};
 use crate::{
     dialogs::{Choice, Tone, ask},
     views::editor::{
-        AfterCommit, Blocked, CommitRequest, DiffSource, EditorView, GitEvent, GitSource,
+        AfterCommit, Blocked, CommitRequest, DiffSource, EditorView, GitEvent, GitSource, ResetUndo,
     },
 };
 
@@ -42,6 +42,8 @@ pub(super) struct GitState {
     pub(super) switching: Option<Checkout>,
     /// The file whose merge editor closes if the command in progress works.
     pub(super) merging: Option<PathBuf>,
+    /// What the status bar offers to undo if the command in progress works.
+    pub(super) offers: Option<Option<ResetUndo>>,
     /// The command in progress may take away files that are open.
     pub(super) leaves_files: bool,
     /// Files with changes, for the error list.
@@ -95,7 +97,14 @@ impl Snapshot {
 
 /// What the diff tab should show now, or `None` when it stays as it is.
 fn reload_diff(repository: &Repository, source: &DiffSource, status: &Status) -> Option<String> {
-    let DiffSource::Change(change, staged) = source else { return None };
+    let (change, staged) = match source {
+        DiffSource::Change(change, staged) => (change, staged),
+        // The other side is on disk.
+        DiffSource::Range(range, _) if range.to.is_none() => {
+            return load_diff(repository, source).ok();
+        }
+        _ => return None,
+    };
     let is_there = match staged {
         true => status.staged.contains(change),
         false => status.changes.contains(change),
@@ -113,6 +122,7 @@ fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, Git
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
         DiffSource::Stash(stash) => repository.stash_diff(stash),
         DiffSource::CommitFile(commit, change) => repository.commit_file_diff(&commit.hash, change),
+        DiffSource::Range(range, change) => repository.range_diff(range, change),
         // Autosave is what compares; nothing in the Git panel leads here.
         DiffSource::Disk(_) | DiffSource::Unmodified(_) | DiffSource::Files { .. } => {
             Ok(String::new())
@@ -391,6 +401,10 @@ impl Workspace {
                         editor.show_git(window, cx);
                     });
                 }
+                let offers = this.git.offers.take().filter(|_| saved && result.is_ok());
+                if let Some(undo) = offers {
+                    editor.update(cx, |editor, cx| editor.set_reset_undo(undo, cx));
+                }
                 if std::mem::take(&mut this.git.leaves_files) {
                     this.close_missing(&editor, window, cx);
                 }
@@ -406,6 +420,9 @@ impl Workspace {
                             (GitError::WouldOverwrite(files), Some(target)) => {
                                 let blocked = Some(Blocked { target, files });
                                 git.update(cx, |git, cx| git.set_blocked(blocked, cx));
+                                editor.update(cx, |editor, cx| editor.show_git(window, cx));
+                            }
+                            (GitError::Conflicts, _) => {
                                 editor.update(cx, |editor, cx| editor.show_git(window, cx));
                             }
                             (GitError::NotMerged(name), _) => {

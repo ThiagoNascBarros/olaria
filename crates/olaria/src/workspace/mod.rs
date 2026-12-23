@@ -23,6 +23,7 @@ mod file_history;
 mod files;
 mod git;
 mod go_to_all;
+mod history;
 mod hot_reload;
 mod language;
 mod language_options;
