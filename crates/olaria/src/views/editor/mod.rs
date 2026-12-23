@@ -13,6 +13,7 @@ mod layout;
 mod layout_state;
 mod mirror;
 mod multi_edit;
+mod outline;
 mod output;
 mod packages;
 mod panels;

@@ -175,6 +175,19 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ToggleTrailingWhitespace, window, cx| {
                 this.toggle_editor_option(|o| &mut o.highlight_trailing_whitespace, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &crate::actions::ToggleStickyScroll, window, cx| {
+                this.toggle_editor_option(|o| &mut o.sticky_scroll, window, cx);
+            }))
+            .on_action(cx.listener(
+                |this, _: &crate::actions::ToggleCollapseRegionsOnOpen, window, cx| {
+                    this.toggle_editor_option(|o| &mut o.collapse_regions_on_open, window, cx);
+                },
+            ))
+            .on_action(cx.listener(
+                |this, _: &crate::actions::ToggleCollapseUsingsOnOpen, window, cx| {
+                    this.toggle_editor_option(|o| &mut o.collapse_usings_on_open, window, cx);
+                },
+            ))
             .on_action(cx.listener(|this, _: &ToggleBracketColors, window, cx| {
                 this.toggle_editor_option(|o| &mut o.bracket_colors, window, cx);
             }))
