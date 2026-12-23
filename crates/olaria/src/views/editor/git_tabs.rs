@@ -1,14 +1,17 @@
 //! The Git panel and its tabs: the differences and "Repositório Git".
 
-use std::time::Duration;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Window,
+    App, AppContext as _, Context, Entity, Focusable as _, Window,
     component::dock::{DockPlacement, panel_handle},
 };
-use olaria_core::vcs::git::{Configuration, Repository, Stash, Status};
+use olaria_core::vcs::git::{Configuration, ConflictFile, Repository, Stash, Status};
 
-use super::{DiffPanel, DiffSource, EditorEvent, EditorView, GitEvent};
+use super::{DiffPanel, DiffSource, DocumentPanel, EditorEvent, EditorView, GitEvent, MergePanel};
 use crate::views::{
     connection::ConnectionView, git_repository::GitRepositoryPanel, git_settings::GitSettingsPanel,
 };
@@ -51,9 +54,26 @@ impl EditorView {
         self.git_configuration = configuration.unwrap_or_default();
         self.refresh_git_settings(cx);
         self.git_source = source;
+        for (panel, _) in &self.documents {
+            self.mark_conflicted(panel, cx);
+        }
         self.refresh_git_repository(cx);
+        self.refresh_range(cx);
+        self.refresh_pulls(cx);
         // The branch also shows in the status bar.
         cx.notify();
+    }
+
+    /// Says in the tab of a file that it has conflicts.
+    pub(super) fn mark_conflicted(&self, panel: &Entity<DocumentPanel>, cx: &mut App) {
+        let path = panel.read(cx).document().path().to_path_buf();
+        let root = self.git_source.as_ref().map(|source| source.repository.root());
+        let relative = root.and_then(|root| path.strip_prefix(root).ok());
+        let status = self.git.read(cx).status();
+        let is_conflicted = relative.zip(status).is_some_and(|(path, status)| {
+            status.conflicts.iter().any(|change| change.path == path)
+        });
+        panel.update(cx, |panel, cx| panel.set_conflicted(is_conflicted, cx));
     }
 
     fn refresh_git_repository(&mut self, cx: &mut Context<Self>) {
@@ -229,6 +249,60 @@ impl EditorView {
 
     pub fn close_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((panel, _)) = self.diff.take() {
+            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+        }
+    }
+
+    pub fn merges(&self) -> impl Iterator<Item = &Entity<MergePanel>> {
+        self.merges.iter().map(|(panel, _)| panel)
+    }
+
+    /// The files whose merge was not accepted yet.
+    pub fn changed_merges(&self, cx: &App) -> Vec<String> {
+        let merges = self.merges().map(|panel| panel.read(cx));
+        merges.filter(|panel| panel.is_changed()).map(MergePanel::name).collect()
+    }
+
+    /// Brings the merge editor of a file forward, if it is open.
+    pub fn activate_merge(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let open = self.merges().find(|panel| panel.read(cx).path() == path).cloned();
+        if let Some(panel) = &open {
+            self.show_panel(panel, DockPlacement::Center, window, cx);
+            panel.focus_handle(cx).focus(window, cx);
+        }
+        open.is_some()
+    }
+
+    pub fn show_merge(
+        &mut self,
+        path: PathBuf,
+        conflict: ConflictFile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.activate_merge(&path, window, cx) {
+            return;
+        }
+        let panel = cx.new(|cx| MergePanel::new(path.clone(), conflict, window, cx));
+        let subscription = cx.subscribe(&panel, |_, _, event: &GitEvent, cx| {
+            cx.emit(EditorEvent::Git(event.clone()));
+        });
+        self.merges.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            dock.add_panel_view(panel_handle(panel), DockPlacement::Center, None, window, cx);
+        });
+        self.activate_merge(&path, window, cx);
+    }
+
+    pub fn close_merge(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let place = self.merges().position(|panel| panel.read(cx).path() == path);
+        if let Some(place) = place {
+            let (panel, _) = self.merges.remove(place);
             self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
         }
     }

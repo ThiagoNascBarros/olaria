@@ -15,7 +15,7 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
 };
-use olaria_core::vcs::git::{Block, ChangeKind, Comparison, blocks, count_changes};
+use olaria_core::vcs::git::{Block, Comparison, blocks, count_changes};
 
 use super::{DiffSource, GitEvent};
 use crate::{
@@ -54,12 +54,8 @@ impl DiffPanel {
             DiffState::new([], cx).with_mode(DiffMode::Split).with_context_lines(Some(3))
         });
         let subscription = cx.subscribe(&state, |_, _, event: &DiffEvent, cx| {
-            let shows_on_bar = matches!(
-                event,
-                DiffEvent::ConflictResolved(..)
-                    | DiffEvent::SelectionChanged(_)
-                    | DiffEvent::SelectionEnded(_)
-            );
+            let shows_on_bar =
+                matches!(event, DiffEvent::SelectionChanged(_) | DiffEvent::SelectionEnded(_));
             if shows_on_bar {
                 cx.notify();
             }
@@ -86,10 +82,6 @@ impl DiffPanel {
     /// Number of files on screen, for tests.
     pub fn file_count(&self, cx: &App) -> usize {
         self.state.read(cx).files().len()
-    }
-
-    fn is_conflict(&self) -> bool {
-        matches!(&self.source, DiffSource::Change(change, _) if change.kind == ChangeKind::Conflicted)
     }
 
     /// Shows the comparison of two files: the patch, or why there is none.
@@ -132,7 +124,7 @@ impl DiffPanel {
         self.state.read(cx).mode()
     }
 
-    /// Shows something else. `text` is a patch, or the whole file when there are conflicts.
+    /// Shows something else. `text` is a patch.
     pub fn show(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
         if self.loaded && source == self.source && text == self.patch {
             return;
@@ -142,15 +134,9 @@ impl DiffPanel {
             self.unsaved = [false; 2];
         }
         self.source = source;
-        let parsed = match &self.source {
-            DiffSource::Change(change, _) if change.kind == ChangeKind::Conflicted => {
-                DiffFile::parse_conflicts(change.path.display().to_string(), &text)
-                    .map(|file| vec![file])
-            }
-            _ => DiffFile::parse(&text),
-        };
+        let parsed = DiffFile::parse(&text);
         self.blocks = match &self.source {
-            DiffSource::Change(change, _) if change.kind != ChangeKind::Conflicted => blocks(&text),
+            DiffSource::Change(..) => blocks(&text),
             _ => Vec::new(),
         };
         self.discarding = None;
@@ -175,13 +161,17 @@ impl DiffPanel {
         match &self.source {
             DiffSource::Change(change, _) => {
                 let name = change.path.file_name().unwrap_or_default().to_string_lossy();
-                let what = if self.is_conflict() { "conflitos" } else { "alterações" };
-                format!("{name} ({what})")
+                format!("{name} (alterações)")
             }
             DiffSource::Commit(commit) => format!("Commit {}", commit.short_hash()),
             DiffSource::CommitFile(commit, change) => {
                 let name = change.path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name} ({})", commit.short_hash())
+            }
+            DiffSource::Range(range, change) => {
+                let name = change.path.file_name().unwrap_or_default().to_string_lossy();
+                let (from, to) = range.names();
+                format!("{name} ({from} ↔ {to})")
             }
             DiffSource::Stash(stash) => format!("Guardado: {}", stash.message),
             DiffSource::Disk(path) => {
@@ -345,19 +335,16 @@ impl DiffPanel {
             DiffSource::CommitFile(commit, change) => {
                 format!("{}: {}, por {}", change.path.display(), commit.subject, commit.author)
             }
+            DiffSource::Range(range, change) => {
+                let (from, to) = range.names();
+                format!("{}: de {from} para {to}", change.path.display())
+            }
             DiffSource::Stash(stash) => format!("{}, em {}", stash.message, stash.branch),
             DiffSource::Disk(_) => "À esquerda, o disco; à direita, a sua edição".to_owned(),
             DiffSource::Unmodified(_) => {
                 "À esquerda, o último commit; à direita, a sua edição".to_owned()
             }
             DiffSource::Files { .. } => String::new(),
-        };
-        let resolved = match &self.source {
-            DiffSource::Change(change, _) if self.is_conflict() => {
-                let text = self.state.read(cx).resolved_text(&change.path.display().to_string());
-                Some((change.path.clone(), text))
-            }
-            _ => None,
         };
         h_flex()
             .flex_none()
@@ -374,41 +361,21 @@ impl DiffPanel {
                     .text_color(cx.theme().muted_foreground)
                     .child(description),
             )
-            .map(|bar| match resolved {
-                Some((path, text)) => bar.child(
-                    Button::new("resolve")
-                        .primary()
-                        .small()
-                        .label("Salvar resolução")
-                        .tooltip("Escolha um lado em cada conflito")
-                        .disabled(text.is_none())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(text) = text.clone() {
-                                cx.emit(GitEvent::Resolve {
-                                    path: path.clone(),
-                                    original: this.patch.clone(),
-                                    resolved: text,
-                                });
-                            }
-                        })),
-                ),
-                None => bar
-                    .children(selection)
-                    .child(
-                        Toggle::new("split")
-                            .small()
-                            .label("Lado a lado")
-                            .checked(is_split)
-                            .on_click(set_mode(DiffMode::Split)),
-                    )
-                    .child(
-                        Toggle::new("unified")
-                            .small()
-                            .label("Em linha")
-                            .checked(!is_split)
-                            .on_click(set_mode(DiffMode::Unified)),
-                    ),
-            })
+            .children(selection)
+            .child(
+                Toggle::new("split")
+                    .small()
+                    .label("Lado a lado")
+                    .checked(is_split)
+                    .on_click(set_mode(DiffMode::Split)),
+            )
+            .child(
+                Toggle::new("unified")
+                    .small()
+                    .label("Em linha")
+                    .checked(!is_split)
+                    .on_click(set_mode(DiffMode::Unified)),
+            )
     }
 }
 

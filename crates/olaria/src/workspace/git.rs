@@ -19,7 +19,7 @@ use super::{Workspace, notify_error};
 use crate::{
     dialogs::{Choice, Tone, ask},
     views::editor::{
-        AfterCommit, Blocked, CommitRequest, DiffSource, EditorView, GitEvent, GitSource,
+        AfterCommit, Blocked, CommitRequest, DiffSource, EditorView, GitEvent, GitSource, ResetUndo,
     },
 };
 
@@ -40,8 +40,14 @@ pub(super) struct GitState {
     then: Option<AfterCommit>,
     /// Where the checkout in progress goes.
     pub(super) switching: Option<Checkout>,
+    /// The file whose merge editor closes if the command in progress works.
+    pub(super) merging: Option<PathBuf>,
+    /// What the status bar offers to undo if the command in progress works.
+    pub(super) offers: Option<Option<ResetUndo>>,
     /// The command in progress may take away files that are open.
     pub(super) leaves_files: bool,
+    /// The operation in progress sends the branch.
+    pub(super) sends: bool,
     /// Files with changes, for the error list.
     pub(super) changed: std::collections::HashSet<std::path::PathBuf>,
     /// Periodic refresh, for what changes outside Olaria.
@@ -93,28 +99,32 @@ impl Snapshot {
 
 /// What the diff tab should show now, or `None` when it stays as it is.
 fn reload_diff(repository: &Repository, source: &DiffSource, status: &Status) -> Option<String> {
-    let DiffSource::Change(change, staged) = source else { return None };
+    let (change, staged) = match source {
+        DiffSource::Change(change, staged) => (change, staged),
+        // The other side is on disk.
+        DiffSource::Range(range, _) if range.to.is_none() => {
+            return load_diff(repository, source).ok();
+        }
+        _ => return None,
+    };
     let is_there = match staged {
         true => status.staged.contains(change),
-        false => status.changes.contains(change) || status.conflicts.contains(change),
+        false => status.changes.contains(change),
     };
     match is_there {
         true => load_diff(repository, source).ok(),
         // Nothing left of it: committed, staged whole or discarded.
-        false if change.kind != ChangeKind::Conflicted => Some(String::new()),
-        false => None,
+        false => Some(String::new()),
     }
 }
 
 fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, GitError> {
     match source {
-        DiffSource::Change(change, _) if change.kind == ChangeKind::Conflicted => {
-            repository.read_conflict(&change.path)
-        }
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
         DiffSource::Stash(stash) => repository.stash_diff(stash),
         DiffSource::CommitFile(commit, change) => repository.commit_file_diff(&commit.hash, change),
+        DiffSource::Range(range, change) => repository.range_diff(range, change),
         // Autosave is what compares; nothing in the Git panel leads here.
         DiffSource::Disk(_) | DiffSource::Unmodified(_) | DiffSource::Files { .. } => {
             Ok(String::new())
@@ -271,9 +281,29 @@ impl Workspace {
                     self.open_file(editor, path, None, window, cx);
                 }
             }
-            GitEvent::Resolve { path, original, resolved } => {
-                self.run_git("Salvando...", false, window, cx, move |git| {
-                    git.resolve(&path, &original, &resolved)
+            GitEvent::OpenMerge(path) => self.open_merge(editor, path, window, cx),
+            GitEvent::CloseMerge(path) => {
+                editor.update(cx, |editor, cx| editor.close_merge(&path, window, cx));
+            }
+            GitEvent::AcceptMerge { path, document, text, solved } => {
+                self.finish_merge("Salvando...", path, window, cx, move |git, path| {
+                    git.save_merge(path, *document, &text, solved)
+                });
+            }
+            GitEvent::TakeSide(path, side) => {
+                self.finish_merge("Resolvendo...", path, window, cx, move |git, path| {
+                    git.take_side(path, side)
+                });
+            }
+            GitEvent::KeepFile(path) => {
+                self.finish_merge("Resolvendo...", path, window, cx, |git, path| {
+                    git.stage(&[path.to_path_buf()])
+                });
+            }
+            GitEvent::DeleteFile(path) => {
+                self.git.leaves_files = true;
+                self.finish_merge("Resolvendo...", path, window, cx, |git, path| {
+                    git.delete_conflicted(path)
                 });
             }
             GitEvent::ShowCommitDetails(hash) => editor.update(cx, |editor, cx| {
@@ -365,8 +395,23 @@ impl Workspace {
                     }
                 });
                 let switching = this.git.switching.take();
+                let merged = this.git.merging.take().filter(|_| saved && result.is_ok());
+                if let Some(path) = merged {
+                    editor.update(cx, |editor, cx| {
+                        editor.close_merge(&path, window, cx);
+                        // What comes next is there: another conflict, or finishing.
+                        editor.show_git(window, cx);
+                    });
+                }
+                let offers = this.git.offers.take().filter(|_| saved && result.is_ok());
+                if let Some(undo) = offers {
+                    editor.update(cx, |editor, cx| editor.set_reset_undo(undo, cx));
+                }
                 if std::mem::take(&mut this.git.leaves_files) {
                     this.close_missing(&editor, window, cx);
+                }
+                if std::mem::take(&mut this.git.sends) && saved && result.is_ok() {
+                    editor.update(cx, |editor, cx| editor.offer_pull(window, cx));
                 }
                 let explorer = editor.read(cx).explorer().clone();
                 explorer.update(cx, |explorer, cx| explorer.reload(cx));
@@ -380,6 +425,9 @@ impl Workspace {
                             (GitError::WouldOverwrite(files), Some(target)) => {
                                 let blocked = Some(Blocked { target, files });
                                 git.update(cx, |git, cx| git.set_blocked(blocked, cx));
+                                editor.update(cx, |editor, cx| editor.show_git(window, cx));
+                            }
+                            (GitError::Conflicts, _) => {
                                 editor.update(cx, |editor, cx| editor.show_git(window, cx));
                             }
                             (GitError::NotMerged(name), _) => {

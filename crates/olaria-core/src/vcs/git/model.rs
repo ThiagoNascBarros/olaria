@@ -10,6 +10,9 @@ pub enum GitError {
     NotFound,
     #[error("{0}")]
     Failed(String),
+    /// A command stopped halfway.
+    #[error("Há conflitos para resolver.")]
+    Conflicts,
     /// A push that would lose commits of the server.
     #[error("O remoto tem commits que você não tem.")]
     Rejected,

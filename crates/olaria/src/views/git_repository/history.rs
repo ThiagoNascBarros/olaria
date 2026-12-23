@@ -4,11 +4,11 @@ use std::ops::Range;
 
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, PathBuilder, Pixels, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, canvas,
+    KeyDownEvent, MouseButton, ParentElement as _, PathBuilder, Pixels,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, canvas,
     component::{
-        ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, scroll::ScrollableElement as _,
-        v_flex,
+        ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, menu::ContextMenuExt as _,
+        scroll::ScrollableElement as _, v_flex,
     },
     div, point,
     prelude::FluentBuilder as _,
@@ -193,7 +193,9 @@ impl GitRepositoryPanel {
     ) -> AnyElement {
         let commit = &entry.commit;
         let hash = commit.hash.clone();
-        let is_selected = self.selected.as_ref() == Some(&hash);
+        let is_selected = self.is_chosen(&hash);
+        let menu = self.commit_menu(commit, cx);
+        let clicked = hash.clone();
         // The lines of the graph stay whole: they tie together what was found.
         let is_dimmed = self.matches.is_some() && !self.matching.contains(&hash);
         let opacity = if is_dimmed { 0.4 } else { 1. };
@@ -262,14 +264,26 @@ impl GitRepositoryPanel {
                     .font_family(cx.theme().mono_font_family.clone())
                     .child(commit.short_hash().to_owned()),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| {
+                    if !this.is_chosen(&clicked) {
+                        this.select(clicked.clone(), cx);
+                    }
+                }),
+            )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.focus_handle.focus(window, cx);
+                if event.modifiers().control {
+                    return this.toggle_mark(&hash, cx);
+                }
                 this.select(hash.clone(), cx);
                 if event.click_count() == 2 {
                     this.compare_with_previous(cx);
                 }
             }))
             .test_support()
+            .context_menu(menu)
             .into_any_element()
     }
 }

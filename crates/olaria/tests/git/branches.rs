@@ -7,7 +7,7 @@ use olaria_core::vcs::git::OperationKind;
 
 use super::{PROGRAM, Ui, git, open_repository};
 
-fn commit(home: &Path, file: &str, text: &str, message: &str) {
+pub fn commit(home: &Path, file: &str, text: &str, message: &str) {
     fs::write(home.join(file), text).unwrap();
     git(home, &["add", "."]);
     git(home, &["commit", "-qm", message]);

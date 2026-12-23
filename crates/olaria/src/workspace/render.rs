@@ -23,19 +23,21 @@ use crate::{
         GitPush, GitSync, GoToFile, IncreaseScale, ManagePackages, ManageSolutionPackages,
         NewProject, NewTerminal, OpenFolder, OpenProject, Quit, Rebuild, RenameSymbol,
         ReplaceInFiles, ResetScale, RunOutside, RunTests, Save, SaveAll, SendRequest, SetAppScale,
-        SetAutoSave, SetEditorZoom, SetMapWidth, SetScrollbarMode, SetShowWhitespace, ShowGit,
-        ShowGitRepository, ShowGitSettings, ShowProblems, ShowTests, ToggleBracketColors,
-        ToggleBracketMatch, ToggleColumnGuide, ToggleDefaultWordWrap, ToggleExplorer,
-        ToggleMapPreview, ToggleOutput, ToggleReferenceHighlight, ToggleScrollbarBreakpoints,
-        ToggleScrollbarChanges, ToggleScrollbarCursor, ToggleScrollbarMarks, ToggleTrackActive,
-        ToggleTrailingWhitespace, ToggleWhitespace, ToggleWrapGlyphs, UndoReplaceInFiles,
-        UseDarkTheme, UseLightTheme, UseSystemTheme, ZoomEditorIn, ZoomEditorOut,
+        SetAutoSave, SetEditorZoom, SetMapWidth, SetScrollbarMode, SetShowWhitespace, ShowAccounts,
+        ShowGit, ShowGitRepository, ShowGitSettings, ShowProblems, ShowPullRequests, ShowTests,
+        ToggleBracketColors, ToggleBracketMatch, ToggleColumnGuide, ToggleDefaultWordWrap,
+        ToggleExplorer, ToggleMapPreview, ToggleOutput, ToggleReferenceHighlight,
+        ToggleScrollbarBreakpoints, ToggleScrollbarChanges, ToggleScrollbarCursor,
+        ToggleScrollbarMarks, ToggleTrackActive, ToggleTrailingWhitespace, ToggleWhitespace,
+        ToggleWrapGlyphs, UndoReplaceInFiles, UseDarkTheme, UseLightTheme, UseSystemTheme,
+        ZoomEditorIn, ZoomEditorOut,
     },
     assets::AppIcon,
     theme::ui,
     views::{
         editor::{DocumentTab, Only},
         logo,
+        pull_requests::PullsPage,
     },
 };
 
@@ -366,6 +368,12 @@ impl Workspace {
                 if let Some(editor) = this.editor().cloned() {
                     editor.update(cx, |editor, cx| editor.show_git_settings(window, cx));
                 }
+            }))
+            .on_action(cx.listener(|this, _: &ShowPullRequests, window, cx| {
+                this.show_pulls(PullsPage::List, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowAccounts, window, cx| {
+                this.show_pulls(PullsPage::Account, window, cx);
             }))
             .on_action(cx.listener(|this, _: &GitFetch, window, cx| this.fetch(window, cx)))
             .on_action(cx.listener(|this, _: &GitPull, window, cx| this.pull(window, cx)))

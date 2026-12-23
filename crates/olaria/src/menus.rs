@@ -614,6 +614,8 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 ],
             ),
             line(),
+            item(AppIcon::Person, gray, "Configurações de Conta...", Box::new(ShowAccounts)),
+            line(),
             item(AppIcon::Dismiss, gray, "Fechar aba", Box::new(CloseDocument)),
             item(AppIcon::Folder, gray, "Fechar solução", Box::new(CloseSolution)),
             line(),
@@ -758,6 +760,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 disabled: false,
             },
             repository("Repositório Git"),
+            item(
+                AppIcon::BranchRequest,
+                clay,
+                "Pull Requests do GitHub",
+                Box::new(ShowPullRequests),
+            ),
             line(),
             submenu(
                 AppIcon::ZoomIn,
@@ -785,6 +793,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         vec![
             item(AppIcon::Branch, clay, "Alterações", Box::new(ShowGit)),
             repository("Repositório Git"),
+            item(
+                AppIcon::BranchRequest,
+                clay,
+                "Pull Requests do GitHub",
+                Box::new(ShowPullRequests),
+            ),
             line(),
             item(AppIcon::CloudArrowDown, blue, "Buscar", Box::new(GitFetch)),
             item(AppIcon::ArrowDown, blue, "Receber", Box::new(GitPull)),

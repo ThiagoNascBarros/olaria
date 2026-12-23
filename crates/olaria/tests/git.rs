@@ -6,9 +6,15 @@
 mod branches;
 #[path = "git/changes.rs"]
 mod changes;
+#[path = "git/commit_actions.rs"]
+mod commit_actions;
 mod common;
 #[path = "git/file_history.rs"]
 mod file_history;
+#[path = "git/github.rs"]
+mod github;
+#[path = "git/merge.rs"]
+mod merge;
 #[path = "git/network.rs"]
 mod network;
 #[path = "git/repository.rs"]
@@ -19,7 +25,7 @@ use std::{fs, path::Path, process::Command};
 use common::Ui;
 use gpui_kit::test::TestWindowExt as _;
 use olaria::actions::{ShowGit, ShowGitRepository};
-use olaria_core::vcs::git::{ChangeKind, Status};
+use olaria_core::vcs::git::Status;
 
 const PROGRAM: &str = "var total = 0;\nvar itens = 3;\nConsole.WriteLine(total);\n";
 
@@ -142,32 +148,6 @@ fn switching_branches_updates_the_open_file() {
     ui.wait_until("trocar de branch", |ui| {
         ui.status().branch.as_deref() == Some("feature/x") && ui.text() == "outra\n"
     });
-}
-
-#[test]
-fn conflicts_are_resolved_side_by_side() {
-    let mut ui = open_repository();
-    let home = ui.home.clone();
-    let file = home.join("Program.cs");
-    git(&home, &["switch", "-c", "deles"]);
-    fs::write(&file, PROGRAM.replace("itens = 3", "itens = 4")).unwrap();
-    git(&home, &["commit", "-am", "Quatro"]);
-    git(&home, &["switch", "main"]);
-    fs::write(&file, PROGRAM.replace("itens = 3", "itens = 5")).unwrap();
-    git(&home, &["commit", "-am", "Cinco"]);
-    let merge = Command::new("git").current_dir(&home).args(["merge", "deles"]).output().unwrap();
-    assert!(!merge.status.success());
-    ui.refresh_git();
-    assert_eq!(ui.status().conflicts[0].kind, ChangeKind::Conflicted);
-
-    ui.click("Conflito: Program.cs");
-    ui.shot("63-conflito");
-    ui.click("Aceitar a que chega");
-    ui.click("Salvar resolução");
-    ui.wait_until("resolver", |ui| ui.status().conflicts.is_empty());
-    let text = fs::read_to_string(&file).unwrap();
-    assert_eq!(text, PROGRAM.replace("itens = 3", "itens = 4"));
-    assert_eq!(ui.status().staged.len(), 1);
 }
 
 #[test]

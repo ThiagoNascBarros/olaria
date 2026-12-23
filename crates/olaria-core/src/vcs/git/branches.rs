@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::{GitError, Network, Repository, StashScope, check, command};
+use super::{GitError, Network, OperationKind, Repository, StashScope, check, command};
 
 /// What to check out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +18,14 @@ pub enum Checkout {
 }
 
 impl Checkout {
+    /// Where the changes of a pull request are, after [`Repository::fetch_pull`].
+    pub fn of_pull(remote: &str, number: u64, branch: Option<&str>) -> Self {
+        match branch {
+            Some(name) => Self::Remote { remote: remote.to_owned(), name: name.to_owned() },
+            None => Self::Branch(format!("pr/{number}")),
+        }
+    }
+
     /// The name to show.
     pub fn name(&self) -> &str {
         match self {
@@ -168,6 +176,40 @@ impl Repository {
         self.on_network(network, &["push", "--progress", "--delete", remote, &reference])
     }
 
+    /// Brings the branch of a pull request and says what to check out. `branch` is `None` when it is
+    /// in someone else's repository: GitHub keeps a copy, which here becomes `pr/12`.
+    pub fn fetch_pull(
+        &self,
+        network: &Network,
+        remote: &str,
+        number: u64,
+        branch: Option<&str>,
+    ) -> Result<Checkout, GitError> {
+        let fetch = |what: &str| self.on_network(network, &["fetch", "--progress", remote, what]);
+        let target = Checkout::of_pull(remote, number, branch);
+        if let Checkout::Remote { name, .. } = &target {
+            fetch(&format!("+refs/heads/{name}:refs/remotes/{remote}/{name}"))?;
+            return Ok(target);
+        }
+        let copy = format!("refs/pull/{number}/head");
+        if self.status()?.branch.as_deref() == Some(target.name()) {
+            // Git does not write over the branch that is checked out.
+            fetch(&copy)?;
+            self.run(["merge", "--ff-only", "FETCH_HEAD"])?;
+        } else {
+            fetch(&format!("{copy}:refs/heads/{}", target.name()))?;
+        }
+        Ok(target)
+    }
+
+    /// The branch new ones start from on a server, when it is known here.
+    pub fn main_branch(&self, remote: &str) -> Option<String> {
+        let head = format!("refs/remotes/{remote}/HEAD");
+        let found = self.run(["symbolic-ref", "--quiet", &head]).ok()?;
+        let prefix = format!("refs/remotes/{remote}/");
+        Some(String::from_utf8_lossy(&found).trim().strip_prefix(&prefix)?.to_owned())
+    }
+
     /// The branch of the server, as in `origin/main`, that a local one follows.
     pub fn set_upstream(&self, name: &str, upstream: Option<&str>) -> Result<(), GitError> {
         let upstream = match upstream {
@@ -193,10 +235,21 @@ impl Repository {
         let result = self.run_in_english(arguments);
         if let Err(GitError::Failed(text)) = &result {
             let status = self.status()?;
-            if status.operation.is_some() && !status.conflicts.is_empty() {
+            let kind = status.operation.as_ref().map(|it| it.kind);
+            if kind.is_some() && !status.conflicts.is_empty() {
                 return Ok(());
             }
+            // Git also stops when what a commit did is already there.
+            if status.staged.is_empty()
+                && let Some(kind @ (OperationKind::CherryPick | OperationKind::Revert)) = kind
+            {
+                return self.start(&[kind.command(), "--skip"]);
+            }
             let files = overwritten(text);
+            if files.is_empty() && text.contains("would be overwritten by") {
+                let error = "Confirme ou guarde antes as alterações preparadas.";
+                return Err(GitError::Failed(error.into()));
+            }
             if !files.is_empty() {
                 let files: Vec<_> = files.iter().map(|it| it.display().to_string()).collect();
                 return Err(GitError::Failed(format!(
@@ -408,5 +461,35 @@ mod tests {
         let status = git.status().unwrap();
         assert_eq!((status.operation, status.branch.as_deref()), (None, Some("x")));
         assert_eq!(git.log(1).unwrap()[0].subject, "X");
+    }
+
+    #[test]
+    fn the_branch_of_a_pull_request_comes_from_the_server() {
+        let sandbox = Sandbox::new();
+        sandbox.commit("a.cs", "um\n", "Um");
+        let server = sandbox.with_server();
+        let git = &sandbox.repository;
+        sandbox.git(&["switch", "-qc", "frete"]);
+        sandbox.commit("a.cs", "dois\n", "Dois");
+        sandbox.git(&["push", "-q", "origin", "frete", "frete:refs/pull/7/head"]);
+        sandbox.git(&["switch", "-q", "main"]);
+        sandbox.git(&["branch", "-qD", "frete"]);
+        let network = Network::silent();
+        assert_eq!(git.main_branch("origin"), None);
+        sandbox.git(&["remote", "set-head", "origin", "main"]);
+        assert_eq!(git.main_branch("origin").as_deref(), Some("main"));
+        let target = git.fetch_pull(&network, "origin", 6, Some("frete")).unwrap();
+        git.checkout(&target, InTheWay::Keep).unwrap();
+        assert_eq!(git.status().unwrap().upstream.as_deref(), Some("origin/frete"));
+
+        let target = git.fetch_pull(&network, "origin", 7, None).unwrap();
+        assert_eq!(target, branch("pr/7"));
+        git.checkout(&target, InTheWay::Keep).unwrap();
+        // Someone sends one more commit, and this branch is already checked out.
+        let folder = server.path().to_str().unwrap();
+        let next = sandbox.git(&["commit-tree", "-p", "HEAD", "-m", "Três", "HEAD^{tree}"]);
+        sandbox.git(&["push", "-q", folder, &format!("{}:refs/pull/7/head", next.trim())]);
+        git.fetch_pull(&network, "origin", 7, None).unwrap();
+        assert_eq!(git.head().unwrap().as_deref(), Some(next.trim()));
     }
 }

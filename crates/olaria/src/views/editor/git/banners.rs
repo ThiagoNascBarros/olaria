@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use olaria_core::vcs::git::{Checkout, InTheWay, Operation, OperationKind, Status};
 
-use super::{DiffSource, GitEvent, GitPanel};
+use super::{GitEvent, GitPanel};
 use crate::assets::AppIcon;
 
 /// A checkout that would lose changes.
@@ -210,14 +210,14 @@ impl GitPanel {
         let color = if conflicts > 0 { cx.theme().warning } else { cx.theme().info };
         let banner = banner("operation", color, title(&operation, conflicts), cx);
         if let Some(first) = status.conflicts.first() {
-            let source = DiffSource::Change(first.clone(), false);
+            let path = first.path.clone();
             buttons = buttons.child(
                 Button::new("open-conflicts")
                     .primary()
                     .xsmall()
                     .label("Resolver conflitos")
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(GitEvent::ShowDiff(source.clone()));
+                        cx.emit(GitEvent::OpenMerge(path.clone()));
                     })),
             );
         } else {

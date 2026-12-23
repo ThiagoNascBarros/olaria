@@ -5,13 +5,15 @@ mod blocks;
 mod commit_box;
 mod create;
 mod diff;
+mod merge;
 mod stashes;
 
 pub use banners::Blocked;
 pub use commit_box::{AfterCommit, CommitRequest};
 pub use diff::DiffPanel;
+pub use merge::MergePanel;
 
-use std::{ops::Range, path::PathBuf};
+use std::{collections::HashSet, ops::Range, path::PathBuf};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
@@ -32,18 +34,22 @@ use gpui_kit::{
 };
 use olaria_core::{
     config::settings::GitOptions,
+    editing::document::Document,
     vcs::git::{
-        Change, ChangeKind, Checkout, Commit, InTheWay, LineAction, Lines, NewBranch, Operation,
-        Remote, Repository, Stash, StashScope, Status,
+        Change, ChangeKind, Checkout, Commit, InTheWay, LineAction, Lines, MergeSide, NewBranch,
+        NewTag, Operation, Range as GitRange, Remote, Repository, ResetMode, Stash, StashScope,
+        Status,
     },
 };
 
+use super::ResetUndo;
 use crate::{
     assets::AppIcon,
     theme::ui,
     views::{
         branch_picker::{BranchPicker, PickerPlace, branch_popover},
         connection::ConnectionView,
+        pull_requests::PullsPage,
     },
 };
 
@@ -101,6 +107,36 @@ pub enum GitEvent {
     Merge(String),
     /// Puts the current branch on top of this one.
     Rebase(String),
+    /// Repeats these commits, the oldest first, on the current branch.
+    CherryPick(Vec<String>),
+    Revert(String),
+    /// Takes the current branch to this commit.
+    Reset {
+        commit: String,
+        mode: ResetMode,
+    },
+    UndoReset(ResetUndo),
+    CreateTag(NewTag),
+    DeleteTag(String),
+    PushTag {
+        remote: String,
+        name: String,
+    },
+    DeleteRemoteTag {
+        remote: String,
+        name: String,
+    },
+    /// Lists what changed between two points of the history.
+    Compare(GitRange),
+    /// The tab with the pull requests, at one of its pages.
+    ShowPulls(PullsPage),
+    /// Brings the branch of a pull request and checks it out. `branch` is `None` when it is in
+    /// someone else's repository.
+    CheckoutPull {
+        remote: String,
+        number: u64,
+        branch: Option<String>,
+    },
     /// With the message for the commit, for a merge.
     ContinueOperation(Operation, Option<String>),
     SkipStep(Operation),
@@ -125,12 +161,21 @@ pub enum GitEvent {
     /// A commit in "Repositório Git".
     ShowCommitDetails(String),
     Open(PathBuf),
-    /// Writes the file with the conflicts resolved and stages it.
-    Resolve {
+    /// Opens the merge editor for a file with conflicts.
+    OpenMerge(PathBuf),
+    CloseMerge(PathBuf),
+    /// Writes the result of the merge editor, and stages it when nothing is left to solve.
+    AcceptMerge {
         path: PathBuf,
-        original: String,
-        resolved: String,
+        document: Box<Document>,
+        text: String,
+        solved: bool,
     },
+    /// Solves a conflict with the whole file of one side.
+    TakeSide(PathBuf, MergeSide),
+    /// Solves a conflict where one side deleted the file.
+    KeepFile(PathBuf),
+    DeleteFile(PathBuf),
     CloseDiff,
     /// Opens a file at a line, from the "Abrir" buttons of a comparison.
     OpenAt(PathBuf, u32),
@@ -143,6 +188,8 @@ pub enum DiffSource {
     Commit(Commit),
     /// What a commit changed in one file.
     CommitFile(Commit, Change),
+    /// One of the files of a comparison.
+    Range(GitRange, Change),
     Stash(Stash),
     /// The disk and what is being edited.
     Disk(PathBuf),
@@ -192,6 +239,10 @@ pub struct GitPanel {
     connection: Option<Entity<ConnectionView>>,
     /// The last push was refused, because the server has more commits.
     rejected: bool,
+    /// The branch just sent, which may become a pull request.
+    pull_offer: Option<String>,
+    /// The branches "Agora não" was said about.
+    declined: HashSet<String>,
     new_repository: create::NewRepository,
     focus_handle: FocusHandle,
 }
@@ -244,6 +295,8 @@ impl GitPanel {
             selected: None,
             connection: None,
             rejected: false,
+            pull_offer: None,
+            declined: HashSet::new(),
             new_repository: Default::default(),
             focus_handle: cx.focus_handle(),
         }
@@ -289,6 +342,12 @@ impl GitPanel {
 
     pub fn set_connection(&mut self, connection: Entity<ConnectionView>, cx: &mut Context<Self>) {
         self.connection = Some(connection);
+        cx.notify();
+    }
+
+    /// Offers to create a pull request from a branch that was just sent.
+    pub fn offer_pull(&mut self, branch: String, cx: &mut Context<Self>) {
+        self.pull_offer = Some(branch).filter(|it| !self.declined.contains(it));
         cx.notify();
     }
 
@@ -471,6 +530,7 @@ impl GitPanel {
                     .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, _, cx| {
                         this.selected = Some(key.clone());
                         cx.emit(match event.click_count() {
+                            _ if section == Section::Conflicts => GitEvent::OpenMerge(path.clone()),
                             2 => GitEvent::Open(path.clone()),
                             _ => GitEvent::ShowDiff(source.clone()),
                         });
@@ -576,6 +636,7 @@ impl Render for GitPanel {
                     .children(self.render_blocked(cx))
                     .children(self.render_operation(&status, cx))
                     .children(self.rejected.then(|| self.render_rejected(cx)))
+                    .children(self.render_pull_offer(cx))
                     .child(self.render_commit(&status, cx)),
             )
             .child(

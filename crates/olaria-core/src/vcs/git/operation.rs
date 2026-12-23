@@ -26,7 +26,7 @@ pub struct Operation {
 }
 
 impl OperationKind {
-    fn command(self) -> &'static str {
+    pub(super) fn command(self) -> &'static str {
         match self {
             Self::Merge => "merge",
             Self::Rebase { .. } => "rebase",
