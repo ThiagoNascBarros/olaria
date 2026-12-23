@@ -1,5 +1,6 @@
 //! An editor tab.
 
+mod data;
 mod minimap;
 mod overview;
 mod quick;
@@ -90,6 +91,8 @@ pub enum DocumentEvent {
     FindElsewhere(FindElsewhere),
     /// The cursor moved, by typing, a click or a command.
     CursorMoved,
+    /// "Prévia lado a lado" of a Markdown file.
+    MarkdownPreview,
     /// An edit replaced `removed` lines from `line` (starting at 0) with `added` lines.
     LinesChanged {
         line: u32,
@@ -150,6 +153,8 @@ pub struct DocumentPanel {
     snippet: Option<snippets::SnippetState>,
     /// "Inserir trecho", "Envolver com" or the clipboard history, next to the cursor.
     snippet_popup: Option<snippets::SnippetPopup>,
+    /// The JSON, YAML, XML or Markdown editor of the file and the bar above the text.
+    data: Option<data::DataParts>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -234,6 +239,7 @@ impl DocumentPanel {
             line_count: saved.lines().count().max(1) as u32,
             snippet: None,
             snippet_popup: None,
+            data: None,
             document,
             editor,
             saved,
@@ -700,6 +706,7 @@ impl Render for DocumentPanel {
         let sticky = self.render_sticky(cx);
         let root = self.on_advanced_actions(v_flex(), cx);
         let root = self.on_snippet_actions(root, cx);
+        let root = self.on_data_actions(root, cx);
         let popup = self.render_snippet_popup(cx);
         root.size_full()
             .key_context(self.snippet_key_context())
@@ -717,6 +724,7 @@ impl Render for DocumentPanel {
                 this.find_next(false, window, cx);
             }))
             .children(self.problem.clone().map(|problem| self.render_problem(&problem, cx)))
+            .children(self.data_header())
             .on_action(cx.listener(|this, _: &GoToMatchingBrace, window, cx| {
                 this.go_to_pair(window, cx);
             }))
@@ -875,6 +883,11 @@ impl DocumentPanel {
     fn context_menu(&self, menu: NativeMenu, window: &Window, cx: &App) -> NativeMenu {
         let editor = self.editor.read(cx);
         let mut menu = default_context_menu(menu, editor.context_menu_capabilities());
+        if self.is_dirty() {
+            menu = menu
+                .separator()
+                .menu("Comparar com a versão salva", Box::new(crate::actions::CompareWithSaved));
+        }
         // Guides of the `.editorconfig` are changed there, not here.
         if !self.visuals_follow_options() {
             return menu;

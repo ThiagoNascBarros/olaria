@@ -30,6 +30,8 @@ pub(super) struct GoToState {
     origin: Option<Place>,
     /// The question to the C# server; a newer one replaces it, which cancels it.
     symbols: Option<Task<()>>,
+    /// The file being compared, while the box chooses the other one (OLARIA-040).
+    pub(super) compare: Option<PathBuf>,
 }
 
 impl Workspace {
@@ -47,6 +49,7 @@ impl Workspace {
         self.go_to_all =
             Some(Open { view: view.clone(), _subscription: subscription, session_observer: None });
         self.go_to.origin = self.current_place(cx);
+        self.go_to.compare = None;
         cx.notify();
 
         let entry = {
@@ -170,7 +173,7 @@ impl Workspace {
                     cx,
                 );
             }
-            GoToAllEvent::Go(..) | GoToAllEvent::Dismiss => {}
+            GoToAllEvent::Go(..) | GoToAllEvent::Dismiss | GoToAllEvent::Browse => {}
         }
         self.go_to_all = None;
         self.go_to.symbols = None;
@@ -180,6 +183,16 @@ impl Workspace {
         let active = editor.read(cx).active().cloned();
         if let Some(active) = &active {
             active.update(cx, |active, cx| active.focus(window, cx));
+        }
+        if let Some(left) = self.go_to.compare.take() {
+            match event {
+                GoToAllEvent::Go(Some(right), _) => {
+                    self.compare_files(left, right.clone(), false, window, cx);
+                }
+                GoToAllEvent::Browse => self.browse_to_compare(left, window, cx),
+                _ => {}
+            }
+            return;
         }
         match event {
             GoToAllEvent::Go(Some(path), position) => {
@@ -201,7 +214,10 @@ impl Workspace {
                     self.navigation_return(origin.path, position, window, cx);
                 }
             }
-            GoToAllEvent::Go(None, None) | GoToAllEvent::Query(..) | GoToAllEvent::Preview(..) => {}
+            GoToAllEvent::Go(None, None)
+            | GoToAllEvent::Query(..)
+            | GoToAllEvent::Preview(..)
+            | GoToAllEvent::Browse => {}
         }
     }
 

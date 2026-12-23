@@ -1,3 +1,4 @@
+pub mod bookmarks;
 pub mod brackets;
 pub mod clipboard_ring;
 pub mod comments;
@@ -16,4 +17,5 @@ pub mod replace_journal;
 pub mod search;
 pub mod snippets;
 pub mod tab_order;
+pub mod tasks;
 pub mod tree_filter;

@@ -326,6 +326,13 @@ pub async fn ask_credentials(
         .filter(|(user, password): &(String, String)| !user.is_empty() && !password.is_empty())
 }
 
+/// `Ctrl+K, Ctrl+L`, as Visual Studio asks.
+pub async fn confirm_clear_bookmarks(cx: &mut AsyncWindowContext) -> bool {
+    let choices =
+        vec![Choice::new("Não", Tone::Neutral, false), Choice::new("Sim", Tone::Danger, true)];
+    ask("Indicadores", "Excluir todos os indicadores?", choices, cx).await == Some(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

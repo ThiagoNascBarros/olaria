@@ -56,9 +56,12 @@ impl Workspace {
         if let Some((language, _)) = &self.language {
             language.update(cx, |language, cx| language.attach(panel, cx));
         }
+        crate::integrations::data::DataSupport::attach(panel, cx);
         if let Some(editor) = self.editor() {
             let debugger = editor.read(cx).debugger().clone();
             debugger.update(cx, |debugger, cx| debugger.attach(panel, cx));
+            let bookmarks = editor.read(cx).bookmarks().clone();
+            bookmarks.update(cx, |store, cx| store.attach(panel, &debugger, cx));
         }
     }
 
@@ -161,6 +164,16 @@ impl Workspace {
     }
 
     pub(super) fn format_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // JSON and XML are formatted by the Olaria itself.
+        let active = self.editor().and_then(|editor| editor.read(cx).active().cloned());
+        if let Some(panel) = active
+            && let Some(result) = crate::integrations::data::format(&panel, window, cx)
+        {
+            if let Err(message) = result {
+                notify_error(message, window, cx);
+            }
+            return;
+        }
         let Some((language, panel)) = self.language_target(cx) else { return };
         let indent = panel.read(cx).indent(cx);
         let Some(request) = language.read(cx).format(&panel, indent, cx) else { return };

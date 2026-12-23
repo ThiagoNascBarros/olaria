@@ -38,6 +38,7 @@ app_icons! {
     DocumentAdd => "document-add",
     DocumentFolder => "document-folder",
     DocumentText => "document-text",
+    Compare => "column-single-compare",
     Error => "error-circle",
     Folder => "folder",
     FolderOpen => "folder-open",
@@ -138,6 +139,10 @@ app_icons! {
     Unpin => "pin-off",
     Box => "box",
     TextBulletList => "text-bullet-list",
+    TextBold => "text-bold",
+    TextItalic => "text-italic",
+    TextNumberList => "text-number-list-ltr",
+    Eye => "eye",
     Tag => "tag",
     Flash => "flash",
     NumberSymbol => "number-symbol",
@@ -147,6 +152,12 @@ app_icons! {
     ClipboardRing => "clipboard-multiple",
     SnippetManager => "code-text",
     Import => "arrow-import",
+    Bookmark => "bookmark",
+    BookmarkFilled => "bookmark-filled",
+    Bookmarks => "bookmark-multiple",
+    FolderAdd => "folder-add",
+    TaskList => "task-list-square-ltr",
+    ToggleAll => "toggle-multiple",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.
