@@ -54,7 +54,10 @@ use olaria_core::{
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use debug::{DebugPanel, DebugPanelKind, OpenBreakpoint};
-pub use document::{ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, SaveProblem};
+pub use document::{
+    ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, Geometry, OverviewLines,
+    SaveProblem, geometry, scroll_for,
+};
 pub use explorer::{
     Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
 };
