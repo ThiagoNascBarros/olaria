@@ -95,7 +95,7 @@ impl Shop {
         let mut shop = Self::open(ui);
         shop.open_file("Program.cs");
         let workspace = shop.ui.workspace.clone();
-        shop.ui.wait_until("o servidor de C# ficar pronto", |ui| {
+        shop.ui.wait_seconds(240, "o servidor de C# ficar pronto", |ui| {
             ui.with(|_, cx| workspace.read(cx).language_status(cx) == Some(LanguageStatus::Ready))
         });
         let panel = shop.panel();
