@@ -14,12 +14,14 @@ mod debugger_actions;
 mod definitions;
 mod delete;
 mod dependencies;
+mod diagnostics;
 mod documents;
 mod editorconfig;
 mod explorer_filter;
 mod files;
 mod git;
 mod go_to_all;
+mod hot_reload;
 mod language;
 mod language_options;
 mod marks;
@@ -128,6 +130,7 @@ pub struct Workspace {
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
     run: RunState,
     git: GitState,
+    profiling: diagnostics::Profiling,
     go_to_all: Option<Open<GoToAllView>>,
     go_to_line: Option<Open<GoToLineView>>,
     /// "Ir para Tudo"'s questions to the C# server and where to go back to on Escape.
@@ -247,6 +250,7 @@ impl Workspace {
             language: None,
             run: RunState::default(),
             git: GitState::default(),
+            profiling: Default::default(),
             go_to_all: None,
             go_to_line: None,
             go_to: Default::default(),
@@ -352,6 +356,7 @@ impl Workspace {
                 }
             }
             EditorEvent::Breakpoints(event) => self.on_breakpoints_event(event, window, cx),
+            EditorEvent::Profiler(panel, event) => self.on_profiler_event(panel, event, window, cx),
             EditorEvent::Attach(process) => self.attach(process, window, cx),
             EditorEvent::ExportCsv(name, text) => {
                 self.export_csv(name, text.clone(), window, cx);

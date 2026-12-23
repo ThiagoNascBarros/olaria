@@ -14,7 +14,9 @@ use olaria_core::{
 };
 
 use super::{
-    Workspace, notify_error,
+    Workspace,
+    hot_reload::HotReload,
+    notify_error,
     run::{BuildKind, Program, Starting},
 };
 use crate::{
@@ -33,6 +35,18 @@ impl Workspace {
         if debugger.read(cx).is_active() {
             return debugger.update(cx, |debugger, cx| debugger.resume("continue", cx));
         }
+        let is_hot = debugger.read(cx).options().hot_reload;
+        self.start_debugging(is_hot, window, cx);
+    }
+
+    /// Builds and starts with the debugger. With `hot`, saving changes the program.
+    pub(super) fn start_debugging(
+        &mut self,
+        hot: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(debugger) = self.debugger(cx) else { return };
         let Some(starting) = self.startup_choice(window, cx) else { return };
         if self.run.building.is_some() {
             return;
@@ -50,10 +64,11 @@ impl Workspace {
             if debugs && !Self::ensure_debugger(&this, &debugger, cx).await {
                 return;
             }
+            let is_hot = hot && Self::has_hot_reload(&this, &starting, cx).await;
             // Prepared before starting any, so they start together.
             let mut ready = Vec::new();
             for item in starting {
-                if !item.debugs {
+                if !item.debugs || is_hot {
                     ready.push((item, None));
                     continue;
                 }
@@ -90,6 +105,7 @@ impl Workspace {
                 for (item, prepared) in ready {
                     match prepared {
                         Some((target, profile)) => this.launch(&item, target, profile, window, cx),
+                        None if item.debugs => this.launch_hot(item, window, cx),
                         None => this.run_without_debugging(&item, false, window, cx),
                     }
                 }
@@ -162,7 +178,7 @@ impl Workspace {
         let launch = Launch { terminal: device, ..launch };
         let session = self.start_debugger(name, &launch, window, cx);
         if session.is_some() {
-            self.run.programs.push(Program { terminal, session, detached: None });
+            self.run.programs.push(Program { terminal, session, detached: None, hot: None });
         }
         self.update_running(cx);
     }
@@ -241,9 +257,11 @@ impl Workspace {
             }
             DebuggerEvent::Failed(message) => notify_error(message.clone(), window, cx),
             DebuggerEvent::Log(line) => self.log(line.clone(), cx),
+            DebuggerEvent::Changed(changed) => self.on_changed(changed, cx),
             DebuggerEvent::Ended(session, message, detached) => {
                 self.on_session_ended(*session, message, *detached, cx);
-                if !editor.read(cx).debugger().read(cx).is_active() {
+                let is_over = !editor.read(cx).debugger().read(cx).is_active();
+                if is_over && !self.is_restarting() {
                     editor.update(cx, |editor, cx| editor.set_debugging(false, window, cx));
                 }
                 self.update_running(cx);
@@ -263,7 +281,8 @@ impl Workspace {
         if let Some(at) = programs.iter().position(|it| it.session == Some(session)) {
             programs[at].session = None;
             programs[at].detached = detached;
-            if detached.is_none() {
+            let is_restarting = programs[at].hot.as_ref().is_some_and(HotReload::is_restarting);
+            if detached.is_none() && !is_restarting {
                 let terminal = programs.remove(at).terminal;
                 terminal.update(cx, |terminal, cx| terminal.finish(message.clone(), cx));
             }

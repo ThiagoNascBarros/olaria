@@ -5,11 +5,13 @@ mod attach;
 mod bookmarks_panel;
 mod breakpoint_settings;
 mod breakpoints;
+mod charts;
 mod configs;
 pub mod context_menu;
 mod data_bars;
 mod debug;
 mod debug_location;
+mod diagnostics;
 mod document;
 mod explorer;
 mod find;
@@ -17,6 +19,7 @@ mod git;
 mod groups;
 pub mod guides;
 pub mod hierarchy;
+mod hot_reload;
 mod immediate;
 mod layout;
 mod layout_state;
@@ -33,6 +36,7 @@ mod panels;
 mod parallel_stacks;
 mod peek;
 mod problems;
+mod profiler;
 mod quick_find;
 pub mod refactor_preview;
 pub mod refactoring;
@@ -87,6 +91,7 @@ pub use breakpoints::{BreakpointList, BreakpointsEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use data_bars::{MarkdownBar, SchemaBar};
 pub use debug::{DebugPanel, DebugPanelKind};
+pub use diagnostics::DiagnosticsPanel;
 pub use document::{
     ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, Geometry, OverviewLines,
     SaveProblem, geometry, scroll_for,
@@ -98,6 +103,7 @@ pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};
+pub use hot_reload::HotReloadNotice;
 pub use markdown_preview::MarkdownPreview;
 pub use modules::{ModuleList, RevealFile};
 pub use output::OutputPanel;
@@ -105,6 +111,7 @@ pub use packages::{PackagesEvent, PackagesPanel};
 pub use parallel_stacks::ParallelStacksPanel;
 pub use peek::{PeekEvent, PeekSource, PeekView};
 pub use problems::{ProblemsEvent, ProblemsPanel};
+pub use profiler::{ProfilerEvent, ProfilerPanel, Recording, Stage};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use refactor_preview::{RefactorPreview, RefactorPreviewEvent, RefactorRow};
 pub use refactoring::RefactorRequest;
@@ -119,7 +126,10 @@ pub use variables::VariableTree;
 pub use view_panel::DocumentViewPanel;
 pub use visualizer::{ExportCsv, VisualizerPanel};
 
-use crate::{integrations::debugger::Debugger, theme::ui_px};
+use crate::{
+    integrations::{debugger::Debugger, diagnostics::Diagnostics},
+    theme::ui_px,
+};
 
 #[derive(Debug, Clone)]
 pub enum EditorEvent {
@@ -209,6 +219,8 @@ pub enum EditorEvent {
     Breakpoints(BreakpointsEvent),
     /// Debug a process that is running.
     Attach(olaria_core::support::processes::Process),
+    /// Something to do from "Criador de Perfil".
+    Profiler(Entity<ProfilerPanel>, ProfilerEvent),
     /// Something to do from Class View or the Object Browser.
     Api(Entity<ApiBrowser>, ApiEvent),
 }
@@ -224,6 +236,9 @@ pub struct RunOptions {
 pub struct EditorView {
     solution: Solution,
     debugger: Entity<Debugger>,
+    diagnostics: Entity<Diagnostics>,
+    diagnostics_panel: Option<gpui_kit::WeakEntity<DiagnosticsPanel>>,
+    profiler: Option<(gpui_kit::WeakEntity<ProfilerPanel>, Subscription)>,
     debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
@@ -248,6 +263,7 @@ pub struct EditorView {
     busy: Option<&'static str>,
     /// How the last job ended, shown when nothing else is going on.
     note: Option<SharedString>,
+    hot_notice: Option<HotReloadNotice>,
     /// What "Desfazer" in the status bar takes back, for a few seconds.
     undo: Option<SharedString>,
     running: bool,
@@ -307,6 +323,7 @@ impl EditorView {
     pub fn new(
         solution: Solution,
         debugger: Entity<Debugger>,
+        diagnostics: Entity<Diagnostics>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -421,6 +438,9 @@ impl EditorView {
         Self {
             solution,
             debugger,
+            diagnostics,
+            diagnostics_panel: None,
+            profiler: None,
             debug_panels: Vec::new(),
             dock,
             explorer,
@@ -440,6 +460,7 @@ impl EditorView {
             sdk: None,
             busy: None,
             note: None,
+            hot_notice: None,
             undo: None,
             running: false,
             running_outside: false,

@@ -18,7 +18,7 @@ use olaria_core::config::session::{RunChoice, StartupMode};
 
 use super::{EditorView, RunOptions};
 use crate::{
-    actions::{Debug, Pause, RunOutside, StepInto, StepOut, StepOver, Stop, Watch},
+    actions::{Debug, Pause, RunOutside, StepInto, StepOut, StepOver, Stop},
     assets::AppIcon,
 };
 
@@ -104,6 +104,9 @@ impl EditorView {
 
     pub fn set_running(&mut self, running: bool, outside: bool, cx: &mut Context<Self>) {
         self.running = running;
+        if !running {
+            self.hot_notice = None;
+        }
         self.running_outside = outside;
         self.sync_explorer_busy(cx);
         cx.notify();
@@ -173,6 +176,8 @@ impl EditorView {
         let (is_debugging, is_stopped) = (debugger.is_active(), debugger.stopped().is_some());
         let is_running = debugger.sessions().iter().any(|session| !session.is_stopped());
         let lists = self.render_config_lists(cx);
+        let hot_reload =
+            (is_debugging || !is_active).then(|| self.render_hot_reload(project.is_some(), cx));
         let command =
             |id: &'static str, icon: AppIcon, label: &'static str, action: Box<dyn Action>| {
                 Button::new(id)
@@ -213,18 +218,7 @@ impl EditorView {
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(Debug), cx)),
             )
             .when(!is_debugging, |bar| bar.child(self.render_where_to_run()))
-            .when(!is_active, |bar| {
-                bar.child(
-                    Button::new("watch")
-                        .small()
-                        .ghost()
-                        .icon(Icon::new(AppIcon::Fire).text_color(cx.theme().primary))
-                        .tooltip("Iniciar com Hot Reload (Alt+F10)")
-                        .accessibility_label("Iniciar com Hot Reload")
-                        .disabled(project.is_none())
-                        .on_click(|_, window, cx| window.dispatch_action(Box::new(Watch), cx)),
-                )
-            })
+            .children(hot_reload)
             .when(is_debugging, |bar| {
                 bar.child(
                     command("pause", AppIcon::Pause, "Pausar (Ctrl+Alt+Break)", Box::new(Pause))

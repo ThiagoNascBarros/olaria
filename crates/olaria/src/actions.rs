@@ -396,6 +396,12 @@ actions!([
     ToggleExternalCode,
 ]);
 
+// Memory, processor and profiles (OLARIA-055).
+actions!([ShowDiagnostics, ShowProfiler]);
+
+// "Recarga Dinâmica" (OLARIA-054). `Watch` applies the changes, or starts the program with it.
+actions!([ToggleApplyOnSave, ToggleHotReload, RestartHotReload]);
+
 /// "Executar até o Cursor" at a line, 0-based, of the active tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = olaria, no_json)]
@@ -508,6 +514,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f5", Debug, None),
         KeyBinding::new("ctrl-f5", Run, None),
         KeyBinding::new("alt-f10", Watch, None),
+        KeyBinding::new("ctrl-alt-f2", ShowDiagnostics, None),
+        KeyBinding::new("alt-f2", ShowProfiler, None),
         KeyBinding::new("ctrl-alt-r", SendRequest, None),
         KeyBinding::new("shift-f5", Stop, None),
         KeyBinding::new("shift-f5", StopProcess, Some(DEBUG_LOCATION)),

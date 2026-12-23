@@ -16,7 +16,7 @@ regex = "1"
 regex-syntax = "0.8"
 roxmltree = "0.21"
 saphyr-parser = "0.0.6"
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["param", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 similar = "2"

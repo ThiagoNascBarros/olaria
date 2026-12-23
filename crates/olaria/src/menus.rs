@@ -790,7 +790,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         vec![
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
             item(AppIcon::PlayCircle, green, "Iniciar sem depurar", Box::new(Run)),
-            item(AppIcon::Fire, clay, "Iniciar com Hot Reload", Box::new(Watch)),
+            item(AppIcon::Fire, clay, "Recarga Dinâmica", Box::new(Watch)),
             entry(
                 AppIcon::Pause,
                 blue,
@@ -827,6 +827,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 false,
             ),
             line(),
+            item(
+                AppIcon::TopSpeed,
+                clay,
+                "Criador de Perfil de Desempenho...",
+                Box::new(crate::actions::ShowProfiler),
+            ),
             submenu(
                 AppIcon::Console,
                 gray,
@@ -1031,6 +1037,16 @@ fn debug_options(
             Box::new(crate::actions::ToggleExternalCode),
             options.show_external_code,
         ),
+        check(
+            "Recarga Dinâmica: aplicar ao salvar",
+            Box::new(crate::actions::ToggleApplyOnSave),
+            options.apply_on_save,
+        ),
+        check(
+            "Habilitar Recarga Dinâmica no F5",
+            Box::new(crate::actions::ToggleHotReload),
+            options.hot_reload,
+        ),
     ]
 }
 
@@ -1066,6 +1082,14 @@ fn debug_windows(state: &MenuState, blue: Hsla, red: Hsla) -> Vec<Entry> {
         ),
         Entry::Separator,
         window(AppIcon::Library, blue, Modules),
+        Entry::Item {
+            icon: AppIcon::DataTrending,
+            color: blue,
+            label: "Mostrar Ferramentas de Diagnóstico".into(),
+            action: Box::new(crate::actions::ShowDiagnostics),
+            disabled: false,
+            checked: false,
+        },
     ]
 }
 

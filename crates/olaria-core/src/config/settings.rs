@@ -65,11 +65,21 @@ pub struct DebuggerOptions {
     pub skip_properties: bool,
     /// The calls without source show one by one in the stack.
     pub show_external_code: bool,
+    /// Saving applies the change to the program that is being debugged.
+    pub apply_on_save: bool,
+    /// Starting with the debugger also starts "Recarga Dinâmica".
+    pub hot_reload: bool,
 }
 
 impl Default for DebuggerOptions {
     fn default() -> Self {
-        Self { just_my_code: true, skip_properties: true, show_external_code: false }
+        Self {
+            just_my_code: true,
+            skip_properties: true,
+            show_external_code: false,
+            apply_on_save: true,
+            hot_reload: false,
+        }
     }
 }
 

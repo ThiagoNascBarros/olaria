@@ -177,7 +177,8 @@ impl Workspace {
         // Its designer, unless someone wants a place in the text.
         if position.is_none()
             && after.is_none()
-            && self.show_editorconfig(editor, &path, window, cx)
+            && (self.show_editorconfig(editor, &path, window, cx)
+                || self.show_report(editor, &path, window, cx))
         {
             return;
         }
