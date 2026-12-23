@@ -5045,7 +5045,7 @@ dependencies = [
 
 [[package]]
 name = "olaria"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -5064,7 +5064,7 @@ dependencies = [
 
 [[package]]
 name = "olaria-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ec4rs",
  "ignore",
