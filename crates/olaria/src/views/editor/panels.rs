@@ -1,6 +1,6 @@
 //! Dock panels: output, problems, debugging, git, tests, packages, terminals and find.
 
-use std::{path::Path, time::Duration};
+use std::path::Path;
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
@@ -9,15 +9,14 @@ use gpui_kit::{
 use olaria_core::{
     dotnet::Dotnet,
     editing::search::{SearchQuery, SearchResults},
-    vcs::git::{Branch, Commit, Status},
 };
 
 use super::{
-    Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind, DiffPanel,
-    DiffSource, EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExplorerCommand,
-    ExportCsv, GitEvent, PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel,
-    PropertiesEvent, QuickScope, ResponsePanel, RevealFile, Target, TargetKind, TerminalCommand,
-    TerminalEvent, TerminalPanel, VisualizerPanel,
+    Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind,
+    EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExplorerCommand, ExportCsv,
+    PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel, PropertiesEvent,
+    QuickScope, ResponsePanel, RevealFile, Target, TargetKind, TerminalCommand, TerminalEvent,
+    TerminalPanel, VisualizerPanel,
 };
 
 impl EditorView {
@@ -168,113 +167,6 @@ impl EditorView {
         self.visualizers.iter().filter_map(|(panel, _)| panel.upgrade()).collect()
     }
 
-    pub fn set_git(
-        &mut self,
-        status: Option<Status>,
-        branches: Vec<Branch>,
-        commits: Vec<Commit>,
-        cx: &mut Context<Self>,
-    ) {
-        self.git.update(cx, |git, cx| git.set(status, branches, cx));
-        let last = |commits: &[Commit]| commits.first().map(|commit| commit.hash.clone());
-        if last(self.history.read(cx).commits()) != last(&commits) {
-            for (panel, _) in &self.documents {
-                panel.update(cx, |panel, cx| panel.refresh_blame(Duration::ZERO, cx));
-            }
-        }
-        self.history.update(cx, |history, cx| history.set(commits, cx));
-        // The branch also shows in the status bar.
-        cx.notify();
-    }
-
-    /// Shows the diffs in their tab, which is always the same one.
-    pub fn show_diff(
-        &mut self,
-        source: DiffSource,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let panel = self.diff_panel(&source, window, cx);
-        panel.update(cx, |panel, cx| panel.show(source, text, cx));
-        self.show_panel(&panel, DockPlacement::Center, window, cx);
-    }
-
-    /// Shows the comparison of two files in the diffs tab (OLARIA-040).
-    pub fn show_comparison(
-        &mut self,
-        source: DiffSource,
-        comparison: olaria_core::vcs::git::Comparison,
-        unsaved: [bool; 2],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let panel = self.diff_panel(&source, window, cx);
-        panel.update(cx, |panel, cx| panel.show_comparison(source, comparison, unsaved, cx));
-        self.show_panel(&panel, DockPlacement::Center, window, cx);
-    }
-
-    /// Updates the comparison, if the tab still shows it, without bringing the tab forward.
-    pub fn update_comparison(
-        &mut self,
-        source: DiffSource,
-        comparison: olaria_core::vcs::git::Comparison,
-        unsaved: [bool; 2],
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(panel) = self.diff().cloned() {
-            panel.update(cx, |panel, cx| {
-                if *panel.source() == source {
-                    panel.show_comparison(source, comparison, unsaved, cx);
-                }
-            });
-        }
-    }
-
-    fn diff_panel(
-        &mut self,
-        source: &DiffSource,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<DiffPanel> {
-        match self.diff() {
-            Some(panel) => panel.clone(),
-            None => {
-                let panel = cx.new(|cx| DiffPanel::new(source.clone(), cx));
-                let subscription = cx.subscribe(&panel, |_, _, event: &GitEvent, cx| {
-                    cx.emit(EditorEvent::Git(event.clone()));
-                });
-                self.diff = Some((panel.clone(), subscription));
-                self.dock.update(cx, |dock, cx| {
-                    let handle = panel_handle(panel.clone());
-                    dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
-                });
-                panel
-            }
-        }
-    }
-
-    /// Updates the diffs, if the tab still shows the same ones.
-    pub fn update_diff(&mut self, source: DiffSource, text: String, cx: &mut Context<Self>) {
-        if let Some(panel) = self.diff() {
-            panel.clone().update(cx, |panel, cx| {
-                if *panel.source() == source {
-                    panel.show(source, text, cx);
-                }
-            });
-        }
-    }
-
-    pub fn close_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((panel, _)) = self.diff.take() {
-            self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
-        }
-    }
-
-    pub fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_panel(&self.git.clone(), DockPlacement::Right, window, cx);
-    }
-
     /// Ctrl+;: shows the solution tree and puts the cursor in its search box.
     pub fn search_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_panel(&self.explorer.clone(), DockPlacement::Right, window, cx);
@@ -290,10 +182,6 @@ impl EditorView {
     ) {
         self.show_panel(&self.explorer.clone(), DockPlacement::Right, window, cx);
         self.explorer.update(cx, |explorer, cx| explorer.toggle_only(only, cx));
-    }
-
-    pub fn show_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_panel(&self.history.clone(), DockPlacement::Bottom, window, cx);
     }
 
     pub fn show_response(

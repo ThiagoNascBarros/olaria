@@ -580,6 +580,15 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         choice(icon, gray, label, Box::new(RunOutside(outside)), state.runs_outside == outside)
     };
 
+    let repository = |label: &str| Entry::Chord {
+        icon: AppIcon::History,
+        color: clay,
+        label: label.to_owned().into(),
+        keys: "Ctrl+0, Ctrl+R".into(),
+        action: Box::new(MenuChord(Chord::GitRepository)),
+        disabled: !state.has_editor,
+    };
+
     let menus = [
         vec![
             any(AppIcon::DocumentAdd, clay, "Novo projeto...", Box::new(NewProject)),
@@ -747,6 +756,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 action: Box::new(MenuChord(Chord::ShowBookmarks)),
                 disabled: false,
             },
+            repository("Repositório Git"),
             line(),
             submenu(
                 AppIcon::ZoomIn,
@@ -773,7 +783,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         ],
         vec![
             item(AppIcon::Branch, clay, "Alterações", Box::new(ShowGit)),
-            item(AppIcon::Clock, gray, "Histórico", Box::new(ShowHistory)),
+            repository("Repositório Git"),
         ],
         vec![
             item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),

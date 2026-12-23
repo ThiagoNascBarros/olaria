@@ -147,6 +147,23 @@ pub struct OverviewColors {
     pub visible: Hsla,
 }
 
+/// Colors of the lines of the commit graph (OLARIA-056), told apart in both themes.
+const LANES: [[u32; 2]; 8] = [
+    [0xAD4E2BFF, 0xE0896FFF],
+    [0x1E7A94FF, 0x5CB8D1FF],
+    [0x5F7A1EFF, 0xA8C256FF],
+    [0x8B4BA8FF, 0xC792E0FF],
+    [0x9A6A00FF, 0xE0B04AFF],
+    [0x0B5CADFF, 0x6FA8EBFF],
+    [0xA8326BFF, 0xE883B0FF],
+    [0x1F7A5CFF, 0x5CC9A0FF],
+];
+
+/// The color of a line of the graph; they repeat when there are more lines than colors.
+pub fn lane_color(lane: usize, dark: bool) -> Hsla {
+    hex(LANES[lane % LANES.len()][usize::from(dark)])
+}
+
 fn hex(value: u32) -> Hsla {
     gpui_kit::rgba(value).into()
 }
@@ -312,6 +329,16 @@ mod tests {
                 assert!(ratio >= 3., "contraste {ratio:.2} abaixo de 3:1 (escuro: {dark})");
             }
         }
+    }
+
+    #[test]
+    fn graph_lines_stand_out_in_both_themes() {
+        for (dark, background) in [(false, 0xFAF9F5FF), (true, 0x1F1E1DFF)] {
+            for lane in 0..super::LANES.len() {
+                assert!(contrast(super::lane_color(lane, dark), super::hex(background)) >= 3.);
+            }
+        }
+        assert_eq!(super::lane_color(0, true), super::lane_color(super::LANES.len(), true));
     }
 
     #[test]

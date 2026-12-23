@@ -9,16 +9,14 @@ use gpui_kit::{
 use olaria_core::{
     dotnet::Dotnet,
     editing::document::Document,
-    vcs::git::{Branch, Change, ChangeKind, Commit, GitError, Repository, Status},
+    vcs::git::{Branch, Change, ChangeKind, GitError, Repository, Status},
 };
 
 use super::{Workspace, notify_error};
 use crate::{
     dialogs::{Choice, Tone, ask, ask_text},
-    views::editor::{DiffSource, EditorView, GitEvent},
+    views::editor::{DiffSource, EditorView, GitEvent, GitSource},
 };
-
-const HISTORY: usize = 500;
 
 #[derive(Default)]
 pub(super) struct GitState {
@@ -42,7 +40,8 @@ struct Snapshot {
     repository: Option<Repository>,
     status: Option<Status>,
     branches: Vec<Branch>,
-    commits: Vec<Commit>,
+    /// What changes when the history does.
+    state: String,
     diff: Option<(DiffSource, String)>,
 }
 
@@ -59,12 +58,12 @@ impl Snapshot {
         let Some(repository) = Repository::find(folder)? else { return Ok(Self::default()) };
         let status = repository.status()?;
         let branches = repository.branches()?;
-        let commits = if status.has_commits { repository.log(HISTORY)? } else { Vec::new() };
+        let state = repository.references_state()?;
         // The change may have dropped off the list; then the tab keeps what it was showing.
         let diff = diff.filter(|source| is_current(source, &status));
         let diff =
             diff.and_then(|source| Some((source.clone(), load_diff(&repository, &source).ok()?)));
-        Ok(Self { repository: Some(repository), status: Some(status), branches, commits, diff })
+        Ok(Self { repository: Some(repository), status: Some(status), branches, state, diff })
     }
 }
 
@@ -74,7 +73,10 @@ fn is_current(source: &DiffSource, status: &Status) -> bool {
         DiffSource::Change(change, false) => {
             status.changes.contains(change) || status.conflicts.contains(change)
         }
-        DiffSource::Commit(_) | DiffSource::Disk(_) | DiffSource::Files { .. } => false,
+        DiffSource::Commit(_)
+        | DiffSource::CommitFile(..)
+        | DiffSource::Disk(_)
+        | DiffSource::Files { .. } => false,
     }
 }
 
@@ -85,6 +87,7 @@ fn load_diff(repository: &Repository, source: &DiffSource) -> Result<String, Git
         }
         DiffSource::Change(change, staged) => repository.diff(change, *staged),
         DiffSource::Commit(commit) => repository.commit_diff(&commit.hash),
+        DiffSource::CommitFile(commit, change) => repository.commit_file_diff(&commit.hash, change),
         // Autosave is what compares; nothing in the Git panel leads here.
         DiffSource::Disk(_) | DiffSource::Files { .. } => Ok(String::new()),
     }
@@ -134,14 +137,13 @@ impl Workspace {
                         this.update_problem_files(cx);
                         let explorer = editor.read(cx).explorer().clone();
                         explorer.update(cx, |explorer, cx| explorer.set_pending(pending, cx));
+                        let source = snapshot
+                            .repository
+                            .clone()
+                            .map(|repository| GitSource { repository, state: snapshot.state });
                         this.git.repository = snapshot.repository;
                         editor.update(cx, |editor, cx| {
-                            editor.set_git(
-                                snapshot.status,
-                                snapshot.branches,
-                                snapshot.commits,
-                                cx,
-                            );
+                            editor.set_git(snapshot.status, snapshot.branches, source, cx);
                             if let Some((source, text)) = snapshot.diff {
                                 editor.update_diff(source, text, cx);
                             }
@@ -225,6 +227,9 @@ impl Workspace {
                 self.run_git("Salvando...", false, window, cx, move |git| {
                     git.resolve(&path, &original, &resolved)
                 });
+            }
+            GitEvent::ShowRepository => {
+                editor.update(cx, |editor, cx| editor.show_git_repository(window, cx));
             }
             GitEvent::CloseDiff => editor.update(cx, |editor, cx| editor.close_diff(window, cx)),
         }

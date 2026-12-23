@@ -3,12 +3,14 @@
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
 mod common;
+#[path = "git/repository.rs"]
+mod repository;
 
 use std::{fs, path::Path, process::Command};
 
 use common::Ui;
 use gpui_kit::test::TestWindowExt as _;
-use olaria::actions::{ShowGit, ShowHistory};
+use olaria::actions::{ShowGit, ShowGitRepository};
 use olaria_core::vcs::git::{ChangeKind, Status};
 
 const PROGRAM: &str = "var total = 0;\nvar itens = 3;\nConsole.WriteLine(total);\n";
@@ -58,9 +60,16 @@ impl Ui {
 
     fn commits(&mut self) -> Vec<String> {
         self.read_editor(|editor, cx| {
-            let commits = editor.history().read(cx).commits();
-            commits.iter().map(|commit| commit.subject.clone()).collect()
+            let commits = editor.git_repository().unwrap().read(cx).entries();
+            commits.iter().map(|entry| entry.commit.subject.clone()).collect()
         })
+    }
+
+    /// As when the window becomes active again.
+    fn refresh_git(&mut self) {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| workspace.update(cx, |workspace, cx| workspace.refresh(cx)));
+        self.settle();
     }
 }
 
@@ -79,6 +88,7 @@ fn reviews_stages_commits_and_discards() {
     assert_eq!(files, Some(1));
     ui.shot("60-git");
 
+    ui.act(ShowGitRepository);
     ui.click("Preparar Program.cs");
     ui.wait_until("preparar", |ui| ui.status().staged.len() == 1);
     ui.click("Mensagem do commit");
@@ -86,15 +96,13 @@ fn reviews_stages_commits_and_discards() {
     ui.press("ctrl-enter");
     ui.wait_until("confirmar", |ui| ui.commits() == ["Cumprimenta", "Início do projeto"]);
     assert!(ui.status().staged.is_empty());
-    ui.act(ShowHistory);
     ui.click("Commit: Cumprimenta");
     ui.shot("61-historico");
 
     // A file changed by another program shows up and can be discarded, including in its tab.
     fs::write(ui.home.join("Program.cs"), "quebrado\n").unwrap();
     ui.wait_until("notar a mudança de fora", |ui| {
-        let workspace = ui.workspace.clone();
-        ui.with(|_, cx| workspace.update(cx, |workspace, cx| workspace.refresh(cx)));
+        ui.refresh_git();
         ui.shows("Alteração: Program.cs")
     });
     ui.click("Descartar Program.cs");
@@ -110,9 +118,7 @@ fn switching_branches_updates_the_open_file() {
     fs::write(ui.home.join("Program.cs"), "outra\n").unwrap();
     git(&ui.home.clone(), &["commit", "-am", "Outra"]);
     git(&ui.home.clone(), &["switch", "main"]);
-    let workspace = ui.workspace.clone();
-    ui.with(|_, cx| workspace.update(cx, |workspace, cx| workspace.refresh(cx)));
-    ui.settle();
+    ui.refresh_git();
 
     ui.click("Trocar de branch");
     ui.shot("62-branches");
@@ -135,9 +141,7 @@ fn conflicts_are_resolved_side_by_side() {
     git(&home, &["commit", "-am", "Cinco"]);
     let merge = Command::new("git").current_dir(&home).args(["merge", "deles"]).output().unwrap();
     assert!(!merge.status.success());
-    let workspace = ui.workspace.clone();
-    ui.with(|_, cx| workspace.update(cx, |workspace, cx| workspace.refresh(cx)));
-    ui.settle();
+    ui.refresh_git();
     assert_eq!(ui.status().conflicts[0].kind, ChangeKind::Conflicted);
 
     ui.click("Conflito: Program.cs");

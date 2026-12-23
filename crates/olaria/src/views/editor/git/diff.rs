@@ -162,6 +162,10 @@ impl DiffPanel {
                 format!("{name} ({what})")
             }
             DiffSource::Commit(commit) => format!("Commit {}", commit.short_hash()),
+            DiffSource::CommitFile(commit, change) => {
+                let name = change.path.file_name().unwrap_or_default().to_string_lossy();
+                format!("{name} ({})", commit.short_hash())
+            }
             DiffSource::Disk(path) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 format!("{name} (disco e edição)")
@@ -315,6 +319,9 @@ impl DiffPanel {
             DiffSource::Change(change, true) => format!("{} (preparada)", change.path.display()),
             DiffSource::Change(change, false) => change.path.display().to_string(),
             DiffSource::Commit(commit) => format!("{}, por {}", commit.subject, commit.author),
+            DiffSource::CommitFile(commit, change) => {
+                format!("{}: {}, por {}", change.path.display(), commit.subject, commit.author)
+            }
             DiffSource::Disk(_) => "À esquerda, o disco; à direita, a sua edição".to_owned(),
             DiffSource::Files { .. } => String::new(),
         };
