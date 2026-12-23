@@ -4,11 +4,7 @@
 
 mod common;
 
-use std::{
-    fs,
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path, time::Duration};
 
 use common::Ui;
 use gpui_kit::Focusable as _;
@@ -80,18 +76,14 @@ impl Ui {
             std::thread::sleep(Duration::from_secs(5 * tries));
             self.change(path, &format!("\"{now} \""), &format!("\"{text} \""));
             now = text.to_owned();
-            let (since, mut is_told) = (Instant::now(), false);
             self.wait_until("a alteração ou o aviso", |ui| {
-                // Only shows when the test fails.
-                if since.elapsed() > Duration::from_secs(6) && !is_told {
-                    is_told = true;
-                    eprintln!("{}\n---\n{}", ui.terminal(), ui.output());
-                }
                 ui.applied() > before || ui.shows("Reiniciar")
             });
             if self.applied() > before {
                 return now;
             }
+            // Only shows when the test fails.
+            eprintln!("{}\n---\n{}", self.terminal(), self.output());
             self.click("Reiniciar");
             self.wait_seconds(60, "o programa novo", |ui| {
                 ui.terminal().contains(&format!("{text} 3"))

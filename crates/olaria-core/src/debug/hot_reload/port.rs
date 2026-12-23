@@ -131,7 +131,7 @@ fn greeting_of(process: i64) -> Greeting {
     let hooks = variable_of(process, HOOKS).unwrap_or_default();
     let piece = hooks.split(':').find(|hook| hook.ends_with(PIECE));
     let piece = piece.and_then(|piece| std::fs::read(piece).ok());
-    piece.map_or(Greeting::Typed, |piece| Greeting::of(&piece))
+    piece.map_or(Greeting::WithProcess, |piece| Greeting::of(&piece))
 }
 
 fn variable_of(process: i64, name: &str) -> Option<String> {
