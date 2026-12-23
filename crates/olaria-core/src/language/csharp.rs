@@ -108,6 +108,10 @@ pub fn initialize_params(root: &Path) -> Value {
                     "augmentsSyntaxTokens": true,
                 },
                 "definition": {"linkSupport": false},
+                "implementation": {"linkSupport": false},
+                "typeDefinition": {"linkSupport": false},
+                "callHierarchy": {"dynamicRegistration": false},
+                "typeHierarchy": {"dynamicRegistration": false},
                 "rename": {"prepareSupport": false},
                 "documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
                 "codeAction": {

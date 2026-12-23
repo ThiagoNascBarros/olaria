@@ -201,6 +201,26 @@ fn bookmarks(enabled: bool, blue: Hsla) -> Vec<Entry> {
     ]
 }
 
+/// Editar › Navegar pelo código: from a symbol to the ones it is related to.
+fn code_navigation(enabled: bool, teal: Hsla) -> Vec<Entry> {
+    let item = |icon, label: &str, action| entry(icon, teal, label, action, !enabled, false);
+    vec![
+        item(AppIcon::PlugConnected, "Ir para Implementação", Box::new(GoToImplementation)),
+        item(AppIcon::ArrowUp, "Ir para Base", Box::new(GoToBase)),
+        item(AppIcon::Box, "Ir para Definição de Tipo", Box::new(GoToTypeDefinition)),
+        Entry::Separator,
+        Entry::Chord {
+            icon: AppIcon::Branches,
+            color: teal,
+            label: "Exibir Hierarquia de Chamadas".into(),
+            keys: "Ctrl+K, Ctrl+T".into(),
+            action: Box::new(MenuChord(Chord::CallHierarchy)),
+            disabled: !enabled,
+        },
+        item(AppIcon::Branch, "Exibir Hierarquia de Tipos", Box::new(ShowTypeHierarchy)),
+    ]
+}
+
 /// Editar › IntelliSense: what the server knows, and the snippet commands with chord shortcuts.
 fn intellisense(enabled: bool, teal: Hsla) -> Vec<Entry> {
     let chord = |label: &str, keys: &str, chord| Entry::Chord {
@@ -527,6 +547,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             ),
             line(),
             item(AppIcon::Enter, teal, "Ir para definição", Box::new(input::GoToDefinition)),
+            item(AppIcon::Eye, teal, "Espiar definição", Box::new(PeekDefinition)),
+            submenu(
+                AppIcon::Enter,
+                teal,
+                "Navegar pelo código".into(),
+                code_navigation(state.has_editor, teal),
+            ),
             item(AppIcon::Link, teal, "Localizar referências", Box::new(FindReferences)),
             item(AppIcon::Rename, teal, "Renomear símbolo...", Box::new(RenameSymbol)),
             item(AppIcon::Lightbulb, amber, "Ações rápidas", Box::new(input::ToggleCodeActions)),

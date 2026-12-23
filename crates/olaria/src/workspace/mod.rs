@@ -6,6 +6,7 @@ mod closing;
 mod compare;
 mod configs;
 mod debug;
+mod definitions;
 mod delete;
 mod dependencies;
 mod documents;
@@ -326,6 +327,14 @@ impl Workspace {
             EditorEvent::MarkdownPreview(panel) => editor.update(cx, |editor, cx| {
                 editor.show_markdown_preview(panel, window, cx);
             }),
+            EditorEvent::PeekShown(code) => self.attach_language_to_peek(code, cx),
+            EditorEvent::PeekEdited(around) => {
+                let tab = editor.update(cx, |editor, cx| editor.open_peeked(around, window, cx));
+                if let Some(tab) = tab {
+                    self.attach_language(&tab, cx);
+                }
+            }
+            EditorEvent::Hierarchy(event) => self.on_hierarchy_event(editor, event, window, cx),
             EditorEvent::Bookmarks(event) => self.on_bookmarks_event(event, window, cx),
             EditorEvent::Tasks(event) => self.on_tasks_event(event, window, cx),
             EditorEvent::CursorMoved(panel) => self.on_cursor_moved(panel, cx),

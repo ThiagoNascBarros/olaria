@@ -11,6 +11,7 @@ mod find;
 mod git;
 mod groups;
 pub mod guides;
+pub mod hierarchy;
 mod layout;
 mod layout_state;
 mod markdown_preview;
@@ -21,6 +22,7 @@ mod outline;
 mod output;
 mod packages;
 mod panels;
+mod peek;
 mod problems;
 mod quick_find;
 mod replace_preview;
@@ -75,9 +77,11 @@ pub use explorer::{
 pub use find::{FindEvent, FindPanel};
 pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, HistoryPanel};
 pub use groups::DocumentTab;
+pub use hierarchy::{HierarchyEvent, HierarchyPanel};
 pub use markdown_preview::MarkdownPreview;
 pub use output::OutputPanel;
 pub use packages::{PackagesEvent, PackagesPanel};
+pub use peek::{PeekEvent, PeekSource, PeekView};
 pub use problems::{OpenProblem, ProblemsPanel};
 pub use quick_find::{QuickFind, QuickFindEvent, QuickScope, QuickStatus};
 pub use response::ResponsePanel;
@@ -159,6 +163,12 @@ pub enum EditorEvent {
     ExplorerFilter(Option<FilterRequest>),
     /// "Mostrar todos os arquivos" changed: it is kept in the session.
     ExplorerShowAll,
+    /// A peek inside a tab shows this code.
+    PeekShown(Entity<DocumentPanel>),
+    /// The code peeked in this tab was edited, and its file has no tab.
+    PeekEdited(Entity<DocumentPanel>),
+    /// Something to do from the "Hierarquia" window.
+    Hierarchy(HierarchyEvent),
     /// Something to do from the Bookmarks window.
     Bookmarks(BookmarksEvent),
     /// Something to do from the Task List.

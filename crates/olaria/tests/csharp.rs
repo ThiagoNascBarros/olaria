@@ -9,7 +9,11 @@ mod common;
 use std::{fs, path::PathBuf, process::Command};
 
 use common::Ui;
-use gpui_kit::{component::input, test::TestWindowExt as _};
+use gpui_kit::{
+    component::{dock::DockPlacement, input},
+    px,
+    test::TestWindowExt as _,
+};
 use olaria::integrations::language::LanguageStatus;
 use olaria_core::dotnet::Dotnet;
 
@@ -538,4 +542,216 @@ impl Ui {
         self.with(|window, cx| window.dispatch_event(event, cx));
         self.settle();
     }
+}
+
+const FORMAS: &str = r#"namespace Loja;
+
+public interface IForma
+{
+    decimal Area();
+}
+
+public interface IUnica
+{
+    void Fazer();
+}
+
+public abstract class Forma : IForma
+{
+    public abstract decimal Area();
+
+    public virtual string Nome(int x) => "forma";
+}
+
+public partial class Quadrado : Forma, IUnica
+{
+    public override decimal Area() => 4;
+
+    public override string Nome(int outro) => base.Nome(outro);
+
+    public void Fazer() { }
+}
+"#;
+
+const CIRCULO: &str = r#"namespace Loja;
+
+public class Circulo : IForma
+{
+    public decimal Area() => 3;
+}
+
+public partial class Quadrado
+{
+    public int Lados => 4;
+}
+"#;
+
+const DESENHO: &str = r#"namespace Loja;
+
+public static class Desenho
+{
+    public static decimal Medir(IForma forma)
+    {
+        return forma.Area();
+    }
+
+    public static void Pintar(IUnica unica)
+    {
+        var quadrado = new Quadrado();
+        var area = Medir(quadrado);
+        unica.Fazer();
+        Console.WriteLine(area);
+    }
+
+    public static void Comecar()
+    {
+        Pintar(new Quadrado());
+    }
+
+    public static void Abrir()
+    {
+        Comecar();
+        Comecar();
+    }
+}
+"#;
+
+impl Ui {
+    /// Uses the open tab of this file. The lists below may show its name too.
+    fn bring(&mut self, name: &str) {
+        let workspace = self.workspace.clone();
+        self.with(|window, cx| {
+            let editor = workspace.read(cx).editor().unwrap().clone();
+            let panel =
+                editor.read(cx).documents().find(|it| it.read(cx).name() == name).unwrap().clone();
+            editor.update(cx, |editor, cx| editor.activate(&panel, window, cx));
+        });
+        self.settle();
+    }
+
+    /// The tab in use and the line of its cursor, starting at 1.
+    fn place(&mut self) -> (String, u32) {
+        let panel = self.code_panel();
+        self.with(|_, cx| (panel.read(cx).name().to_string(), panel.read(cx).cursor(cx).0))
+    }
+
+    fn peeked(&mut self) -> Option<(String, u32)> {
+        let panel = self.code_panel();
+        self.with(|_, cx| {
+            let code = panel.read(cx).peek()?.read(cx).panel()?.read(cx);
+            Some((code.name().to_string(), code.cursor(cx).0))
+        })
+    }
+
+    /// What the "Localizar" window says it found.
+    fn found(&mut self) -> Option<String> {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().read(cx);
+            editor.find_panel().read(cx).message().map(|status| status.to_string())
+        })
+    }
+
+    fn hierarchy(&mut self) -> Vec<String> {
+        let workspace = self.workspace.clone();
+        self.with(|_, cx| {
+            let editor = workspace.read(cx).editor().unwrap().read(cx);
+            editor.hierarchy().read(cx).rows().into_iter().map(|row| row.label).collect()
+        })
+    }
+}
+
+/// Peek, implementations, base members and hierarchies (OLARIA-042).
+#[test]
+#[ignore = "baixa e usa o servidor Roslyn"]
+fn goes_through_definitions_and_hierarchies() {
+    let files = [("Formas.cs", FORMAS), ("Circulo.cs", CIRCULO), ("Desenho.cs", DESENHO)];
+    let (mut ui, folder) = open_shop_with(&files);
+    ui.double_click("Desenho.cs");
+
+    // Peek a method of another file, and edit it there.
+    ui.go_after("return forma.Ar");
+    ui.press("alt-f12");
+    ui.wait_until("a espiada abrir", |ui| ui.peeked() == Some(("Formas.cs".into(), 5)));
+    assert_eq!(ui.place(), ("Desenho.cs".into(), 7));
+    ui.shot("410-espiar-definicao");
+    ui.press("end");
+    ui.type_text(" // aqui");
+    let edited = FORMAS.replacen("Area();", "Area(); // aqui", 1);
+    assert_eq!(ui.text_of(&folder.join("Formas.cs")), edited);
+    // A peek from inside the peek.
+    ui.press("escape");
+    assert_eq!(ui.peeked(), None);
+
+    // A partial class has a definition in each file.
+    ui.go_after("var quadrado = new Quad");
+    ui.press("alt-f12");
+    ui.wait_until("as definições aparecerem", |ui| {
+        ui.shows("Circulo.cs, linha 8: public partial class Quadrado")
+    });
+    ui.press("down");
+    ui.shot("411-espiar-varias");
+    ui.press("escape");
+    assert_eq!(ui.peeked(), None);
+    assert_eq!(ui.place(), ("Desenho.cs".into(), 12));
+
+    // One implementation opens; several are listed.
+    ui.go_after("unica.Faz");
+    ui.press("ctrl-f12");
+    ui.wait_until("a implementação abrir", |ui| ui.place() == ("Formas.cs".into(), 26));
+    ui.press("alt-left");
+    ui.wait_until("voltar", |ui| ui.place() == ("Desenho.cs".into(), 14));
+    ui.go_after("return forma.Ar");
+    ui.press("ctrl-f12");
+    ui.wait_until("as implementações aparecerem", |ui| {
+        ui.found().is_some_and(|status| status.starts_with("Implementações de Area: 2"))
+    });
+    ui.shot("412-implementacoes");
+
+    // From an override to the base member, and from there to the interface's.
+    ui.bring("Formas.cs");
+    ui.go_after("public override string No");
+    ui.press("alt-home");
+    ui.wait_until("o membro base abrir", |ui| ui.place() == ("Formas.cs".into(), 17));
+    ui.go_after("public abstract decimal Ar");
+    ui.press("alt-home");
+    ui.wait_until("o membro da interface abrir", |ui| ui.place() == ("Formas.cs".into(), 5));
+
+    // Calls, three levels up.
+    let workspace = ui.workspace.clone();
+    ui.with(|window, cx| {
+        workspace.read(cx).editor().unwrap().clone().update(cx, |editor, cx| {
+            editor.resize_dock(DockPlacement::Bottom, px(330.), window, cx);
+        });
+    });
+    ui.bring("Desenho.cs");
+    ui.go_after("public static decimal Med");
+    ui.press("ctrl-k ctrl-t");
+    ui.wait_until("quem chama aparecer", |ui| {
+        ui.hierarchy().contains(&"Loja.Desenho.Pintar(Loja.IUnica)".into())
+    });
+    for (name, caller) in
+        [("Pintar(Loja.IUnica)", "Loja.Desenho.Comecar()"), ("Comecar()", "Loja.Desenho.Abrir()")]
+    {
+        let short = name.split('(').next().unwrap();
+        ui.click(&format!("Expandir Loja.Desenho.{name}"));
+        assert!(!ui.hierarchy().contains(&caller.into()));
+        ui.click(&format!("Expandir Chamadas para \"{short}\""));
+        ui.wait_until("o nível seguinte aparecer", |ui| ui.hierarchy().contains(&caller.into()));
+    }
+    ui.click("Hierarquia: Loja.Desenho.Abrir()");
+    assert!(ui.shows("Desenho.cs, linha 25: Comecar();"));
+    ui.shot("413-hierarquia-de-chamadas");
+    ui.double_click("Desenho.cs, linha 25: Comecar();");
+    assert_eq!(ui.place(), ("Desenho.cs".into(), 25));
+
+    // Types.
+    ui.go_after("var quadrado = new Quad");
+    ui.act(olaria::actions::ShowTypeHierarchy);
+    ui.wait_until("os tipos base aparecerem", |ui| ui.hierarchy().contains(&"Loja.Forma".into()));
+    ui.click("Expandir Loja.Forma");
+    ui.wait_until("a interface aparecer", |ui| ui.hierarchy().contains(&"Loja.IForma".into()));
+    ui.click("Expandir Tipos derivados");
+    ui.settle();
+    ui.shot("414-hierarquia-de-tipos");
 }

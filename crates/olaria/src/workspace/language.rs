@@ -66,6 +66,17 @@ impl Workspace {
         }
     }
 
+    /// The code inside a peek asks the C# server like a tab, about the file's text.
+    pub(super) fn attach_language_to_peek(
+        &mut self,
+        code: &Entity<DocumentPanel>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((language, _)) = &self.language {
+            language.update(cx, |language, cx| language.provide(code, cx));
+        }
+    }
+
     /// Downloads the missing packages, so the C# server understands the references.
     pub(super) fn restore(&mut self, projects: Vec<PathBuf>, cx: &mut Context<Self>) {
         let dotnet = self.dotnet.clone();
@@ -92,16 +103,19 @@ impl Workspace {
     }
 
     /// The active document and the C# service, for a command at the cursor.
+    /// In a peek, it is the peeked code.
     pub(super) fn language_target(
         &self,
+        window: &Window,
         cx: &App,
     ) -> Option<(Entity<CSharp>, Entity<DocumentPanel>)> {
-        let panel = self.editor()?.read(cx).active()?.clone();
+        let active = self.editor()?.read(cx).active()?;
+        let panel = active.read(cx).peeked_code(window, cx).unwrap_or_else(|| active.clone());
         Some((self.language.as_ref()?.0.clone(), panel))
     }
 
     pub(super) fn rename_symbol(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((language, panel)) = self.language_target(cx) else { return };
+        let Some((language, panel)) = self.language_target(window, cx) else { return };
         if window.has_active_dialog(cx) {
             return;
         }
@@ -130,7 +144,7 @@ impl Workspace {
     }
 
     pub(super) fn find_references(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((language, panel)) = self.language_target(cx) else { return };
+        let Some((language, panel)) = self.language_target(window, cx) else { return };
         let Some(editor) = self.editor().cloned() else { return };
         let Some(request) = language.read(cx).references(&panel, cx) else { return };
         let word = panel.read(cx).word_at_cursor(cx);
@@ -175,7 +189,7 @@ impl Workspace {
             }
             return;
         }
-        let Some((language, panel)) = self.language_target(cx) else { return };
+        let Some((language, panel)) = self.language_target(window, cx) else { return };
         let indent = panel.read(cx).indent(cx);
         let Some(request) = language.read(cx).format(&panel, indent, cx) else { return };
         let before = panel.read(cx).text(cx);

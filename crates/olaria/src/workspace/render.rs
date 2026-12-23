@@ -229,7 +229,10 @@ impl Render for Workspace {
                 Self::compare_actions(
                     Self::mark_actions(
                         Self::editor_actions(
-                            Self::language_option_actions(Self::window_actions(root, cx), cx),
+                            Self::definition_actions(
+                                Self::language_option_actions(Self::window_actions(root, cx), cx),
+                                cx,
+                            ),
                             cx,
                         ),
                         cx,
@@ -263,6 +266,9 @@ impl Workspace {
         }))
         .on_action(cx.listener(|this, _: &Save, window, cx| {
             let active = this.editor().and_then(|editor| editor.read(cx).active().cloned());
+            // In a peek, its file.
+            let active =
+                active.map(|active| active.read(cx).peeked_tab(window, cx).unwrap_or(active));
             // With autosave on, Ctrl+S still applies `.editorconfig`.
             let is_automatic = this.settings.auto_save != AutoSave::Off;
             let dirty = active.filter(|a| is_automatic || a.read(cx).is_dirty());
