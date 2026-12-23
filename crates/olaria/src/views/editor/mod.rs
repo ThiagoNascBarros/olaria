@@ -134,7 +134,7 @@ pub use visualizer::{ExportCsv, VisualizerPanel};
 use crate::{
     integrations::{debugger::Debugger, diagnostics::Diagnostics},
     theme::ui_px,
-    views::git_repository::GitRepositoryPanel,
+    views::{git_repository::GitRepositoryPanel, git_settings::GitSettingsPanel},
 };
 
 #[derive(Debug, Clone)]
@@ -255,6 +255,9 @@ pub struct EditorView {
     git: Entity<GitPanel>,
     /// "Repositório Git", while its tab is open, and what it shows.
     git_repository: Option<(Entity<GitRepositoryPanel>, Subscription)>,
+    git_settings: Option<(Entity<GitSettingsPanel>, Subscription)>,
+    /// The remotes and who keeps the passwords, as last read.
+    git_configuration: olaria_core::vcs::git::Configuration,
     git_source: Option<GitSource>,
     diff: Option<(Entity<DiffPanel>, Subscription)>,
     test_result: Entity<TestResultPanel>,
@@ -453,6 +456,8 @@ impl EditorView {
             tests,
             git,
             git_repository: None,
+            git_settings: None,
+            git_configuration: Default::default(),
             git_source: None,
             diff: None,
             test_result,
@@ -548,6 +553,7 @@ impl EditorView {
         self.tab_settings.set(settings.tabs);
         self.dock.update(cx, |_, cx| cx.notify());
         self.settings = settings;
+        self.refresh_git_settings(cx);
         if changed_editor {
             let options = self.settings.editor.clone();
             for panel in self.documents().cloned().collect::<Vec<_>>() {

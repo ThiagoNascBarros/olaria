@@ -239,6 +239,9 @@ impl EditorView {
         if self.git_repository().is_some_and(|open| is(open.entity_id())) {
             return self.close_git_repository(window, cx);
         }
+        if self.git_settings().is_some_and(|open| is(open.entity_id())) {
+            return self.close_git_settings(window, cx);
+        }
         // Each panel answers for itself: closing in the middle of a change would lose it.
         if let Some(open) = self.packages().filter(|it| is(it.entity_id())).cloned() {
             open.update(cx, |open, cx| open.close(cx));

@@ -49,6 +49,8 @@ pub struct Settings {
     pub language: crate::language::options::LanguageOptions,
     /// Options › Depuração.
     pub debugger: DebuggerOptions,
+    /// Options › Controle do Código-Fonte › Git.
+    pub git: GitOptions,
     /// "Abas e Janelas" options.
     pub tabs: TabSettings,
     /// Options › Ambiente › Lista de Tarefas: the comment tokens and their priority.
@@ -80,6 +82,22 @@ impl Default for DebuggerOptions {
             apply_on_save: true,
             hot_reload: false,
         }
+    }
+}
+
+/// Options of Visual Studio's "Configurações Globais do Git".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GitOptions {
+    /// "Rebase da branch local ao puxar".
+    pub rebase_on_pull: bool,
+    /// "Remover branches remotas ao buscar".
+    pub prune: bool,
+}
+
+impl Default for GitOptions {
+    fn default() -> Self {
+        Self { rebase_on_pull: false, prune: true }
     }
 }
 
@@ -333,6 +351,7 @@ impl Default for Settings {
             editor: EditorOptions::default(),
             language: Default::default(),
             debugger: DebuggerOptions::default(),
+            git: GitOptions::default(),
             track_active: false,
             task_tokens: crate::editing::tasks::default_tokens(),
         }

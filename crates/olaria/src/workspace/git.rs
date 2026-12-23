@@ -1,6 +1,6 @@
 //! Connects the Git panels to the repository.
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, pin::Pin, time::Duration};
 
 use gpui_kit::{
     AppContext as _, AsyncWindowContext, Context, Entity, Task, WeakEntity, Window,
@@ -9,7 +9,9 @@ use gpui_kit::{
 use olaria_core::{
     dotnet::Dotnet,
     editing::document::Document,
-    vcs::git::{Branch, Change, ChangeKind, GitError, LineAction, Repository, Stash, Status},
+    vcs::git::{
+        Branch, Change, ChangeKind, Configuration, GitError, LineAction, Repository, Stash, Status,
+    },
 };
 
 use super::{Workspace, notify_error};
@@ -17,6 +19,9 @@ use crate::{
     dialogs::{Choice, Tone, ask, ask_text},
     views::editor::{AfterCommit, CommitRequest, DiffSource, EditorView, GitEvent, GitSource},
 };
+
+/// Boxed so that an operation can start another when it ends.
+pub(super) type Operation = Pin<Box<dyn Future<Output = Result<(), GitError>> + Send>>;
 
 #[derive(Default)]
 pub(super) struct GitState {
@@ -46,6 +51,7 @@ struct Snapshot {
     state: String,
     index: String,
     stashes: Vec<Stash>,
+    configuration: Configuration,
     diff: Option<(DiffSource, String)>,
 }
 
@@ -65,6 +71,7 @@ impl Snapshot {
         let state = repository.references_state()?;
         let index = repository.index_state()?;
         let stashes = repository.stashes()?;
+        let configuration = repository.configuration()?;
         let diff = diff
             .and_then(|source| Some((source.clone(), reload_diff(&repository, &source, &status)?)));
         Ok(Self {
@@ -74,6 +81,7 @@ impl Snapshot {
             state,
             index,
             stashes,
+            configuration,
             diff,
         })
     }
@@ -124,6 +132,12 @@ impl Workspace {
                 }
             }
         });
+        // An operation of the previous solution has nowhere to show any more.
+        self.disconnect(window, cx);
+        if let Some(editor) = self.editor().cloned() {
+            let connection = self.connection().clone();
+            editor.update(cx, |editor, cx| editor.set_git_connection(connection, cx));
+        }
         self.git = GitState { _timer: Some(timer), ..GitState::default() };
         self.refresh_git(cx);
     }
@@ -156,6 +170,7 @@ impl Workspace {
                             repository,
                             state: snapshot.state,
                             index: snapshot.index,
+                            configuration: snapshot.configuration,
                         });
                         this.git.repository = snapshot.repository;
                         editor.update(cx, |editor, cx| {
@@ -187,7 +202,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event.clone() {
-            GitEvent::Create => self.create_repository(window, cx),
+            GitEvent::Create { ignore, commit } => {
+                self.create_repository(ignore, commit, window, cx);
+            }
             GitEvent::Stage(paths) => {
                 self.run_git("Preparando...", false, window, cx, move |git| git.stage(&paths));
             }
@@ -252,13 +269,10 @@ impl Workspace {
                 })
                 .detach();
             }
-            GitEvent::Fetch => self.run_git("Buscando...", false, window, cx, Repository::fetch),
-            GitEvent::Pull => self.run_git("Recebendo...", true, window, cx, Repository::pull),
-            GitEvent::Push => {
-                let status = editor.read(cx).git().read(cx).status();
-                let has_upstream = status.is_some_and(|status| status.upstream.is_some());
-                self.run_git("Enviando...", false, window, cx, move |git| git.push(has_upstream));
-            }
+            GitEvent::Fetch => self.fetch(window, cx),
+            GitEvent::Pull => self.pull(window, cx),
+            GitEvent::Push => self.push(editor, window, cx),
+            GitEvent::Sync => self.sync(editor, window, cx),
             GitEvent::ShowDiff(DiffSource::Files { left, right, ignore_space }) => {
                 self.compare_files(left, right, ignore_space, window, cx);
             }
@@ -280,14 +294,39 @@ impl Workspace {
             GitEvent::ShowRepository => {
                 editor.update(cx, |editor, cx| editor.show_git_repository(window, cx));
             }
+            GitEvent::SaveRemote { previous, remote } => {
+                self.run_git("Salvando...", false, window, cx, move |git| match previous {
+                    Some(name) => git.edit_remote(&name, &remote),
+                    None => git.add_remote(&remote),
+                });
+            }
+            GitEvent::RemoveRemote(name) => {
+                self.run_git("Removendo...", false, window, cx, move |git| {
+                    git.remove_remote(&name)
+                });
+            }
+            GitEvent::SetOptions(options) => {
+                self.change_settings(|settings| settings.git = options, window, cx);
+            }
+            GitEvent::ShowSettings => {
+                editor.update(cx, |editor, cx| editor.show_git_settings(window, cx));
+            }
             GitEvent::CloseDiff => editor.update(cx, |editor, cx| editor.close_diff(window, cx)),
         }
+    }
+
+    pub(super) fn is_git_running(&self) -> bool {
+        self.git.running.is_some()
+    }
+
+    pub(super) fn git_repository(&self) -> Option<&Repository> {
+        self.git.repository.as_ref()
     }
 
     /// Runs a command and refreshes the panels and tabs. One at a time.
     ///
     /// `save` first writes the tabs' changes, for commands that touch the files.
-    fn run_git(
+    pub(super) fn run_git(
         &mut self,
         busy: &'static str,
         save: bool,
@@ -296,16 +335,16 @@ impl Workspace {
         operation: impl FnOnce(&Repository) -> Result<(), GitError> + Send + 'static,
     ) {
         let Some(repository) = self.git.repository.clone() else { return };
-        self.run_git_task(busy, save, window, cx, Box::new(move || operation(&repository)));
+        self.run_git_task(busy, save, window, cx, Box::pin(async move { operation(&repository) }));
     }
 
-    fn run_git_task(
+    pub(super) fn run_git_task(
         &mut self,
         busy: &'static str,
         save: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-        operation: Box<dyn FnOnce() -> Result<(), GitError> + Send>,
+        operation: Operation,
     ) {
         if self.git.running.is_some() {
             return;
@@ -322,12 +361,13 @@ impl Workspace {
                 saved = saved && Self::save_document(&this, &panel, cx).await;
             }
             let result = match saved {
-                true => cx.background_spawn(async move { operation() }).await,
+                true => cx.background_spawn(operation).await,
                 false => Ok(()),
             };
             Self::reload_changed(&this, cx).await;
             this.update_in(cx, |this, window, cx| {
                 this.git.running = None;
+                this.disconnect(window, cx);
                 git.update(cx, |git, cx| {
                     git.set_busy(None, cx);
                     if let Some(used) = used.filter(|_| saved && result.is_ok()) {
@@ -335,27 +375,22 @@ impl Workspace {
                     }
                 });
                 let then = this.git.then.take().filter(|_| saved && result.is_ok());
-                if let Err(error) = result {
-                    this.log(format!("Git: {error}"), cx);
-                    notify_error(error.to_string(), window, cx);
+                match result {
+                    Ok(()) => {}
+                    Err(GitError::Cancelled) => this.log("Git: operação cancelada.", cx),
+                    Err(error) => {
+                        this.log(format!("Git: {error}"), cx);
+                        match error {
+                            GitError::Rejected => git.update(cx, |git, cx| git.set_rejected(cx)),
+                            error => notify_error(error.to_string(), window, cx),
+                        }
+                    }
                 }
                 this.refresh_git(cx);
                 this.discover_tests(cx);
-                let has_upstream = git.read(cx).status().is_some_and(|it| it.upstream.is_some());
                 match then {
-                    Some(AfterCommit::Push) => {
-                        this.run_git("Enviando...", false, window, cx, move |git| {
-                            git.push(has_upstream)
-                        });
-                    }
-                    Some(AfterCommit::Sync) => {
-                        this.run_git("Sincronizando...", true, window, cx, move |git| {
-                            if has_upstream {
-                                git.pull()?;
-                            }
-                            git.push(has_upstream)
-                        });
-                    }
+                    Some(AfterCommit::Push) => this.push(&editor, window, cx),
+                    Some(AfterCommit::Sync) => this.sync(&editor, window, cx),
                     Some(AfterCommit::Nothing) | None => {}
                 }
             })
@@ -406,20 +441,26 @@ impl Workspace {
         .detach();
     }
 
-    fn create_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn create_repository(
+        &mut self,
+        ignore: bool,
+        commit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(editor) = self.editor() else { return };
         let root = editor.read(cx).solution().root.clone();
         let dotnet: Dotnet = self.dotnet.clone();
-        let create = move || {
-            Repository::create(&root)?;
-            if !root.join(".gitignore").exists() {
+        let create = async move {
+            let repository = Repository::create(&root)?;
+            if ignore && !root.join(".gitignore").exists() {
                 // Without it, `bin` and `obj` would go into the first commit. If it fails, the repository
                 // stays valid and the user sees the folders in the list.
                 dotnet.capture(&["new", "gitignore"], &root).ok();
             }
-            Ok(())
+            if commit { repository.first_commit() } else { Ok(()) }
         };
-        self.run_git_task("Criando...", false, window, cx, Box::new(create));
+        self.run_git_task("Criando...", false, window, cx, Box::pin(create));
     }
 
     fn discard(&mut self, changes: Vec<Change>, window: &mut Window, cx: &mut Context<Self>) {

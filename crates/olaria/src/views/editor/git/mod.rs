@@ -2,6 +2,7 @@
 
 mod blocks;
 mod commit_box;
+mod create;
 mod diff;
 mod stashes;
 
@@ -28,15 +29,22 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use olaria_core::vcs::git::{
-    Branch, Change, ChangeKind, Commit, LineAction, Lines, Stash, StashScope, Status,
+use olaria_core::{
+    config::settings::GitOptions,
+    vcs::git::{
+        Branch, Change, ChangeKind, Commit, LineAction, Lines, Remote, Stash, StashScope, Status,
+    },
 };
 
-use crate::{assets::AppIcon, theme::ui};
+use crate::{assets::AppIcon, theme::ui, views::connection::ConnectionView};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitEvent {
-    Create,
+    /// Creates the repository, maybe with .NET's `.gitignore` and a first commit.
+    Create {
+        ignore: bool,
+        commit: bool,
+    },
     Stage(Vec<PathBuf>),
     Unstage(Vec<PathBuf>),
     Discard(Vec<Change>),
@@ -64,6 +72,17 @@ pub enum GitEvent {
     Fetch,
     Pull,
     Push,
+    /// Receives and then sends.
+    Sync,
+    /// Adds a remote, or changes the one that was called `previous`.
+    SaveRemote {
+        previous: Option<String>,
+        remote: Remote,
+    },
+    RemoveRemote(String),
+    SetOptions(GitOptions),
+    /// The tab with the remotes.
+    ShowSettings,
     ShowDiff(DiffSource),
     /// The window with the branches and the history.
     ShowRepository,
@@ -121,6 +140,11 @@ pub struct GitPanel {
     /// The stash waiting for a confirmation to be deleted.
     dropping: Option<String>,
     selected: Option<(Section, PathBuf)>,
+    /// What an operation with the server is doing and asks.
+    connection: Option<Entity<ConnectionView>>,
+    /// The last push was refused, because the server has more commits.
+    rejected: bool,
+    new_repository: create::NewRepository,
     focus_handle: FocusHandle,
 }
 
@@ -158,6 +182,9 @@ impl GitPanel {
             stashes_open: true,
             dropping: None,
             selected: None,
+            connection: None,
+            rejected: false,
+            new_repository: Default::default(),
             focus_handle: cx.focus_handle(),
         }
     }
@@ -184,7 +211,18 @@ impl GitPanel {
     }
 
     pub fn set_busy(&mut self, busy: Option<&'static str>, cx: &mut Context<Self>) {
+        self.rejected &= busy.is_none();
         self.busy = busy;
+        cx.notify();
+    }
+
+    pub fn set_connection(&mut self, connection: Entity<ConnectionView>, cx: &mut Context<Self>) {
+        self.connection = Some(connection);
+        cx.notify();
+    }
+
+    pub fn set_rejected(&mut self, cx: &mut Context<Self>) {
+        self.rejected = true;
         cx.notify();
     }
 
@@ -258,6 +296,16 @@ impl GitPanel {
                                         });
                                     }),
                             );
+                            let settings = this.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new("Configurações do Git")
+                                    .icon(AppIcon::Settings)
+                                    .on_click(move |_, _, cx| {
+                                        settings.update(cx, |_, cx| {
+                                            cx.emit(GitEvent::ShowSettings);
+                                        });
+                                    }),
+                            );
                             menu = menu.separator();
                             for branch in branches.clone() {
                                 let this = this.clone();
@@ -280,12 +328,18 @@ impl GitPanel {
             )
             .child(command(
                 "fetch",
-                AppIcon::Sync,
+                AppIcon::CloudArrowDown,
                 "Buscar novidades do servidor".into(),
                 GitEvent::Fetch,
             ))
             .child(command("pull", AppIcon::ArrowDown, pull, GitEvent::Pull))
             .child(command("push", AppIcon::ArrowUp, push, GitEvent::Push))
+            .child(command(
+                "sync",
+                AppIcon::ArrowUpDown,
+                "Sincronizar: receber e enviar".into(),
+                GitEvent::Sync,
+            ))
     }
 
     fn render_section(
@@ -420,31 +474,6 @@ impl GitPanel {
             .children(actions)
             .into_any_element()
     }
-
-    fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(problem) = self.problem.clone() {
-            return div().p_3().text_color(cx.theme().danger).child(problem).into_any_element();
-        }
-        v_flex()
-            .p_3()
-            .gap_3()
-            .child(
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Esta solução não está em um repositório Git."),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("create-repository")
-                        .primary()
-                        .small()
-                        .label("Criar repositório")
-                        .disabled(self.busy.is_some())
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(GitEvent::Create))),
-                ),
-            )
-            .into_any_element()
-    }
 }
 
 impl BasePanel for GitPanel {
@@ -508,6 +537,8 @@ impl Render for GitPanel {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .child(self.render_branch(&status, cx))
+                    .children(self.connection.clone())
+                    .children(self.rejected.then(|| self.render_rejected(cx)))
                     .child(self.render_commit(&status, cx)),
             )
             .child(

@@ -61,7 +61,7 @@ impl GitRepositoryPanel {
             .border_color(cx.theme().border)
             .child(command(
                 "repository-fetch",
-                AppIcon::Sync,
+                AppIcon::CloudArrowDown,
                 "Buscar".into(),
                 "Buscar novidades do servidor",
                 GitEvent::Fetch,
@@ -79,6 +79,13 @@ impl GitRepositoryPanel {
                 count("Enviar", status.ahead),
                 push,
                 GitEvent::Push,
+            ))
+            .child(command(
+                "repository-sync",
+                AppIcon::ArrowUpDown,
+                "Sincronizar".into(),
+                "Sincronizar: receber e enviar",
+                GitEvent::Sync,
             ))
             .child(self.render_scope(&status, cx))
             .child(
