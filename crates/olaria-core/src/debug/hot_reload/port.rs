@@ -16,18 +16,24 @@ use std::{
     time::Duration,
 };
 
+use super::agent::Greeting;
 use crate::diagnostics::ipc::{self, RESUME_RUNTIME, SET_VARIABLE, ask};
 
 /// Where `dotnet watch` waits for whoever applies the changes.
 const PIPE: &str = "DOTNET_WATCH_HOTRELOAD_NAMEDPIPE_NAME";
+/// The libraries that run before the program, separated by `:`.
+const HOOKS: &str = "DOTNET_STARTUP_HOOKS";
+/// The one that `dotnet watch` puts there to apply the changes.
+const PIECE: &str = "Microsoft.Extensions.DotNetDeltaApplier.dll";
 /// The runtime says who it is: a magic text, an identifier, the process and two spare bytes.
-const GREETING: usize = 34;
+const RUNTIME_GREETING: usize = 34;
 const WAIT: Duration = Duration::from_secs(10);
 
 /// The program, held before its first line.
 pub struct App {
     pub process: i64,
     pub pipe: String,
+    pub greeting: Greeting,
     /// One connection for each request.
     connections: mpsc::Receiver<UnixStream>,
 }
@@ -84,7 +90,8 @@ impl Port {
                 let (sender, connections) = mpsc::channel();
                 sender.send(stream).ok();
                 current = Some((process, pipe.clone(), sender));
-                on_app(App { process, pipe, connections });
+                let greeting = greeting_of(process);
+                on_app(App { process, pipe, greeting, connections });
             }
         });
         Ok(Self { folder, closing })
@@ -110,17 +117,28 @@ impl Drop for Port {
 
 fn greeting(mut stream: UnixStream) -> io::Result<(i64, UnixStream)> {
     stream.set_read_timeout(Some(WAIT))?;
-    let mut bytes = [0; GREETING];
+    let mut bytes = [0; RUNTIME_GREETING];
     stream.read_exact(&mut bytes)?;
     let process = bytes[24..32].first_chunk().map_or(0, |bytes| i64::from_le_bytes(*bytes));
     Ok((process, stream))
 }
 
 fn pipe_of(process: i64) -> Option<String> {
+    variable_of(process, PIPE).filter(|pipe| !pipe.is_empty())
+}
+
+fn greeting_of(process: i64) -> Greeting {
+    let hooks = variable_of(process, HOOKS).unwrap_or_default();
+    let piece = hooks.split(':').find(|hook| hook.ends_with(PIECE));
+    let piece = piece.and_then(|piece| std::fs::read(piece).ok());
+    piece.map_or(Greeting::Typed, |piece| Greeting::of(&piece))
+}
+
+fn variable_of(process: i64, name: &str) -> Option<String> {
     let environment = std::fs::read(format!("/proc/{process}/environ")).ok()?;
     let mut variables = environment.split(|byte| *byte == 0);
-    let pipe = variables.find_map(|it| it.strip_prefix(format!("{PIPE}=").as_bytes()))?;
-    (!pipe.is_empty()).then(|| String::from_utf8_lossy(pipe).into_owned())
+    let value = variables.find_map(|it| it.strip_prefix(format!("{name}=").as_bytes()))?;
+    Some(String::from_utf8_lossy(value).into_owned())
 }
 
 /// The Unix socket of a .NET named pipe.
