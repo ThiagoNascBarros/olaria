@@ -6,7 +6,6 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Icon, Sizable as _, StyledExt as _, TitleBar,
         button::{Button, ButtonVariants as _},
-        dock::DockPlacement,
         h_flex, v_flex,
     },
     div,
@@ -90,14 +89,9 @@ impl Workspace {
             )
     }
 
-    pub(super) fn toggle_dock(
-        &self,
-        placement: DockPlacement,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn toggle_tool(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor().cloned() {
-            editor.update(cx, |editor, cx| editor.toggle_dock(placement, window, cx));
+            editor.update(cx, |editor, cx| editor.toggle_tool(name, window, cx));
         }
     }
 }
@@ -470,10 +464,10 @@ impl Workspace {
                 this.change_settings(|settings| settings.track_active = track, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleExplorer, window, cx| {
-                this.toggle_dock(DockPlacement::Right, window, cx);
+                this.toggle_tool("explorer", window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleOutput, window, cx| {
-                this.toggle_dock(DockPlacement::Bottom, window, cx);
+                this.toggle_tool("output", window, cx);
             }))
     }
 }

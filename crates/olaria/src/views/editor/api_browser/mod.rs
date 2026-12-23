@@ -14,9 +14,12 @@ use gpui_kit::{
         input::{InputEvent, InputState},
     },
 };
-use olaria_core::language::{
-    api::{ApiMember, ApiType, Place, matches},
-    api_tree::{Content, Group, Row, Tree},
+use olaria_core::{
+    config::window_layout::Side,
+    language::{
+        api::{ApiMember, ApiType, Place, matches},
+        api_tree::{Content, Group, Row, Tree},
+    },
 };
 
 use super::{EditorEvent, EditorView};
@@ -409,14 +412,20 @@ impl EditorView {
                     ApiView::Objects => &mut self.apis.objects,
                 };
                 *slot = Some((panel.clone(), subscription));
-                self.dock.update(cx, |dock, cx| {
-                    dock.add_panel_view(panel_handle(panel.clone()), placement, None, window, cx);
-                });
+                match view {
+                    ApiView::Classes => {
+                        self.add_tool(&panel, "class-view", Side::Right, window, cx);
+                    }
+                    ApiView::Objects => self.dock.update(cx, |dock, cx| {
+                        let handle = panel_handle(panel.clone());
+                        dock.add_panel_view(handle, placement, None, window, cx);
+                    }),
+                }
                 panel
             }
         };
         self.show_panel(&panel, placement, window, cx);
-        panel.read(cx).focus_handle(cx).focus(window, cx);
+        self.focus_tool(&panel, window, cx);
         panel
     }
 }

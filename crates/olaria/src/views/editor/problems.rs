@@ -8,7 +8,7 @@ use std::{ops::Range, path::PathBuf, rc::Rc};
 use gpui_kit::{
     App, AppContext as _, ClickEvent, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
     Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, Render, ScrollStrategy, SharedString,
+    MouseDownEvent, ParentElement as _, Pixels, Render, ScrollStrategy, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
     UniformListScrollHandle, Window,
     component::{
@@ -20,7 +20,7 @@ use gpui_kit::{
         menu::{DropdownMenu as _, PopupMenuItem},
         v_flex,
     },
-    div,
+    container_query, div,
     prelude::FluentBuilder as _,
     uniform_list,
 };
@@ -33,15 +33,23 @@ use serde_json::Value;
 
 use crate::{
     assets::AppIcon,
-    theme::{editor_background, ui},
+    theme::{editor_background, ui, ui_px},
+    views::columns::{Column as TableColumn, Fit, column_cell, column_title, fit_columns},
 };
 use menu::OpenMenu;
 
-const PROJECT_WIDTH: f32 = 130.;
-const FILE_WIDTH: f32 = 200.;
-const LINE_WIDTH: f32 = 48.;
-const CODE_WIDTH: f32 = 84.;
 const ICON_WIDTH: f32 = 20.;
+/// Between the columns.
+const GAP: f32 = 12.;
+/// What the description always has.
+const MESSAGE: f32 = 140.;
+/// Code, project, file and line.
+const COLUMNS: [TableColumn; 4] = [
+    TableColumn { leads: true, ..TableColumn::new("problems.code", "Código", 84., 56., 2) },
+    TableColumn::new("problems.project", "Projeto", 130., 60., 1),
+    TableColumn::new("problems.file", "Arquivo", 200., 80., 3),
+    TableColumn::new("problems.line", "Linha", 48., 40., 4),
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProblemsEvent {
@@ -304,12 +312,34 @@ impl ProblemsPanel {
             .child(
                 Input::new(&self.search)
                     .small()
+                    .flex_shrink(1.)
+                    .min_w(ui(90.))
                     .w(ui(240.))
                     .prefix(Icon::new(IconName::Search).small()),
             )
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_table(&self, size: Size<Pixels>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        // Without the padding of the rows and the severity.
+        let room = size.width - ui_px(24. + ICON_WIDTH + GAP, cx);
+        let columns = fit_columns(&COLUMNS, room, GAP, MESSAGE, cx);
+        let header = self.render_header(&columns, cx);
+        let list = uniform_list(
+            "problems",
+            self.shown.rows.len(),
+            cx.processor(move |this, range: Range<usize>, _, cx| {
+                range.map(|index| this.render_row(index, &columns, cx)).collect::<Vec<_>>()
+            }),
+        );
+        v_flex().size_full().child(header).map(|table| match self.shown.rows.is_empty() {
+            true => table.child(
+                div().px_3().py_2().text_color(cx.theme().muted_foreground).child(self.empty()),
+            ),
+            false => table.child(list.track_scroll(&self.scroll).flex_1()),
+        })
+    }
+
+    fn render_header(&self, columns: &Fit<4>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let header = |id: &'static str, label: &'static str, column: Column| {
             let arrow = (self.view.sort == column).then_some(match self.view.descending {
                 true => IconName::ChevronDown,
@@ -343,41 +373,38 @@ impl ProblemsPanel {
                     // With no name of its own, it needs a place to click.
                     .child(header("problems-by-severity", "!", Column::Severity)),
             )
-            .child(div().w(ui(CODE_WIDTH)).flex_none().child(header(
-                "problems-by-code",
-                "Código",
-                Column::Code,
-            )))
+            .children(columns.widths[0].map(|width| {
+                let title = header("problems-by-code", "Código", Column::Code);
+                column_title(&COLUMNS[0], width, title, cx)
+            }))
             .child(div().flex_1().min_w_0().child(header(
                 "problems-by-message",
                 "Descrição",
                 Column::Message,
             )))
-            .child(div().w(ui(PROJECT_WIDTH)).flex_none().child(header(
-                "problems-by-project",
-                "Projeto",
-                Column::Project,
-            )))
-            .child(div().w(ui(FILE_WIDTH)).flex_none().child(header(
-                "problems-by-file",
-                "Arquivo",
-                Column::File,
-            )))
-            .child(div().w(ui(LINE_WIDTH)).flex_none().child(header(
-                "problems-by-line",
-                "Linha",
-                Column::Line,
-            )))
+            .children(
+                [
+                    (1, "problems-by-project", Column::Project),
+                    (2, "problems-by-file", Column::File),
+                    (3, "problems-by-line", Column::Line),
+                ]
+                .into_iter()
+                .filter_map(|(at, id, column)| {
+                    let title = header(id, COLUMNS[at].title, column);
+                    Some(column_title(&COLUMNS[at], columns.widths[at]?, title, cx))
+                }),
+            )
     }
 
     fn render_code(
         &self,
         index: usize,
         problem: &Problem,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let page = problem.help_url();
-        div().w(ui(CODE_WIDTH)).flex_none().child(
+        column_cell(width).child(
             div()
                 .id(("problem-code", index))
                 // Only as wide as its text, so that the rest of the cell selects the row.
@@ -397,7 +424,12 @@ impl ProblemsPanel {
         )
     }
 
-    fn render_row(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_row(
+        &self,
+        index: usize,
+        columns: &Fit<4>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let problem = &self.shown.rows[index];
         let (icon, color) = severity_icon(problem.severity, cx);
         let file = problem.path.strip_prefix(&self.root).unwrap_or(&problem.path);
@@ -420,24 +452,20 @@ impl ProblemsPanel {
                     .flex_none()
                     .child(Icon::new(icon).small().text_color(color)),
             )
-            .child(self.render_code(index, problem, cx))
+            .children(columns.widths[0].map(|width| self.render_code(index, problem, width, cx)))
             .child(div().flex_1().min_w_0().truncate().child(message))
-            .child(
-                div()
-                    .w(ui(PROJECT_WIDTH))
-                    .flex_none()
-                    .truncate()
-                    .child(problem.project.clone().unwrap_or_default()),
+            .children(
+                columns.widths[1].map(|width| {
+                    column_cell(width).child(problem.project.clone().unwrap_or_default())
+                }),
             )
-            .child(
-                div()
-                    .w(ui(FILE_WIDTH))
-                    .flex_none()
-                    .truncate()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(file),
+            .children(columns.widths[2].map(|width| {
+                column_cell(width).text_color(cx.theme().muted_foreground).child(file)
+            }))
+            .children(
+                columns.widths[3]
+                    .map(|width| column_cell(width).text_right().child(line.to_string())),
             )
-            .child(div().w(ui(LINE_WIDTH)).flex_none().text_right().child(line.to_string()))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.selected = Some(index);
                 this.focus_handle.focus(window, cx);
@@ -476,12 +504,12 @@ impl BasePanel for ProblemsPanel {
 }
 
 impl Panel for ProblemsPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
         let all = self.all.of(Origin::Both).iter();
-        match all.filter(|problem| problem.severity == Severity::Error).count() {
+        Some(match all.filter(|problem| problem.severity == Severity::Error).count() {
             0 => SharedString::from("Lista de erros"),
             count => format!("Lista de erros ({count})").into(),
-        }
+        })
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -501,13 +529,6 @@ impl Focusable for ProblemsPanel {
 
 impl Render for ProblemsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list = uniform_list(
-            "problems",
-            self.shown.rows.len(),
-            cx.processor(|this, range: Range<usize>, _, cx| {
-                range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()
-            }),
-        );
         v_flex()
             .id("problems-panel")
             .size_full()
@@ -515,13 +536,9 @@ impl Render for ProblemsPanel {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key))
             .child(self.render_bar(cx))
-            .child(self.render_header(cx))
-            .map(|panel| match self.shown.rows.is_empty() {
-                true => panel.child(
-                    div().px_3().py_2().text_color(cx.theme().muted_foreground).child(self.empty()),
-                ),
-                false => panel.child(list.track_scroll(&self.scroll).flex_1()),
-            })
+            .child(div().flex_1().min_h_0().child(container_query(
+                cx.processor(|this, size: Size<Pixels>, _, cx| this.render_table(size, cx)),
+            )))
             .children(self.render_menu())
     }
 }

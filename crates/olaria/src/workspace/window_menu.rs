@@ -11,7 +11,7 @@ use crate::{
     actions::{
         CloseAllDocuments, MoveToNextGroup, MoveToPreviousGroup, NewHorizontalGroup,
         NewVerticalGroup, NewWindow, NextTab, PreviousTab, PreviousUsedTab, PromotePreview,
-        SetTabOption, SplitDocument, TabOption, TogglePinTab,
+        ResetWindowLayout, SetTabOption, SplitDocument, TabOption, TogglePinTab,
     },
     views::editor::TabCommand,
 };
@@ -60,6 +60,11 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &PreviousUsedTab, window, cx| {
                 if let Some(editor) = this.editor().cloned() {
                     editor.update(cx, |editor, cx| editor.previous_used_tab(window, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ResetWindowLayout, window, cx| {
+                if let Some(editor) = this.editor().cloned() {
+                    editor.update(cx, |editor, cx| editor.reset_window_layout(window, cx));
                 }
             }))
             .on_action(cx.listener(|this, action: &SetTabOption, window, cx| {

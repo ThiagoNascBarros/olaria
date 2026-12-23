@@ -167,8 +167,8 @@ impl BasePanel for ResponsePanel {
 }
 
 impl Panel for ResponsePanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Resposta HTTP"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Resposta HTTP".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

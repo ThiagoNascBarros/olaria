@@ -1,8 +1,10 @@
 //! Screens. They show the data they receive and emit events; the `Workspace` accesses the disk.
 
+pub mod arrangement;
 pub mod branch_picker;
 pub mod cleanup_profiles;
 pub mod clone;
+pub mod columns;
 pub mod config_manager;
 pub mod connection;
 pub mod editor;
@@ -17,6 +19,7 @@ pub mod new_project;
 pub mod project_properties;
 pub mod pull_requests;
 pub mod reference_manager;
+pub mod responsive;
 pub mod start;
 pub mod startup_projects;
 

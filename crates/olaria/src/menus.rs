@@ -1017,6 +1017,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::Dismiss, gray, "Fechar todos os documentos", Box::new(CloseAllDocuments)),
             line(),
             submenu(AppIcon::Tabs, gray, "Abas e janelas".into(), tab_options),
+            item(AppIcon::Undo, blue, "Redefinir Layout da Janela", Box::new(ResetWindowLayout)),
         ],
     ];
     NAMES.into_iter().zip(menus).map(|(name, entries)| MenuDefinition { name, entries }).collect()

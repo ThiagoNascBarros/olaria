@@ -6,8 +6,9 @@ use std::{cmp::Ordering, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -17,7 +18,7 @@ use gpui_kit::{
         menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
         v_flex,
     },
-    div,
+    container_query, div,
     prelude::FluentBuilder as _,
     uniform_list,
 };
@@ -25,8 +26,20 @@ use olaria_core::editing::tasks::{MERGE_CONFLICT, Priority, TaskItem, TaskToken,
 
 use crate::{
     assets::AppIcon,
-    theme::{editor_background, ui},
+    theme::{editor_background, ui, ui_px},
+    views::columns::{Column, Fit, column_cell, column_title, fit_columns},
 };
+
+/// Between the columns.
+const GAP: f32 = 12.;
+/// What the description always has.
+const DESCRIPTION: f32 = 140.;
+/// Project, file and line.
+const COLUMNS: [Column; 3] = [
+    Column::new("tasks.project", "Projeto", 140., 60., 1),
+    Column::new("tasks.file", "Arquivo", 220., 80., 2),
+    Column::new("tasks.line", "Linha", 48., 40., 3),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TasksEvent {
@@ -432,7 +445,31 @@ impl TaskListPanel {
             })
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_table(&self, size: Size<Pixels>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        // Without the padding of the rows and the priority.
+        let room = size.width - ui_px(24. + 24. + GAP, cx);
+        let columns = fit_columns(&COLUMNS, room, GAP, DESCRIPTION, cx);
+        let header = self.render_header(&columns, cx);
+        let list = uniform_list(
+            "tasks",
+            self.shown.len(),
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                range.map(|index| this.render_row(index, &columns, cx)).collect::<Vec<_>>()
+            }),
+        );
+        v_flex().size_full().child(header).map(|table| match self.shown.is_empty() {
+            true => {
+                table.child(
+                    div().px_3().py_2().text_color(cx.theme().muted_foreground).child(
+                        "Nenhuma tarefa. Comentários com TODO, HACK ou UNDONE aparecem aqui.",
+                    ),
+                )
+            }
+            false => table.child(list.flex_1()),
+        })
+    }
+
+    fn render_header(&self, columns: &Fit<3>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (sorted, descending) = self.sort;
         let header = |id: &'static str, label: &'static str, column: TaskColumn| {
             let arrow = (sorted == column).then_some(match descending {
@@ -467,24 +504,26 @@ impl TaskListPanel {
                 "Descrição",
                 TaskColumn::Description,
             )))
-            .child(div().w(ui(140.)).flex_none().child(header(
-                "task-sort-project",
-                "Projeto",
-                TaskColumn::Project,
-            )))
-            .child(div().w(ui(220.)).flex_none().child(header(
-                "task-sort-file",
-                "Arquivo",
-                TaskColumn::File,
-            )))
-            .child(div().w(ui(48.)).flex_none().child(header(
-                "task-sort-line",
-                "Linha",
-                TaskColumn::Line,
-            )))
+            .children(
+                [
+                    (0, "task-sort-project", TaskColumn::Project),
+                    (1, "task-sort-file", TaskColumn::File),
+                    (2, "task-sort-line", TaskColumn::Line),
+                ]
+                .into_iter()
+                .filter_map(|(at, id, column)| {
+                    let title = header(id, COLUMNS[at].title, column);
+                    Some(column_title(&COLUMNS[at], columns.widths[at]?, title, cx))
+                }),
+            )
     }
 
-    fn render_row(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_row(
+        &self,
+        index: usize,
+        columns: &Fit<3>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let row = &self.shown[index];
         let item = &row.item;
         let file = item.path.strip_prefix(&self.root).unwrap_or(&item.path).display().to_string();
@@ -509,16 +548,16 @@ impl TaskListPanel {
             .aria_label(format!("{}, {file} linha {line}", item.text))
             .child(div().w(ui(24.)).flex_none().children(priority))
             .child(div().flex_1().min_w_0().truncate().child(item.text.clone()))
-            .child(
-                div()
-                    .w(ui(140.))
-                    .flex_none()
-                    .truncate()
+            .children(columns.widths[0].map(|width| {
+                column_cell(width)
                     .text_color(cx.theme().muted_foreground)
-                    .child(row.project.clone().unwrap_or_default()),
+                    .child(row.project.clone().unwrap_or_default())
+            }))
+            .children(columns.widths[1].map(|width| column_cell(width).child(file)))
+            .children(
+                columns.widths[2]
+                    .map(|width| column_cell(width).text_right().child(line.to_string())),
             )
-            .child(div().w(ui(220.)).flex_none().truncate().child(file))
-            .child(div().w(ui(48.)).flex_none().text_right().child(line.to_string()))
             .on_click(cx.listener(move |this, event: &gpui_kit::ClickEvent, window, cx| {
                 this.selected = Some(index);
                 this.focus_handle.focus(window, cx);
@@ -556,8 +595,8 @@ impl BasePanel for TaskListPanel {
 }
 
 impl Panel for TaskListPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Lista de Tarefas"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Lista de Tarefas".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
@@ -581,13 +620,6 @@ impl Render for TaskListPanel {
             1 => "1 item".to_owned(),
             count => format!("{count} itens"),
         };
-        let list = uniform_list(
-            "tasks",
-            self.shown.len(),
-            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()
-            }),
-        );
         let editing = self.editing_tokens.is_some();
         v_flex()
             .id("task-list-panel")
@@ -605,6 +637,8 @@ impl Render for TaskListPanel {
                     .child(
                         Input::new(&self.search)
                             .small()
+                            .flex_shrink(1.)
+                            .min_w(ui(90.))
                             .w(ui(260.))
                             .prefix(Icon::new(IconName::Search).small()),
                     )
@@ -631,14 +665,8 @@ impl Render for TaskListPanel {
                     ),
             )
             .children(self.render_tokens(cx))
-            .child(self.render_header(cx))
-            .map(|panel| match self.shown.is_empty() {
-                true => {
-                    panel.child(div().px_3().py_2().text_color(cx.theme().muted_foreground).child(
-                        "Nenhuma tarefa. Comentários com TODO, HACK ou UNDONE aparecem aqui.",
-                    ))
-                }
-                false => panel.child(list.flex_1()),
-            })
+            .child(div().flex_1().min_h_0().child(container_query(
+                cx.processor(|this, size: Size<Pixels>, _, cx| this.render_table(size, cx)),
+            )))
     }
 }

@@ -62,8 +62,8 @@ impl BasePanel for OutputPanel {
 }
 
 impl Panel for OutputPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Saída"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Saída".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

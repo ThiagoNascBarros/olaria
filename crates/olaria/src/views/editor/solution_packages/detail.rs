@@ -111,7 +111,7 @@ impl SolutionPackagesPanel {
         let muted = cx.theme().muted_foreground;
         let Some(id) = self.selected.clone() else {
             return v_flex()
-                .w(ui(440.))
+                .size_full()
                 .p_4()
                 .text_color(muted)
                 .child("Escolha um pacote para ver os projetos.")
@@ -132,8 +132,7 @@ impl SolutionPackagesPanel {
         };
         let all = self.projects.iter().all(|project| self.checked.contains(&project.file));
         v_flex()
-            .w(ui(440.))
-            .h_full()
+            .size_full()
             .p_4()
             .gap_3()
             .child(div().text_lg().font_semibold().child(id.clone()))

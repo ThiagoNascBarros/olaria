@@ -109,6 +109,7 @@ impl EditorView {
                 dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
             });
         }
+        self.restore_document_tools(window, cx);
         cx.notify();
     }
 

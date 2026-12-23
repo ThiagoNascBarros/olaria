@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Window layout
+
+- **Move the tool windows:** drag the tab of Solutions, Git, Output or any other to the left, right or bottom, with guides that show where it will land. The menu of the tab also docks it among the documents or hides it
+- **Windows outside of the program:** float a tool with its menu, `Ctrl+double click` on its tab, or by dropping it outside. "Encaixar" brings it back
+- Olaria opens the way you left it. **Window > Reset Window Layout** puts everything back in place
+
+### Any window size
+
+- **The commit history no longer overlaps.** Columns shrink and leave in order, the message always has room, and in a narrow window the details go below and the branches become a page of their own
+- **Resize what you need:** the columns of the history, the error list and the task list, the branches and details of the repository, and the side panes of project properties, pull requests and solution packages. Double click a column divider for its usual width
+- The window can be as small as 640×480
+
 ## 0.8.0
 
 ### Git repository

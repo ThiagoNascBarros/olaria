@@ -678,8 +678,8 @@ impl BasePanel for ExplorerPanel {
 }
 
 impl Panel for ExplorerPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Soluções"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Soluções".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

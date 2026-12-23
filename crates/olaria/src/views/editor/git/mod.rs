@@ -576,7 +576,7 @@ impl BasePanel for GitPanel {
 }
 
 impl Panel for GitPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
         let status = self.status.as_ref();
         let count = status.map_or(0, |status| {
             let mut paths: Vec<_> = [&status.staged, &status.changes, &status.conflicts]
@@ -588,10 +588,10 @@ impl Panel for GitPanel {
             paths.dedup();
             paths.len()
         });
-        match count {
+        Some(match count {
             0 => SharedString::from("Git"),
             count => format!("Git ({count})").into(),
-        }
+        })
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

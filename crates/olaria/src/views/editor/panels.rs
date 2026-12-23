@@ -3,10 +3,11 @@
 use std::path::Path;
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, Pixels, Render, Window,
+    App, AppContext as _, Context, Entity, Focusable, Pixels, Render, Window,
     component::dock::{DockPlacement, PanelId, panel_handle},
 };
 use olaria_core::{
+    config::window_layout::Side,
     dotnet::Dotnet,
     editing::search::{SearchQuery, SearchResults},
 };
@@ -14,9 +15,10 @@ use olaria_core::{
 use super::{
     Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind,
     EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExplorerCommand, ExportCsv,
-    PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel, PropertiesEvent,
-    QuickScope, ResponsePanel, RevealFile, Target, TargetKind, TerminalCommand, TerminalEvent,
-    TerminalPanel, VisualizerPanel,
+    FindPanel, PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel,
+    PropertiesEvent, QuickScope, ResponsePanel, RevealFile, Target, TargetKind, TerminalCommand,
+    TerminalEvent, TerminalPanel, ToolCommand, ToolPlace, VisualizerPanel,
+    tool_windows::placement_of,
 };
 
 impl EditorView {
@@ -32,7 +34,7 @@ impl EditorView {
                 panels.into_iter().partition(|(panel, _)| panel.read(cx).is_kept());
             self.debug_panels = kept;
             for (panel, _) in gone {
-                self.dock.update(cx, |dock, cx| dock.remove_panel(panel, window, cx));
+                self.remove_tool(PanelId::from(panel.entity_id()), window, cx);
             }
         }
         cx.notify();
@@ -63,10 +65,7 @@ impl EditorView {
             }
             event => cx.emit(EditorEvent::Breakpoints(event.clone())),
         });
-        self.dock.update(cx, |dock, cx| {
-            let handle = panel_handle(panel.clone());
-            dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
-        });
+        self.add_tool(&panel, format!("debug-{kind:?}"), Side::Bottom, window, cx);
         self.debug_panels.push((panel.clone(), [subscription, revealing]));
         panel
     }
@@ -81,8 +80,7 @@ impl EditorView {
         let panel = self.debug_panel(kind, !is_debugging, window, cx);
         self.show_panel(&panel, DockPlacement::Bottom, window, cx);
         if kind == DebugPanelKind::Immediate {
-            let focus = panel.focus_handle(cx);
-            focus.focus(window, cx);
+            self.focus_tool(&panel, window, cx);
         }
     }
 
@@ -170,7 +168,10 @@ impl EditorView {
     /// Ctrl+;: shows the solution tree and puts the cursor in its search box.
     pub fn search_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_panel(&self.explorer.clone(), DockPlacement::Right, window, cx);
-        self.explorer.update(cx, |explorer, cx| explorer.focus_search(window, cx));
+        let explorer = self.explorer.clone();
+        self.in_tool_window(PanelId::from(explorer.entity_id()), window, cx, |window, cx| {
+            explorer.update(cx, |explorer, cx| explorer.focus_search(window, cx));
+        });
     }
 
     /// Ctrl+[, P and Ctrl+[, O: the tree's filters, from anywhere.
@@ -193,10 +194,7 @@ impl EditorView {
             Some(panel) => panel.clone(),
             None => {
                 let panel = cx.new(|cx| ResponsePanel::new(window, cx));
-                self.dock.update(cx, |dock, cx| {
-                    let handle = panel_handle(panel.clone());
-                    dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
-                });
+                self.add_tool(&panel, "http-response", Side::Bottom, window, cx);
                 self.response = Some(panel.clone());
                 panel
             }
@@ -224,13 +222,9 @@ impl EditorView {
             cx.emit(EditorEvent::Terminal(panel, event.clone()));
         });
         self.terminals.push((panel.clone(), subscription));
-        self.dock.update(cx, |dock, cx| {
-            let handle = panel_handle(panel.clone());
-            dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
-        });
+        self.add_tool(&panel, super::TERMINAL, Side::Bottom, window, cx);
         self.show_panel(&panel, DockPlacement::Bottom, window, cx);
-        let focus = panel.focus_handle(cx);
-        focus.focus(window, cx);
+        self.focus_tool(&panel, window, cx);
         panel
     }
 
@@ -241,7 +235,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.terminals.retain(|(terminal, _)| terminal != panel);
-        self.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+        self.remove_tool(PanelId::from(panel.entity_id()), window, cx);
         cx.notify();
     }
 
@@ -428,7 +422,9 @@ impl EditorView {
         let selected =
             self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
         self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
-        self.find.update(cx, |find, cx| find.start(selected.unwrap_or_default(), window, cx));
+        self.with_find(window, cx, |find, window, cx| {
+            find.start(selected.unwrap_or_default(), window, cx);
+        });
     }
 
     /// Ctrl+Shift+H: the panel on its "Replace" tab.
@@ -436,8 +432,9 @@ impl EditorView {
         let selected =
             self.active.as_ref().map(|active| active.read(cx).editor().read(cx).selected_value());
         self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
-        self.find
-            .update(cx, |find, cx| find.start_replace(selected.unwrap_or_default(), window, cx));
+        self.with_find(window, cx, |find, window, cx| {
+            find.start_replace(selected.unwrap_or_default(), window, cx);
+        });
     }
 
     /// The preview of a replacement that the quick bar started in many files.
@@ -450,9 +447,50 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         self.show_panel(&self.find.clone(), DockPlacement::Bottom, window, cx);
-        self.find.update(cx, |find, cx| {
+        self.with_find(window, cx, |find, window, cx| {
             find.start_preview(query, replacement, scope, window, cx);
         });
+    }
+
+    fn with_find(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut FindPanel, &mut Window, &mut Context<FindPanel>),
+    ) {
+        let find = self.find.clone();
+        self.in_tool_window(PanelId::from(find.entity_id()), window, cx, |window, cx| {
+            find.update(cx, |find, cx| act(find, window, cx));
+        });
+    }
+
+    /// Focuses a tool in the window where it is.
+    pub(super) fn focus_tool<P: Render + Focusable>(
+        &self,
+        panel: &Entity<P>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = panel.focus_handle(cx);
+        self.in_tool_window(PanelId::from(panel.entity_id()), window, cx, |window, cx| {
+            focus.focus(window, cx);
+        });
+    }
+
+    /// Exibir › Gerenciador de soluções and Exibir › Saída: closes the side where the tool is, or
+    /// brings the tool back.
+    pub fn toggle_tool(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = match name {
+            "output" => PanelId::from(self.output.entity_id()),
+            _ => PanelId::from(self.explorer.entity_id()),
+        };
+        match self.tool_place(panel, cx) {
+            ToolPlace::Side(side) => self.toggle_dock(placement_of(side), window, cx),
+            ToolPlace::Floating => self.tool_command(panel, ToolCommand::Hide, window, cx),
+            ToolPlace::Document | ToolPlace::Hidden => {
+                self.show_tool(panel, window, cx);
+            }
+        }
     }
 
     pub(super) fn show_panel<P: Render>(
@@ -463,6 +501,9 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let id = PanelId::from(panel.entity_id());
+        if self.show_tool(id, window, cx) {
+            return;
+        }
         self.dock.update(cx, |dock, cx| {
             if placement != DockPlacement::Center && !dock.is_dock_open(placement) {
                 dock.toggle_dock(placement, window, cx);
@@ -494,7 +535,7 @@ impl EditorView {
     /// Keeps the side panels' proportions when the scale changes.
     pub fn scale_docks(&mut self, ratio: f32, window: &mut Window, cx: &mut Context<Self>) {
         self.dock.update(cx, |dock, cx| {
-            for placement in [DockPlacement::Right, DockPlacement::Bottom] {
+            for placement in [DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
                 if let Some(size) = dock.dock_size(placement) {
                     dock.set_dock_size(placement, size * ratio, window, cx);
                 }

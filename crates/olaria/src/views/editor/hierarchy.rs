@@ -5,8 +5,8 @@ use std::{collections::HashMap, path::PathBuf};
 
 use gpui_kit::{
     App, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window,
+    KeyDownEvent, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -332,8 +332,8 @@ impl BasePanel for HierarchyPanel {
 }
 
 impl Panel for HierarchyPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        "Hierarquia"
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some("Hierarquia".into())
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {

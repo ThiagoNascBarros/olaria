@@ -188,6 +188,7 @@ impl GitRepositoryPanel {
             BranchAction::Delete(deleting) => {
                 self.git.update(cx, |git, cx| git.set_unmerged(None, cx));
                 self.deleting = Some(deleting.clone());
+                self.reveal_branches();
                 cx.notify();
             }
         }
@@ -210,6 +211,7 @@ impl GitRepositoryPanel {
         });
         self.new_tag = None;
         self.new_branch = Some((form, subscription));
+        self.reveal_branches();
         cx.notify();
     }
 
@@ -234,6 +236,7 @@ impl GitRepositoryPanel {
             input.focus(window, cx);
         });
         self.renaming = Some(Renaming { branch, input, _subscription: subscription });
+        self.reveal_branches();
         cx.notify();
     }
 

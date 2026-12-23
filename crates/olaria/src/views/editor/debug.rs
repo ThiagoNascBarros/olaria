@@ -248,8 +248,8 @@ impl BasePanel for DebugPanel {
 }
 
 impl Panel for DebugPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        SharedString::from(self.kind.label())
+    fn tab_name(&self, _: &App) -> Option<SharedString> {
+        Some(SharedString::from(self.kind.label()))
     }
 
     fn zoom_control(&self, _: &App) -> Option<PanelControl> {
