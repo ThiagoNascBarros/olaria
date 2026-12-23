@@ -2,6 +2,8 @@
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste")]
 #![allow(dead_code, reason = "cada arquivo de teste usa só parte do módulo comum")]
 
+#[path = "git/changes.rs"]
+mod changes;
 mod common;
 #[path = "git/repository.rs"]
 mod repository;
@@ -22,7 +24,16 @@ fn git(folder: &Path, arguments: &[&str]) {
 
 /// Solution with one commit, opened with `Program.cs` in a tab.
 fn open_repository() -> Ui {
-    let mut ui = Ui::new();
+    let mut ui = new_repository();
+    ui.open_solution(ui.home.join("Loja.csproj"));
+    ui.double_click("Program.cs");
+    ui.act(ShowGit);
+    ui
+}
+
+/// The solution of [`open_repository`], still closed.
+fn new_repository() -> Ui {
+    let ui = Ui::new();
     let home = ui.home.clone();
     fs::write(home.join("Loja.csproj"), "<Project/>").unwrap();
     fs::write(home.join("Program.cs"), PROGRAM).unwrap();
@@ -34,9 +45,6 @@ fn open_repository() -> Ui {
     }
     git(&home, &["add", "."]);
     git(&home, &["commit", "-m", "Início do projeto"]);
-    ui.open_solution(home.join("Loja.csproj"));
-    ui.double_click("Program.cs");
-    ui.act(ShowGit);
     ui
 }
 

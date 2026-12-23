@@ -151,6 +151,8 @@ app_icons! {
     TextItalic => "text-italic",
     TextNumberList => "text-number-list-ltr",
     Eye => "eye",
+    Archive => "archive",
+    ArchiveArrowBack => "archive-arrow-back",
     Tag => "tag",
     Flash => "flash",
     NumberSymbol => "number-symbol",

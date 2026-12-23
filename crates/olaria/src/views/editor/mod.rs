@@ -5,6 +5,7 @@ mod attach;
 mod bookmarks_panel;
 mod breakpoint_settings;
 mod breakpoints;
+mod changes;
 mod charts;
 mod configs;
 pub mod context_menu;
@@ -101,7 +102,9 @@ pub use explorer::{
     Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
 };
 pub use find::{FindEvent, FindPanel};
-pub use git::{DiffPanel, DiffSource, GitEvent, GitPanel, change_color};
+pub use git::{
+    AfterCommit, CommitRequest, DiffPanel, DiffSource, GitEvent, GitPanel, change_color,
+};
 pub use git_tabs::GitSource;
 pub use groups::DocumentTab;
 pub use hierarchy::{HierarchyEvent, HierarchyPanel};

@@ -1,21 +1,25 @@
 //! Git panel and the diff tab.
 
+mod blocks;
+mod commit_box;
 mod diff;
+mod stashes;
 
+pub use commit_box::{AfterCommit, CommitRequest};
 pub use diff::DiffPanel;
 
-use std::path::PathBuf;
+use std::{ops::Range, path::PathBuf};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Window,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Window,
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelControl, PanelEvent},
         h_flex,
-        input::{Textarea, TextareaState},
+        input::TextareaState,
         menu::{DropdownMenu as _, PopupMenuItem},
         scroll::ScrollableElement as _,
         v_flex,
@@ -24,7 +28,9 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use olaria_core::vcs::git::{Branch, Change, ChangeKind, Commit, Status};
+use olaria_core::vcs::git::{
+    Branch, Change, ChangeKind, Commit, LineAction, Lines, Stash, StashScope, Status,
+};
 
 use crate::{assets::AppIcon, theme::ui};
 
@@ -34,7 +40,25 @@ pub enum GitEvent {
     Stage(Vec<PathBuf>),
     Unstage(Vec<PathBuf>),
     Discard(Vec<Change>),
-    Commit(String),
+    Commit(CommitRequest),
+    /// "Corrigir" wants the message of the last commit.
+    LoadLastMessage,
+    /// Stages, unstages or discards only some lines of a change, chosen from the patch `shown`.
+    ApplyLines {
+        change: Change,
+        action: LineAction,
+        shown: String,
+        lines: Lines,
+    },
+    /// Stages the change of a file that is at these lines, starting at 1.
+    StageLines(PathBuf, Range<usize>),
+    Stash {
+        message: String,
+        scope: StashScope,
+    },
+    /// With `true`, the stash also goes away.
+    ApplyStash(Stash, bool),
+    DropStash(Stash),
     Switch(String),
     CreateBranch,
     Fetch,
@@ -62,6 +86,7 @@ pub enum DiffSource {
     Commit(Commit),
     /// What a commit changed in one file.
     CommitFile(Commit, Change),
+    Stash(Stash),
     /// The disk and what is being edited.
     Disk(PathBuf),
     /// Two files Git may know nothing about, from "Comparar com…" (OLARIA-040).
@@ -87,6 +112,14 @@ pub struct GitPanel {
     branches: Vec<Branch>,
     busy: Option<&'static str>,
     message: Entity<TextareaState>,
+    /// "Corrigir" is on.
+    amend: bool,
+    /// The message "Corrigir" brought.
+    last_message: Option<SharedString>,
+    stashes: Vec<Stash>,
+    stashes_open: bool,
+    /// The stash waiting for a confirmation to be deleted.
+    dropping: Option<String>,
     selected: Option<(Section, PathBuf)>,
     focus_handle: FocusHandle,
 }
@@ -119,6 +152,11 @@ impl GitPanel {
             branches: Vec::new(),
             busy: None,
             message,
+            amend: false,
+            last_message: None,
+            stashes: Vec::new(),
+            stashes_open: true,
+            dropping: None,
             selected: None,
             focus_handle: cx.focus_handle(),
         }
@@ -128,9 +166,15 @@ impl GitPanel {
         self.status.as_ref()
     }
 
-    pub fn set(&mut self, status: Option<Status>, branches: Vec<Branch>, cx: &mut Context<Self>) {
-        if self.status != status || self.branches != branches {
-            (self.status, self.branches) = (status, branches);
+    pub fn set(
+        &mut self,
+        status: Option<Status>,
+        branches: Vec<Branch>,
+        stashes: Vec<Stash>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.status != status || self.branches != branches || self.stashes != stashes {
+            (self.status, self.branches, self.stashes) = (status, branches, stashes);
             cx.notify();
         }
     }
@@ -157,20 +201,6 @@ impl GitPanel {
 
     pub fn clear_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.message.update(cx, |message, cx| message.set_value("", window, cx));
-    }
-
-    fn can_commit(&self, cx: &App) -> bool {
-        let has_changes = self.status.as_ref().is_some_and(|status| {
-            status.conflicts.is_empty() && !(status.staged.is_empty() && status.changes.is_empty())
-        });
-        has_changes && self.busy.is_none() && !self.message.read(cx).value().trim().is_empty()
-    }
-
-    fn commit(&mut self, cx: &mut Context<Self>) {
-        if self.can_commit(cx) {
-            let message = self.message.read(cx).value().trim().to_owned();
-            cx.emit(GitEvent::Commit(message));
-        }
     }
 
     fn render_branch(&self, status: &Status, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -468,10 +498,7 @@ impl Render for GitPanel {
         let mut rows = self.render_section(Section::Conflicts, &status.conflicts, cx);
         rows.extend(self.render_section(Section::Staged, &status.staged, cx));
         rows.extend(self.render_section(Section::Changes, &status.changes, cx));
-        let label = match status.staged.is_empty() {
-            true => "Confirmar tudo",
-            false => "Confirmar preparadas",
-        };
+        let is_clean = rows.is_empty();
         panel
             .child(
                 v_flex()
@@ -481,40 +508,22 @@ impl Render for GitPanel {
                     .border_b_1()
                     .border_color(cx.theme().border)
                     .child(self.render_branch(&status, cx))
-                    .child(
-                        div()
-                            .id("commit-message")
-                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                                let key = &event.keystroke;
-                                if key.key == "enter" && key.modifiers.control {
-                                    cx.stop_propagation();
-                                    this.commit(cx);
-                                }
-                            }))
-                            .child(Textarea::new(&self.message).aria_label("Mensagem do commit")),
-                    )
-                    .child(
-                        Button::new("commit")
-                            .primary()
-                            .small()
-                            .w_full()
-                            .label(self.busy.unwrap_or(label))
-                            .accessibility_label("Confirmar alterações")
-                            .tooltip("Ctrl+Enter")
-                            .disabled(!self.can_commit(cx))
-                            .on_click(cx.listener(|this, _, _, cx| this.commit(cx))),
-                    ),
+                    .child(self.render_commit(&status, cx)),
             )
-            .map(|panel| match rows.is_empty() {
-                true => panel.child(
-                    div()
-                        .p_3()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("Nenhuma alteração para confirmar."),
-                ),
-                false => panel.child(
-                    v_flex().flex_1().min_h_0().py_1().overflow_y_scrollbar().children(rows),
-                ),
-            })
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .py_1()
+                    .overflow_y_scrollbar()
+                    .children(is_clean.then(|| {
+                        div()
+                            .p_3()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Nenhuma alteração para confirmar.")
+                    }))
+                    .children(rows)
+                    .children(self.render_stashes(cx)),
+            )
     }
 }

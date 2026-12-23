@@ -187,6 +187,10 @@ impl EditorView {
                 DocumentEvent::Refactor(request) => {
                     cx.emit(EditorEvent::Refactor(request.clone()));
                 }
+                DocumentEvent::StageLines(lines) => {
+                    let path = panel.read(cx).document().path().to_path_buf();
+                    cx.emit(EditorEvent::Git(GitEvent::StageLines(path, lines.clone())));
+                }
                 DocumentEvent::GutterClicked(line) if panel.read(cx).is_http() => {
                     cx.emit(EditorEvent::SendRequest(panel, *line));
                 }

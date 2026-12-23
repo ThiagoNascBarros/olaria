@@ -4,6 +4,7 @@ mod data;
 mod metadata;
 mod minimap;
 mod overview;
+pub(super) use overview::line_bytes;
 mod quick;
 mod snippets;
 
@@ -52,7 +53,9 @@ pub use overview::OverviewLines;
 pub use quick::FindElsewhere;
 
 use super::{
-    QuickScope, guides,
+    QuickScope,
+    changes::Changes,
+    guides,
     lens::LensState,
     multi_edit::CursorMemory,
     peek::{CodeTop, Peek, Strip},
@@ -90,6 +93,8 @@ pub enum DocumentEvent {
     Refactor(RefactorRequest),
     /// Click in the gutter, next to this line, starting at 0.
     GutterClicked(usize),
+    /// "Preparar alteração" in the margin, with the lines of the text, starting at 1.
+    StageLines(Range<usize>),
     /// A peek inside this tab shows this code.
     PeekShown(Entity<DocumentPanel>),
     /// The peeked file, without a tab, was edited in the peek.
@@ -167,6 +172,8 @@ pub struct DocumentPanel {
     ctrl_alt_press: Option<Vec<Sel>>,
     /// Marks on the scrollbar.
     overview: overview::Overview,
+    /// What differs from the staged version, in the margin.
+    pub(super) changes: Changes,
     minimap: minimap::Minimap,
     pub(super) outline: super::outline::Outline,
     /// Lines of the text before the last edit, to tell the navigation history what moved.
@@ -258,6 +265,7 @@ impl DocumentPanel {
                             this.update_dirty(cx);
                             this.update_send_marks(cx);
                             this.schedule_overview(cx);
+                            this.schedule_changes(cx);
                             this.schedule_minimap_after_edit(cx);
                             cx.emit(DocumentEvent::Edited);
                         }
@@ -283,8 +291,10 @@ impl DocumentPanel {
                 cx.observe_global::<Theme>(|this, cx| this.refresh_semantic(cx)),
             ];
         let overview = overview::Overview::new(&editor, cx);
+        let changes = Changes::new(&editor, cx);
         let mut this = Self {
             overview,
+            changes,
             minimap: minimap::Minimap::new(),
             visuals: Visuals::new(language, style.column_guides()),
             menu_position: None,
@@ -323,6 +333,7 @@ impl DocumentPanel {
         this.update_send_marks(cx);
         this.set_visual_options(options, window, cx);
         this.load_head(cx);
+        this.load_index(cx);
         this.init_outline(cx);
         this
     }
@@ -625,6 +636,7 @@ impl DocumentPanel {
         self.update_dirty(cx);
         // A save can follow a commit made outside: Git's version is read again.
         self.load_head(cx);
+        self.load_index(cx);
         self.refresh_blame(Duration::ZERO, cx);
     }
 
@@ -811,6 +823,7 @@ impl Render for DocumentPanel {
         let sticky = self.render_sticky(cx);
         let root = self.on_advanced_actions(v_flex(), cx);
         let root = self.on_snippet_actions(root, cx);
+        let root = self.on_change_actions(root, cx);
         let root = self.on_data_actions(root, cx);
         let root = self.on_signature_actions(root, cx);
         let popup = self.render_snippet_popup(cx);
@@ -883,7 +896,7 @@ impl Render for DocumentPanel {
                 this.stop_hiding_current(cx);
             }))
             .on_action(cx.listener(|this, _: &StopOutlining, _, cx| this.toggle_outlining(cx)))
-            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                 if event.button == MouseButton::Right {
                     this.menu_position = Some(event.position);
                 }
@@ -909,7 +922,11 @@ impl Render for DocumentPanel {
                     && let Some(row) = hit.row
                 {
                     cx.stop_propagation();
-                    cx.emit(DocumentEvent::GutterClicked(row));
+                    // The bars of what changed have their own strip.
+                    let is_mark = column == Some(GutterColumn::Decorations);
+                    if !(is_mark && this.click_change(row, window, cx)) {
+                        cx.emit(DocumentEvent::GutterClicked(row));
+                    }
                 }
             }))
             .child(

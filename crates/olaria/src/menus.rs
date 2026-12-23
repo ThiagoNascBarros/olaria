@@ -784,6 +784,9 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
         vec![
             item(AppIcon::Branch, clay, "Alterações", Box::new(ShowGit)),
             repository("Repositório Git"),
+            line(),
+            item(AppIcon::ArrowDown, blue, "Próxima alteração", Box::new(NextChange)),
+            item(AppIcon::ArrowUp, blue, "Alteração anterior", Box::new(PreviousChange)),
         ],
         vec![
             item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
