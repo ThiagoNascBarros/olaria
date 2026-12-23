@@ -148,7 +148,7 @@ impl Workspace {
     ) {
         let Some(editor) = self.editor().cloned() else { return };
         let asking = self.language.as_ref().and_then(|(language, _)| {
-            language.read(cx).library_type(&symbol.project, &symbol.type_name)
+            language.read(cx).library_type(&symbol.project, &symbol.type_name, cx)
         });
         let Some(asking) = asking else {
             return editor
