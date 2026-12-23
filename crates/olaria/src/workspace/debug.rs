@@ -18,7 +18,6 @@ use super::{
     run::{BuildKind, Program, Starting},
 };
 use crate::{
-    dialogs::ask_text,
     integrations::debugger::{Debugger, DebuggerEvent, SessionId, expression_at_cursor},
     views::editor::{DebugPanelKind, TerminalCommand},
 };
@@ -292,7 +291,7 @@ impl Workspace {
     }
 
     /// File and line of the cursor, 0-based.
-    fn cursor_line(&self, cx: &gpui_kit::App) -> Option<(PathBuf, usize)> {
+    pub(super) fn cursor_line(&self, cx: &gpui_kit::App) -> Option<(PathBuf, usize)> {
         let active = self.editor()?.read(cx).active()?.read(cx);
         let line = usize::try_from(active.cursor(cx).0).ok()?.checked_sub(1)?;
         Some((active.document().path().to_path_buf(), line))
@@ -340,27 +339,8 @@ impl Workspace {
         })
         .detach();
     }
-
-    pub(super) fn edit_condition(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some((path, line)), Some(debugger)) = (self.cursor_line(cx), self.debugger(cx)) else {
-            return;
-        };
-        if path.extension().is_none_or(|extension| extension != "cs") {
-            return;
-        }
-        let current = debugger.read(cx).condition(&path, line).unwrap_or_default().to_owned();
-        cx.spawn_in(window, async move |_, cx| {
-            let title = format!("Parar na linha {} quando", line + 1);
-            if let Some(condition) = ask_text(title, "Aplicar", current, cx).await {
-                debugger.update(cx, |debugger, cx| {
-                    debugger.set_condition(&path, line, condition, cx);
-                });
-            }
-        })
-        .detach();
-    }
 }
 
-fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+pub(super) fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::write(path, text)
 }

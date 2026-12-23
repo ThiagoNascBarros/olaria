@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn remap_paths_moves_documents_run_and_breakpoints() {
-        let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
+        let point = |path: &str| Breakpoint::at(path, 1);
         let mut session = Session {
             documents: vec![
                 OpenDocument {
@@ -341,7 +341,7 @@ mod tests {
 
     #[test]
     fn forget_under_drops_documents_and_breakpoints_inside() {
-        let point = |path: &str| Breakpoint { path: path.into(), line: 1, condition: None };
+        let point = |path: &str| Breakpoint::at(path, 1);
         let document = |path: &str| OpenDocument {
             path: path.into(),
             cursor: (0, 0),
@@ -376,7 +376,7 @@ mod tests {
             }],
             active: Some("/a/Program.cs".into()),
             run: RunChoice { release: true, ..Default::default() },
-            breakpoints: vec![Breakpoint { path: "/a/B.cs".into(), line: 4, condition: None }],
+            breakpoints: vec![Breakpoint::at("/a/B.cs", 4)],
             layout: Some(DocumentLayout {
                 root: crate::config::layout::LayoutNode::Group {
                     tabs: vec![crate::config::layout::TabEntry::new("/a/Program.cs")],

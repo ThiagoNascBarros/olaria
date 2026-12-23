@@ -331,6 +331,7 @@ pub enum Chord {
     CallHierarchy,
     Cleanup,
     BreakpointCondition,
+    FunctionBreakpoint,
     DebugWindow(DebugPanelKind),
     Refactor(Refactoring),
 }
@@ -365,6 +366,7 @@ impl Chord {
             Self::ShowTaskList => Box::new(ShowTaskList),
             Self::CallHierarchy => Box::new(ShowCallHierarchy),
             Self::BreakpointCondition => Box::new(EditCondition),
+            Self::FunctionBreakpoint => Box::new(NewFunctionBreakpoint),
             Self::DebugWindow(kind) => Box::new(ShowDebugWindow(kind)),
             Self::Refactor(refactoring) => Box::new(Refactor(refactoring)),
             Self::QuickInfo => Box::new(input::ShowHover),
@@ -382,6 +384,25 @@ pub struct ShowDebugWindow(pub DebugPanelKind);
 
 // "Inspeção Rápida": watches the expression at the cursor (OLARIA-049).
 actions!([QuickWatch]);
+
+// The breakpoint of the cursor's line, and the ones of functions (OLARIA-050).
+actions!([ToggleBreakpointEnabled, NewFunctionBreakpoint, DeleteAllBreakpoints]);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BreakpointCommand {
+    Toggle,
+    Enable,
+    Settings,
+    Labels,
+}
+
+/// The menu of the margin: the line, 0-based, and what to do with its breakpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct ChangeBreakpoint {
+    pub line: usize,
+    pub command: BreakpointCommand,
+}
 
 // Running programs and several at once (OLARIA-052). `StopProcess` ends only the one in the bar.
 actions!([AttachToProcess, ReattachToProcess, DetachAll, StopProcess]);
@@ -472,6 +493,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-alt-p", ReattachToProcess, None),
         KeyBinding::new("f9", ToggleBreakpoint, None),
         KeyBinding::new("alt-f9 c", EditCondition, None),
+        KeyBinding::new("ctrl-f9", ToggleBreakpointEnabled, None),
+        KeyBinding::new("ctrl-shift-f9", DeleteAllBreakpoints, None),
+        KeyBinding::new("ctrl-k b", NewFunctionBreakpoint, None),
         KeyBinding::new("shift-f9", QuickWatch, None),
         KeyBinding::new("ctrl-alt-i", ShowDebugWindow(DebugPanelKind::Immediate), None),
         KeyBinding::new("ctrl-alt-v a", ShowDebugWindow(DebugPanelKind::Autos), None),

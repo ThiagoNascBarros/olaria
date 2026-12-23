@@ -13,10 +13,10 @@ use olaria_core::{
 };
 
 use super::{
-    Attach, AttachPanel, DebugPanel, DebugPanelKind, DiffPanel, DiffSource, EditorConfigEvent,
-    EditorConfigPanel, EditorEvent, EditorView, ExportCsv, GitEvent, OpenBreakpoint, PackagesEvent,
-    PackagesPanel, ProjectPropertiesPanel, PropertiesEvent, QuickScope, ResponsePanel,
-    TerminalCommand, TerminalEvent, TerminalPanel, VisualizerPanel,
+    Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind, DiffPanel,
+    DiffSource, EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExportCsv, GitEvent,
+    PackagesEvent, PackagesPanel, ProjectPropertiesPanel, PropertiesEvent, QuickScope,
+    ResponsePanel, TerminalCommand, TerminalEvent, TerminalPanel, VisualizerPanel,
 };
 
 impl EditorView {
@@ -51,11 +51,13 @@ impl EditorView {
             return panel.clone();
         }
         let panel = cx.new(|cx| DebugPanel::new(kind, kept, self.debugger.clone(), window, cx));
-        let subscription =
-            cx.subscribe(&panel, |_, _, OpenBreakpoint(path, line): &OpenBreakpoint, cx| {
+        let subscription = cx.subscribe(&panel, |_, _, event: &BreakpointsEvent, cx| match event {
+            BreakpointsEvent::Open(path, line) => {
                 let line = u32::try_from(*line).unwrap_or_default();
                 cx.emit(EditorEvent::OpenAt(path.clone(), (line, 0)));
-            });
+            }
+            event => cx.emit(EditorEvent::Breakpoints(event.clone())),
+        });
         self.dock.update(cx, |dock, cx| {
             let handle = panel_handle(panel.clone());
             dock.add_panel_view(handle, DockPlacement::Bottom, None, window, cx);
@@ -104,6 +106,17 @@ impl EditorView {
             dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
         });
         self.show_panel(&panel, DockPlacement::Center, window, cx);
+    }
+
+    /// The list in "Pontos de Interrupção", in front.
+    pub fn show_breakpoints(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<BreakpointList>> {
+        self.show_debug_panel(DebugPanelKind::Breakpoints, window, cx);
+        let mut panels = self.debug_panels.iter();
+        panels.find_map(|(panel, _)| panel.read(cx).breakpoints().cloned())
     }
 
     /// "Anexar ao Processo": the tab with the running programs.
