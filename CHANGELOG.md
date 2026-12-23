@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.7.0
+
+### Inspecting values
+
+- **DataTips:** hover an expression while stopped to see its value, open its members and change it. Pin it to the code with a comment, and it stays with the session
+- **Immediate window** (`Ctrl+Alt+I`): evaluate expressions and assign values in the current frame, with history
+- **Autos** (`Ctrl+Alt+V, A`), **QuickWatch** (`Shift+F9`), and Locals and Watch with values edited in place and highlighted when they change
+- **Visualizers:** open a text as text, JSON, XML or HTML, and a collection as a table with a filter and CSV export
+
+### Breakpoints
+
+- **Settings next to the code** (`Alt+F9, C`): condition, hit count, thread or process filter, remove once hit, and enable only after another breakpoint
+- **Tracepoints:** write a message to the Output without stopping, with values and `$FUNCTION`, `$CALLER`, `$TID` and others
+- **Function breakpoints** (`Ctrl+K, B`)
+- **Breakpoints window:** labels, search, enable, export and import. Each kind has its own icon in the margin
+
+### Running the program
+
+- **Run to Cursor** (`Ctrl+F10`), Force Run to Cursor, and **Run to Click** with the green arrow under the mouse
+- **Step Into Specific:** pick which call of the line to enter
+- **Just My Code**, step over properties, and external code collapsed in the call stack
+- **Hot Reload with the debugger** (`Alt+F10`): saving a file changes the running program, and breakpoints follow the new code. A change that .NET cannot apply shows up in the Error List, with a button to restart. Requires the .NET SDK 10. While stopped, the current method finishes with the old code and the next call uses the new one
+
+### Processes and threads
+
+- **Attach to Process** (`Ctrl+Alt+P`), Reattach (`Shift+Alt+P`) and Detach All
+- **Multiple startup projects:** `F5` starts all of them, and each program has its own debugging session
+- **Threads** (`Ctrl+Alt+H`), **Parallel Stacks** (`Ctrl+Shift+D, S`) and **Modules** (`Ctrl+Alt+U`)
+
+### Diagnostics
+
+- **Diagnostic Tools** (`Ctrl+Alt+F2`): memory and CPU charts while you debug, live .NET counters, and memory snapshots compared by type
+- **Performance Profiler** (`Alt+F2`): the functions that use the most CPU and the call tree with its hot path. Double-click a function to open its code
+- Snapshots, counters and the CPU profile use Microsoft's `dotnet-gcdump`, `dotnet-counters` and `dotnet-trace` (about 120 MB), downloaded only when you ask
+
+### Install
+
+Download the `.deb` below and install it with `sudo apt install ./olaria_0.7.0_amd64.deb`. Requires Wayland with Vulkan, on Ubuntu 24.04, Debian 13 or newer, and the .NET SDK 10. Everything else Olaria does is in the [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0) notes.
+
 ## 0.6.0
 
 ### C# editing
