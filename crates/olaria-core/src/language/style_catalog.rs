@@ -1,6 +1,8 @@
 //! The preferences of the `.editorconfig` designer (OLARIA-044), as in Visual Studio: the name of
 //! each one, what it can be, how the code looks with it and what .NET does without it.
 
+use std::{fs, path::Path};
+
 use crate::editing::editorconfig_edit::{get, keys, set, split_severity};
 
 /// The tab of the designer.
@@ -189,6 +191,29 @@ pub fn rules(global_config: &str) -> Vec<Rule> {
         is_id.then(|| Rule { id: id.to_owned(), title: title.trim().to_owned() })
     };
     global_config.lines().filter_map(entry).collect()
+}
+
+/// The rules that come with the newest SDK in `dotnet_root`: those of the language and those of .NET.
+pub fn sdk_rules(dotnet_root: &Path) -> Vec<Rule> {
+    let version = |name: &str| -> Option<Vec<u32>> {
+        name.split(['.', '-']).take(3).map(|part| part.parse().ok()).collect()
+    };
+    let folders = fs::read_dir(dotnet_root.join("sdk")).into_iter().flatten().flatten();
+    let newest = folders
+        .filter_map(|it| Some((version(&it.file_name().to_string_lossy())?, it.path())))
+        .max();
+    let Some((version, folder)) = newest else { return Vec::new() };
+    let sdk = folder.join("Sdks/Microsoft.NET.Sdk");
+    let major = version.first().copied().unwrap_or_default();
+    let files = [
+        sdk.join("codestyle/cs/build/config/analysislevelstyle_all.globalconfig"),
+        sdk.join(format!("analyzers/build/config/analysislevel_{major}_all.globalconfig")),
+    ];
+    files
+        .iter()
+        .filter_map(|file| fs::read_to_string(file).ok())
+        .flat_map(|it| rules(&it))
+        .collect()
 }
 
 /// The rules of the SDK and, first, those the file mentions that it does not have.
@@ -1163,6 +1188,25 @@ mod tests {
         let changed = rule_change("CA1000", Some(Severity::Error)).apply(text);
         assert_eq!(severity_of(&changed, "CA1000"), Some(Severity::Error));
         assert_eq!(rule_change("CA1000", None).apply(&changed), text);
+    }
+
+    #[test]
+    fn finds_the_rules_of_the_newest_sdk() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |version: &str, file: &str, text: &str| {
+            let file =
+                root.path().join("sdk").join(version).join("Sdks/Microsoft.NET.Sdk").join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        write("9.0.300", "analyzers/build/config/analysislevel_9_all.globalconfig", "# CA1: Old\n");
+        let config = "analyzers/build/config/analysislevel_10_all.globalconfig";
+        write("10.0.116", config, "# CA2: New\n");
+        let style = "codestyle/cs/build/config/analysislevelstyle_all.globalconfig";
+        write("10.0.116", style, "# IDE0005: Using\n");
+        let ids: Vec<_> = sdk_rules(root.path()).into_iter().map(|it| it.id).collect();
+        assert_eq!(ids, ["IDE0005", "CA2"]);
+        assert!(sdk_rules(Path::new("/nao/existe")).is_empty());
     }
 
     #[test]

@@ -335,7 +335,8 @@ pub fn list_dir_with(path: &Path, show_all: bool) -> io::Result<Vec<DirEntry>> {
         let path = entry.path();
         // `is_dir` follows the link; a broken link shows up as a file.
         let is_dir = path.is_dir();
-        let hidden = name.starts_with('.');
+        // The rules of the code are part of it, as in Visual Studio.
+        let hidden = name.starts_with('.') && name != ".editorconfig";
         entries.push(DirEntry { name, path, is_dir, hidden });
     }
     let is_project =

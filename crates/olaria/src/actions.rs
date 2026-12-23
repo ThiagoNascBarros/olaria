@@ -276,6 +276,14 @@ pub enum LanguageOption {
     Hint(olaria_core::language::options::HintKind),
 }
 
+// Limpeza de Código (OLARIA-044).
+actions!([RunCleanup, CleanupOnSave, ConfigureCleanup]);
+
+/// Which profile the broom runs: 0 or 1.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct UseCleanupProfile(pub usize);
+
 // The Markdown editor (OLARIA-039): preview and formatting.
 actions!([ShowMarkdownPreview, MarkdownBold, MarkdownItalic]);
 
@@ -314,6 +322,7 @@ pub enum Chord {
     ShowTaskList,
     QuickInfo,
     CallHierarchy,
+    Cleanup,
     Refactor(Refactoring),
 }
 
@@ -321,6 +330,7 @@ impl Chord {
     pub fn action(self) -> Box<dyn Action> {
         match self {
             Self::Comment => Box::new(CommentSelection),
+            Self::Cleanup => Box::new(RunCleanup),
             Self::Uncomment => Box::new(UncommentSelection),
             Self::ToggleLineComment => Box::new(ToggleLineComment),
             Self::SkipMatch => Box::new(SkipMatchingCaret),
@@ -529,6 +539,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-alt-;", InsertCaretsAtAllMatching, code),
         KeyBinding::new("alt-<", RemoveLastSecondaryCaret, code),
         KeyBinding::new("shift-alt-,", RemoveLastSecondaryCaret, code),
+        KeyBinding::new("ctrl-k ctrl-e", RunCleanup, code),
         KeyBinding::new("ctrl-k ctrl-d", SkipMatchingCaret, code),
         KeyBinding::new("ctrl-m ctrl-m", ToggleOutliningExpansion, code),
         KeyBinding::new("ctrl-m ctrl-l", ToggleAllOutlining, code),

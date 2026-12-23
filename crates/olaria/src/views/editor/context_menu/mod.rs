@@ -114,10 +114,12 @@ pub enum ExplorerCommand {
     ManageSolutionPackages,
     ConvertToCentral,
     CompareWith,
+    CleanUp,
+    NewEditorConfig,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 45] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -161,6 +163,8 @@ impl ExplorerCommand {
         Self::ManageSolutionPackages,
         Self::ConvertToCentral,
         Self::CompareWith,
+        Self::CleanUp,
+        Self::NewEditorConfig,
     ];
 
     pub fn label(self) -> &'static str {
@@ -178,6 +182,8 @@ impl ExplorerCommand {
             Self::Paste => "Colar",
             Self::CopyFullPath => "Copiar caminho completo",
             Self::CompareWith => "Comparar com...",
+            Self::CleanUp => "Executar Limpeza de Código",
+            Self::NewEditorConfig => "Novo EditorConfig",
             Self::OpenInFileManager => "Abrir pasta no gerenciador de arquivos",
             Self::OpenInTerminal => "Abrir no terminal",
             Self::Build => "Compilar",
@@ -227,7 +233,8 @@ impl ExplorerCommand {
             Self::OpenInTerminal => AppIcon::Console,
             Self::Build => AppIcon::Wrench,
             Self::Rebuild => AppIcon::Refresh,
-            Self::Clean => AppIcon::Broom,
+            Self::Clean | Self::CleanUp => AppIcon::Broom,
+            Self::NewEditorConfig => AppIcon::DocumentSettings,
             Self::RestorePackages => AppIcon::ArrowDown,
             Self::ManagePackages | Self::ManageSolutionPackages | Self::ConvertToCentral => {
                 AppIcon::Cube
@@ -310,6 +317,8 @@ impl Ready {
             .with(ExplorerCommand::ManageSolutionPackages)
             .with(ExplorerCommand::ConvertToCentral)
             .with(ExplorerCommand::CompareWith)
+            .with(ExplorerCommand::CleanUp)
+            .with(ExplorerCommand::NewEditorConfig)
     }
 
     pub fn all() -> Self {
@@ -364,9 +373,8 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         let enabled = match command {
             Paste => ctx.has_clipboard,
             SetAsStartup => !ctx.is_startup,
-            Build | Rebuild | Clean | RestorePackages | UpdateAllPackages | InstallAsDirect => {
-                !ctx.is_busy
-            }
+            Build | Rebuild | Clean | CleanUp | RestorePackages | UpdateAllPackages
+            | InstallAsDirect => !ctx.is_busy,
             _ => true,
         };
         MenuItem::Command { command, label: command.label(), icon: command.icon(), enabled }
@@ -377,9 +385,14 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         icon: AppIcon::Add,
         items: commands(list),
     };
+    let analyze = || {
+        let (label, icon) = ("Analisar e Limpar Código", AppIcon::Broom);
+        vec![MenuItem::Submenu { label, icon, items: commands(&[CleanUp]) }]
+    };
     let groups: Vec<Vec<MenuItem>> = match effective_kind(target.kind, ctx.solution_kind) {
         TargetKind::Solution => vec![
             commands(&[Build, Rebuild, Clean]),
+            analyze(),
             commands(&[RestorePackages, ManageSolutionPackages, ConvertToCentral]),
             commands(&[ConfigureStartup]),
             match ctx.filter {
@@ -387,7 +400,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
                 Some(false) => commands(&[SaveAsFilter, ShowUnloaded]),
                 None => commands(&[SaveAsFilter]),
             },
-            vec![add(&[NewProject, ExistingProject, NewSolutionFolder])],
+            vec![add(&[NewProject, ExistingProject, NewSolutionFolder, NewEditorConfig])],
             commands(&[Paste, RenameSolution]),
             commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
         ],
@@ -399,8 +412,9 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             let in_solution = ctx.solution_kind == SolutionKind::Solution;
             vec![
                 commands(&[Build, Rebuild, Clean]),
+                analyze(),
                 commands(&[ScopeToThis]),
-                vec![add(&[NewItem, NewFolder])],
+                vec![add(&[NewItem, NewFolder, NewEditorConfig])],
                 commands(&[ManagePackages]),
                 match in_solution && ctx.is_runnable {
                     true => commands(&[SetAsStartup, EditProjectFile]),
@@ -427,7 +441,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             vec![commands(&[RemoveFromSolution]), commands(&[CopyFullPath])]
         }
         TargetKind::Folder => vec![
-            vec![add(&[NewItem, NewFolder])],
+            vec![add(&[NewItem, NewFolder, NewEditorConfig])],
             commands(&[ScopeToThis]),
             commands(&[Cut, Copy, Paste, Delete, Rename]),
             commands(&[CopyFullPath, OpenInFileManager, OpenInTerminal]),
