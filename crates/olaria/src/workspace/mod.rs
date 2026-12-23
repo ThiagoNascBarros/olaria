@@ -11,9 +11,10 @@ mod documents;
 mod explorer_filter;
 mod files;
 mod git;
-mod go_to_file;
+mod go_to_all;
 mod language;
 mod moving;
+mod navigation;
 mod new_folder;
 mod new_item;
 mod new_project;
@@ -59,7 +60,8 @@ use crate::{
     menus, theme,
     views::{
         editor::{EditorEvent, EditorView},
-        go_to_file::GoToFile as GoToFileView,
+        go_to_all::GoToAll as GoToAllView,
+        go_to_line::GoToLine as GoToLineView,
         menu_bar::MenuBar,
         new_project::NewProjectView,
         start::StartView,
@@ -111,7 +113,12 @@ pub struct Workspace {
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
     run: RunState,
     git: GitState,
-    go_to_file: Option<Open<GoToFileView>>,
+    go_to_all: Option<Open<GoToAllView>>,
+    go_to_line: Option<Open<GoToLineView>>,
+    /// "Ir para Tudo"'s questions to the C# server and where to go back to on Escape.
+    go_to: go_to_all::GoToState,
+    /// Navigate backward and forward.
+    navigation: navigation::Navigation,
     /// "Adicionar novo item" while it is open.
     new_item: Option<Open<crate::views::new_item::NewItemView>>,
     /// The preview being planned; a newer one drops it, so only the last answer is shown.
@@ -216,7 +223,10 @@ impl Workspace {
             language: None,
             run: RunState::default(),
             git: GitState::default(),
-            go_to_file: None,
+            go_to_all: None,
+            go_to_line: None,
+            go_to: Default::default(),
+            navigation: Default::default(),
             new_item: None,
             new_item_preview: None,
             search_cancel: Arc::default(),
@@ -299,6 +309,10 @@ impl Workspace {
             EditorEvent::Terminal(panel, event) => self.on_terminal_event(panel, event, window, cx),
             EditorEvent::SendRequest(panel, line) => self.send_request(panel, *line, window, cx),
             EditorEvent::Edited(panel) => self.on_document_edited(panel, window, cx),
+            EditorEvent::CursorMoved(panel) => self.on_cursor_moved(panel, cx),
+            EditorEvent::LinesChanged(path, line, removed, added) => {
+                self.navigation.history.adjust(path, *line, *removed, *added);
+            }
             EditorEvent::Left(panel) => self.auto_save_now(vec![panel.clone()], window, cx),
             EditorEvent::ResolveSave(panel, choice) => {
                 self.resolve_save_problem(panel, *choice, window, cx);

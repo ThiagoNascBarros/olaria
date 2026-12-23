@@ -342,7 +342,21 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 "Desfazer substituição em arquivos",
                 Box::new(UndoReplaceInFiles),
             ),
+            item(AppIcon::Search, blue, "Ir para Tudo...", Box::new(crate::actions::GoToAll)),
             item(AppIcon::Document, blue, "Ir para arquivo...", Box::new(GoToFile)),
+            item(AppIcon::NumberRow, blue, "Ir para linha...", Box::new(crate::actions::GoToLine)),
+            item(
+                AppIcon::ArrowLeft,
+                gray,
+                "Navegar para trás",
+                Box::new(crate::actions::NavigateBackward),
+            ),
+            item(
+                AppIcon::ArrowRight,
+                gray,
+                "Navegar para frente",
+                Box::new(crate::actions::NavigateForward),
+            ),
             line(),
             submenu(
                 AppIcon::Code,

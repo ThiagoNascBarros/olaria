@@ -79,6 +79,14 @@ pub enum DocumentEvent {
     Promoted,
     /// The quick bar went past this file's last match in a search of many files.
     FindElsewhere(FindElsewhere),
+    /// The cursor moved, by typing, a click or a command.
+    CursorMoved,
+    /// An edit replaced `removed` lines from `line` (starting at 0) with `added` lines.
+    LinesChanged {
+        line: u32,
+        removed: u32,
+        added: u32,
+    },
     /// "Replace all" of the quick bar in many files, which goes through the preview.
     ReplaceInFiles {
         query: olaria_core::editing::search::SearchQuery,
@@ -123,6 +131,8 @@ pub struct DocumentPanel {
     pub(super) cursor_memory: CursorMemory,
     /// Selections before a `Ctrl+Alt` press, restored with a new cursor if the press was a click.
     ctrl_alt_press: Option<Vec<Sel>>,
+    /// Lines of the text before the last edit, to tell the navigation history what moved.
+    line_count: u32,
     _subscriptions: [Subscription; 2],
 }
 
@@ -170,6 +180,7 @@ impl DocumentPanel {
                         cx.emit(DocumentEvent::Promoted);
                     }
                     this.schedule_scan(SCAN_DELAY, cx);
+                    this.report_lines_changed(cx);
                     this.update_dirty(cx);
                     this.update_send_marks(cx);
                     cx.emit(DocumentEvent::Edited);
@@ -193,6 +204,7 @@ impl DocumentPanel {
             quick: None,
             cursor_memory: CursorMemory::default(),
             ctrl_alt_press: None,
+            line_count: saved.lines().count().max(1) as u32,
             document,
             editor,
             saved,
@@ -413,6 +425,36 @@ impl DocumentPanel {
     ) {
         let position = Position::new(line, column);
         self.editor.update(cx, |editor, cx| editor.set_cursor_position(position, window, cx));
+    }
+
+    /// Lines of the text, for "Ir para linha".
+    pub fn line_count(&self, cx: &App) -> u32 {
+        self.editor.read(cx).text().lines_len() as u32
+    }
+
+    /// Guesses which lines an edit added or removed, from the line count and the cursor: enough
+    /// to keep the places of "Navegar para trás" on their lines.
+    fn report_lines_changed(&mut self, cx: &mut Context<Self>) {
+        let (lines, cursor) = {
+            let editor = self.editor.read(cx);
+            (editor.text().lines_len() as u32, editor.cursor_position().line)
+        };
+        let before = std::mem::replace(&mut self.line_count, lines);
+        let event = match lines.cmp(&before) {
+            std::cmp::Ordering::Equal => return,
+            std::cmp::Ordering::Greater => {
+                let added = lines - before;
+                DocumentEvent::LinesChanged {
+                    line: cursor.saturating_sub(added),
+                    removed: 0,
+                    added,
+                }
+            }
+            std::cmp::Ordering::Less => {
+                DocumentEvent::LinesChanged { line: cursor, removed: before - lines, added: 0 }
+            }
+        };
+        cx.emit(event);
     }
 
     pub fn word_at_cursor(&self, cx: &App) -> String {

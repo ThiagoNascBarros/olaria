@@ -135,6 +135,13 @@ app_icons! {
     Server => "server",
     Puzzle => "puzzle-piece",
     Unpin => "pin-off",
+    Box => "box",
+    TextBulletList => "text-bullet-list",
+    Tag => "tag",
+    Flash => "flash",
+    NumberSymbol => "number-symbol",
+    History => "history",
+    NumberRow => "number-row",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.
