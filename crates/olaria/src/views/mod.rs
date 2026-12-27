@@ -11,6 +11,7 @@ pub mod git_repository;
 pub mod git_settings;
 pub mod go_to_all;
 pub mod go_to_line;
+pub mod launch_profiles;
 pub mod menu_bar;
 pub mod new_item;
 pub mod new_project;

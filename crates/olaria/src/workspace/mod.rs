@@ -28,6 +28,7 @@ mod history;
 mod hot_reload;
 mod language;
 mod language_options;
+mod launch_profiles;
 mod marks;
 mod merging;
 mod moving;
@@ -436,6 +437,9 @@ impl Workspace {
                 self.on_editorconfig_event(editor, panel, event, window, cx);
             }
             EditorEvent::Publish(panel, event) => self.on_publish_event(panel, event, window, cx),
+            EditorEvent::LaunchProfiles(panel, event) => {
+                self.on_launch_profiles_event(editor, panel, event, window, cx);
+            }
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);
             }

@@ -58,6 +58,9 @@ impl Workspace {
             ExplorerCommand::Rebuild => self.build_target(BuildKind::Rebuild, target, window, cx),
             ExplorerCommand::Clean => self.build_target(BuildKind::Clean, target, window, cx),
             ExplorerCommand::Publish => self.publish_target(editor, target, window, cx),
+            ExplorerCommand::ManageUserSecrets => {
+                self.manage_user_secrets(editor, target, window, cx)
+            }
             ExplorerCommand::RestorePackages => self.restore_packages(editor, target, window, cx),
             ExplorerCommand::ManagePackages => self.manage_packages(editor, target, window, cx),
             ExplorerCommand::EditProjectFile => {

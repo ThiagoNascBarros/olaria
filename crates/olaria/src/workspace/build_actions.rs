@@ -23,6 +23,12 @@ impl Workspace {
             this.build_current_project(BuildKind::Clean, window, cx);
         }))
         .on_action(cx.listener(|this, _: &CancelBuild, _, cx| this.cancel_build(cx)))
+        .on_action(cx.listener(|this, _: &ShowLaunchProfiles, window, cx| {
+            let project = this.current_project(cx);
+            if let (Some(editor), Some(project)) = (this.editor().cloned(), project) {
+                this.show_launch_profiles(&editor, project, window, cx);
+            }
+        }))
         .on_action(cx.listener(|this, _: &PublishProject, window, cx| {
             if let (Some(editor), Some(project)) =
                 (this.editor().cloned(), this.current_project(cx))

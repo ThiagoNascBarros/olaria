@@ -91,6 +91,7 @@ pub enum ExplorerCommand {
     Publish,
     RestorePackages,
     ManagePackages,
+    ManageUserSecrets,
     EditProjectFile,
     SetAsStartup,
     ConfigureStartup,
@@ -121,7 +122,7 @@ pub enum ExplorerCommand {
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 48] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -142,6 +143,7 @@ impl ExplorerCommand {
         Self::Publish,
         Self::RestorePackages,
         Self::ManagePackages,
+        Self::ManageUserSecrets,
         Self::EditProjectFile,
         Self::SetAsStartup,
         Self::ConfigureStartup,
@@ -197,6 +199,7 @@ impl ExplorerCommand {
             Self::Publish => "Publicar...",
             Self::RestorePackages => "Restaurar pacotes NuGet",
             Self::ManagePackages => "Gerenciar pacotes NuGet...",
+            Self::ManageUserSecrets => "Gerenciar Segredos do Usuário",
             Self::EditProjectFile => "Editar arquivo de projeto",
             Self::SetAsStartup => "Definir como projeto de inicialização",
             Self::ConfigureStartup => "Configurar projetos de inicialização...",
@@ -241,6 +244,7 @@ impl ExplorerCommand {
             Self::Rebuild => AppIcon::Refresh,
             Self::Clean | Self::CleanUp => AppIcon::Broom,
             Self::Publish => AppIcon::CloudArrowUp,
+            Self::ManageUserSecrets => AppIcon::PersonKey,
             Self::NewEditorConfig => AppIcon::DocumentSettings,
             Self::ViewHistory => AppIcon::History,
             Self::RestorePackages => AppIcon::ArrowDown,
@@ -298,6 +302,7 @@ impl Ready {
             .with(ExplorerCommand::Rebuild)
             .with(ExplorerCommand::Clean)
             .with(ExplorerCommand::Publish)
+            .with(ExplorerCommand::ManageUserSecrets)
             .with(ExplorerCommand::RestorePackages)
             .with(ExplorerCommand::ManagePackages)
             .with(ExplorerCommand::EditProjectFile)
@@ -425,7 +430,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
                 analyze(),
                 commands(&[ScopeToThis]),
                 vec![add(&[NewItem, NewFolder, NewEditorConfig])],
-                commands(&[ManagePackages]),
+                commands(&[ManagePackages, ManageUserSecrets]),
                 match in_solution && ctx.is_runnable {
                     true => commands(&[SetAsStartup, EditProjectFile]),
                     false => commands(&[EditProjectFile]),

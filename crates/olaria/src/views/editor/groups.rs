@@ -16,7 +16,8 @@ use super::{
 use crate::{
     actions::Save,
     views::{
-        editorconfig::EditorConfigEvent, project_properties::PropertiesEvent, publish::PublishEvent,
+        editorconfig::EditorConfigEvent, launch_profiles::LaunchProfilesEvent,
+        project_properties::PropertiesEvent, publish::PublishEvent,
     },
 };
 
@@ -266,6 +267,10 @@ impl EditorView {
             open.update(cx, |_, cx| cx.emit(ApiEvent::CloseRequested));
         } else if let Some((open, _)) = self.properties.iter().find(|(it, _)| is(it.entity_id())) {
             open.clone().update(cx, |_, cx| cx.emit(PropertiesEvent::CloseRequested));
+        } else if let Some((open, _)) =
+            self.launch_profiles.iter().find(|(it, _)| is(it.entity_id()))
+        {
+            open.clone().update(cx, |_, cx| cx.emit(LaunchProfilesEvent::CloseRequested));
         } else if let Some((open, _)) = self.publishes.iter().find(|(it, _)| is(it.entity_id())) {
             open.clone().update(cx, |_, cx| cx.emit(PublishEvent::CloseRequested));
         } else if let Some((open, _)) = self.editorconfigs.iter().find(|(it, _)| is(it.entity_id()))

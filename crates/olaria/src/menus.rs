@@ -878,6 +878,17 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 "Criador de Perfil de Desempenho...",
                 Box::new(crate::actions::ShowProfiler),
             ),
+            entry(
+                AppIcon::Settings,
+                gray,
+                &match &state.project {
+                    Some(name) => format!("Propriedades de Depuração de {name}"),
+                    None => "Propriedades de Depuração".to_owned(),
+                },
+                Box::new(crate::actions::ShowLaunchProfiles),
+                !state.has_editor || state.project.is_none(),
+                false,
+            ),
             submenu(
                 AppIcon::Console,
                 gray,
