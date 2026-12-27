@@ -43,12 +43,33 @@ impl TestId {
     }
 }
 
+/// A trait of a test, as Visual Studio groups them: xUnit's `[Trait("Name", "Value")]`, NUnit's
+/// `[Category("Value")]` and MSTest's `[TestCategory("Value")]`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TestTrait {
+    pub name: String,
+    pub value: String,
+}
+
+impl TestTrait {
+    pub fn new(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self { name: name.into(), value: value.into() }
+    }
+
+    /// `Categoria [Lenta]`, as the Test Explorer shows it.
+    pub fn label(&self) -> String {
+        format!("{} [{}]", self.name, self.value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestMethod {
     pub id: TestId,
     pub file: PathBuf,
     /// Line of the method name, 0-based.
     pub line: usize,
+    /// The method's traits and those of its classes.
+    pub traits: Vec<TestTrait>,
 }
 
 /// Finds tests in the source code. It does not compile, so it works even with a broken project.
@@ -72,13 +93,12 @@ pub fn discover(solution: &Solution) -> Vec<TestMethod> {
             // The compiler accepts other encodings, and test names rarely have accents.
             let Ok(source) = fs::read(&file) else { continue };
             let source = String::from_utf8_lossy(&source);
-            tests.extend(
-                find_tests(&source, &project.file).into_iter().map(|(id, line)| TestMethod {
-                    id,
-                    file: file.clone(),
-                    line,
-                }),
-            );
+            tests.extend(scan(&source, &project.file).into_iter().map(|found| TestMethod {
+                id: found.id,
+                file: file.clone(),
+                line: found.line,
+                traits: found.traits,
+            }));
         }
     }
     tests.sort_by(|a, b| {
@@ -89,19 +109,37 @@ pub fn discover(solution: &Solution) -> Vec<TestMethod> {
 
 /// Tests of a file, with the line of each one.
 pub fn find_tests(source: &str, project: &Path) -> Vec<(TestId, usize)> {
+    scan(source, project).into_iter().map(|found| (found.id, found.line)).collect()
+}
+
+/// A test found in the source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundTest {
+    pub id: TestId,
+    pub line: usize,
+    pub traits: Vec<TestTrait>,
+}
+
+/// Tests of a file, with their line and traits.
+pub fn scan(source: &str, project: &Path) -> Vec<FoundTest> {
     let mut parser = Parser::new();
     if parser.set_language(&tree_sitter_c_sharp::LANGUAGE.into()).is_err() {
         return Vec::new();
     }
     let Some(tree) = parser.parse(source, None) else { return Vec::new() };
     let mut tests = Vec::new();
-    visit(tree.root_node(), source, "", &mut tests);
-    let with_project =
-        |(class, method, line)| (TestId { project: project.to_path_buf(), class, method }, line);
+    visit(tree.root_node(), source, "", &[], &mut tests);
+    let with_project = |(class, method, line, traits)| FoundTest {
+        id: TestId { project: project.to_path_buf(), class, method },
+        line,
+        traits,
+    };
     tests.into_iter().map(with_project).collect()
 }
 
-fn visit(node: Node, source: &str, scope: &str, tests: &mut Vec<(String, String, usize)>) {
+type Scanned = (String, String, usize, Vec<TestTrait>);
+
+fn visit(node: Node, source: &str, scope: &str, inherited: &[TestTrait], tests: &mut Vec<Scanned>) {
     let mut scope = scope.to_owned();
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
@@ -109,27 +147,33 @@ fn visit(node: Node, source: &str, scope: &str, tests: &mut Vec<(String, String,
         match child.kind() {
             "namespace_declaration" => {
                 let inner = join(&scope, '.', name().unwrap_or_default());
-                visit(child, source, &inner, tests);
+                visit(child, source, &inner, inherited, tests);
             }
             "file_scoped_namespace_declaration" => {
                 // Applies to the rest of the file, which may come inside or next to it in the tree.
                 scope = name().unwrap_or_default().to_owned();
-                visit(child, source, &scope, tests);
+                visit(child, source, &scope, inherited, tests);
             }
             "class_declaration" | "record_declaration" | "struct_declaration" => {
                 let nested = matches!(node.kind(), "declaration_list")
                     && node.parent().is_some_and(|parent| parent.kind() != "namespace_declaration");
                 let inner =
                     join(&scope, if nested { '+' } else { '.' }, name().unwrap_or_default());
-                visit(child, source, &inner, tests);
+                let mut traits = inherited.to_vec();
+                traits.extend(traits_of(child, source));
+                visit(child, source, &inner, &traits, tests);
             }
             "method_declaration" if is_test(child, source) => {
                 if let Some(name) = child.child_by_field_name("name") {
                     let method = source[name.byte_range()].to_owned();
-                    tests.push((scope.clone(), method, name.start_position().row));
+                    let mut traits = inherited.to_vec();
+                    traits.extend(traits_of(child, source));
+                    traits.sort();
+                    traits.dedup();
+                    tests.push((scope.clone(), method, name.start_position().row, traits));
                 }
             }
-            "declaration_list" => visit(child, source, &scope, tests),
+            "declaration_list" => visit(child, source, &scope, inherited, tests),
             _ => {}
         }
     }
@@ -150,6 +194,47 @@ fn is_test(method: Node, source: &str) -> bool {
                 ATTRIBUTES.contains(&name.strip_suffix("Attribute").unwrap_or(name))
             })
     })
+}
+
+/// Attributes of a declaration, by their name without `Attribute`, with their string arguments.
+fn attributes<'a>(node: Node<'a>, source: &'a str) -> Vec<(&'a str, Vec<String>)> {
+    let mut found = Vec::new();
+    let mut lists = node.walk();
+    for list in node.named_children(&mut lists).filter(|list| list.kind() == "attribute_list") {
+        let mut items = list.walk();
+        for attribute in list.named_children(&mut items) {
+            let Some(name) = attribute.child_by_field_name("name") else { continue };
+            let name = source[name.byte_range()].rsplit('.').next().unwrap_or_default();
+            let name = name.strip_suffix("Attribute").unwrap_or(name);
+            let mut strings = Vec::new();
+            let mut arguments = attribute.walk();
+            for list in attribute.named_children(&mut arguments) {
+                if list.kind() != "attribute_argument_list" {
+                    continue;
+                }
+                let mut each = list.walk();
+                for argument in list.named_children(&mut each) {
+                    let text = source[argument.byte_range()].trim();
+                    if let Some(text) = text.strip_prefix('"').and_then(|it| it.strip_suffix('"')) {
+                        strings.push(text.to_owned());
+                    }
+                }
+            }
+            found.push((name, strings));
+        }
+    }
+    found
+}
+
+fn traits_of(node: Node, source: &str) -> Vec<TestTrait> {
+    attributes(node, source)
+        .into_iter()
+        .filter_map(|(name, arguments)| match (name, arguments.as_slice()) {
+            ("Trait", [name, value]) => Some(TestTrait::new(name, value)),
+            ("Category" | "TestCategory", [value]) => Some(TestTrait::new(name, value)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Expression for `dotnet test --filter` to run only these tests, with all their cases.
@@ -179,6 +264,8 @@ pub struct TestResult {
     pub duration: Duration,
     pub message: String,
     pub stack: String,
+    /// What the test wrote to the standard output.
+    pub output: String,
 }
 
 /// Reads a project's TRX report.
@@ -217,6 +304,7 @@ pub fn read_results(trx: &str, project: &Path) -> Result<Vec<TestResult>, roxmlt
                 duration: result.attribute("duration").and_then(parse_duration).unwrap_or_default(),
                 message: text("Message"),
                 stack: text("StackTrace"),
+                output: text("StdOut"),
                 id,
             })
         })
@@ -240,6 +328,26 @@ pub fn stack_location(stack: &str) -> Option<(PathBuf, u32)> {
     let found = FRAME.as_ref()?.captures(stack)?;
     let line = found[2].parse::<u32>().ok()?.checked_sub(1)?;
     Some((Path::new(&found[1]).to_path_buf(), line))
+}
+
+/// A line of a stack trace, with the place in the code when it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StackFrame {
+    pub text: String,
+    pub place: Option<(PathBuf, u32)>,
+}
+
+/// Each line of a stack trace, so that the ones with a place can be opened.
+pub fn stack_frames(stack: &str) -> Vec<StackFrame> {
+    stack
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| StackFrame {
+            text: line.to_owned(),
+            place: stack_location(&format!(" {line}")),
+        })
+        .collect()
 }
 
 static HOST: LazyLock<Option<Regex>> =
@@ -308,7 +416,7 @@ public class PedidoTestes
         let trx = r#"<?xml version="1.0"?>
 <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>
 <UnitTestResult testId="1" testName="N.T.X(a: 1)" duration="00:00:01.5000000" outcome="Failed">
-<Output><ErrorInfo><Message>Esperado: 1</Message><StackTrace>   at System.X()
+<Output><StdOut>Pedido 7</StdOut><ErrorInfo><Message>Esperado: 1</Message><StackTrace>   at System.X()
    at N.T.X() in /tmp/a b/T.cs:line 18</StackTrace></ErrorInfo></Output></UnitTestResult>
 <UnitTestResult testId="2" testName="Y" duration="00:00:00" outcome="NotExecuted" /></Results>
 <TestDefinitions><UnitTest id="1"><TestMethod className="N.T" name="X" /></UnitTest>
@@ -317,6 +425,7 @@ public class PedidoTestes
         assert_eq!(results[0].outcome, Outcome::Failed);
         assert_eq!(results[0].duration, Duration::from_millis(1500));
         assert_eq!(results[0].message, "Esperado: 1");
+        assert_eq!(results[0].output, "Pedido 7");
         assert_eq!(stack_location(&results[0].stack), Some(("/tmp/a b/T.cs".into(), 17)));
         assert_eq!(
             results[1].id,
@@ -324,6 +433,46 @@ public class PedidoTestes
         );
         assert_eq!(results[1].outcome, Outcome::Skipped);
         assert!(read_results("<x", Path::new("a")).is_err());
+    }
+
+    #[test]
+    fn traits_come_from_the_method_and_its_classes() {
+        let source = r#"
+namespace N;
+[Trait("Area", "Loja")]
+public class T
+{
+    [Fact, Trait("Velocidade", "Lenta")]
+    public void A() { }
+
+    [Test, Category("Integração")]
+    public void B() { }
+
+    [TestMethod]
+    [TestCategory("Rápida")]
+    public void C() { }
+}
+"#;
+        let found = scan(source, Path::new("a"));
+        let traits: Vec<Vec<String>> =
+            found.iter().map(|test| test.traits.iter().map(TestTrait::label).collect()).collect();
+        assert_eq!(
+            traits,
+            [
+                vec!["Area [Loja]".to_owned(), "Velocidade [Lenta]".to_owned()],
+                vec!["Area [Loja]".to_owned(), "Category [Integração]".to_owned()],
+                vec!["Area [Loja]".to_owned(), "TestCategory [Rápida]".to_owned()],
+            ]
+        );
+    }
+
+    #[test]
+    fn stack_frames_keep_each_line_and_its_place() {
+        let frames = stack_frames("   at System.X()\n   at N.T.X() in /tmp/T.cs:line 18\n");
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].place, None);
+        assert_eq!(frames[1].text, "at N.T.X() in /tmp/T.cs:line 18");
+        assert_eq!(frames[1].place, Some(("/tmp/T.cs".into(), 17)));
     }
 
     #[test]

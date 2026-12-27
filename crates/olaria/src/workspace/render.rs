@@ -355,6 +355,12 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &RunTests, window, cx| {
                 this.run_all_tests(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &crate::actions::RunFailedTests, window, cx| {
+                this.run_failed_tests(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &crate::actions::RunLastTests, window, cx| {
+                this.run_last_tests(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ShowGit, window, cx| {
                 if let Some(editor) = this.editor().cloned() {
                     editor.update(cx, |editor, cx| editor.show_git(window, cx));

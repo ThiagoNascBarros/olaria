@@ -351,6 +351,10 @@ pub enum Chord {
     DebugWindow(DebugPanelKind),
     ParallelStacks,
     Refactor(Refactoring),
+    TestExplorer,
+    RunAllTests,
+    RunLastTests,
+    RunFailedTests,
 }
 
 impl Chord {
@@ -390,6 +394,10 @@ impl Chord {
             Self::DebugWindow(kind) => Box::new(ShowDebugWindow(kind)),
             Self::Refactor(refactoring) => Box::new(Refactor(refactoring)),
             Self::QuickInfo => Box::new(input::ShowHover),
+            Self::TestExplorer => Box::new(ShowTests),
+            Self::RunAllTests => Box::new(RunTests),
+            Self::RunLastTests => Box::new(RunLastTests),
+            Self::RunFailedTests => Box::new(RunFailedTests),
         }
     }
 }
@@ -416,6 +424,9 @@ actions!([
 
 // Compilar menu: only the current project, cancel and the output of MSBuild (OLARIA-064).
 actions!([BuildProject, RebuildProject, CleanProject, CancelBuild, ToggleBinaryLog]);
+
+// Gerenciador de Testes: run the ones that failed and repeat the last run (OLARIA-067).
+actions!([RunFailedTests, RunLastTests]);
 
 // "Publicar <Projeto>" (OLARIA-065).
 actions!([PublishProject]);
@@ -573,6 +584,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-u", ShowDebugWindow(DebugPanelKind::Modules), None),
         KeyBinding::new("ctrl-shift-d s", ShowParallelStacks, None),
         KeyBinding::new("ctrl-shift-t", RunTests, None),
+        // Visual Studio's chords for the tests.
+        KeyBinding::new("ctrl-r a", RunTests, None),
+        KeyBinding::new("ctrl-r l", RunLastTests, None),
+        KeyBinding::new("ctrl-r f", RunFailedTests, None),
+        KeyBinding::new("ctrl-e t", ShowTests, None),
         KeyBinding::new("ctrl-shift-g", ShowGit, None),
         KeyBinding::new("f10", StepOver, None),
         KeyBinding::new("f11", StepInto, None),

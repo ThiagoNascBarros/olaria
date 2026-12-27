@@ -56,6 +56,20 @@ impl Workspace {
         self.run_tests(tests, false, window, cx);
     }
 
+    /// "Executar os testes com falha" (Ctrl+R, F).
+    pub(super) fn run_failed_tests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor() else { return };
+        let failed = editor.read(cx).tests().read(cx).failed();
+        self.run_tests(failed, false, window, cx);
+    }
+
+    /// "Repetir a última execução" (Ctrl+R, L).
+    pub(super) fn run_last_tests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor() else { return };
+        let last = editor.read(cx).tests().read(cx).last_run().to_vec();
+        self.run_tests(last, false, window, cx);
+    }
+
     fn run_tests(
         &mut self,
         wanted: Vec<TestId>,

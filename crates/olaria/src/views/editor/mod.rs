@@ -376,7 +376,7 @@ impl EditorView {
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), window, cx));
-        let tests = cx.new(TestsPanel::new);
+        let tests = cx.new(|cx| TestsPanel::new(window, cx));
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let git = cx.new(|cx| GitPanel::new(window, cx));
         let tokens = olaria_core::editing::tasks::default_tokens();

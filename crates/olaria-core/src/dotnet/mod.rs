@@ -16,6 +16,7 @@ pub mod solution_edit;
 pub mod solution_filter;
 pub mod solution_projects;
 pub mod templates;
+pub mod test_explorer;
 pub mod testing;
 pub mod toolchain;
 pub mod types;
