@@ -351,6 +351,10 @@ pub enum Chord {
     DebugWindow(DebugPanelKind),
     ParallelStacks,
     Refactor(Refactoring),
+    TestExplorer,
+    RunAllTests,
+    RunLastTests,
+    RunFailedTests,
 }
 
 impl Chord {
@@ -390,6 +394,10 @@ impl Chord {
             Self::DebugWindow(kind) => Box::new(ShowDebugWindow(kind)),
             Self::Refactor(refactoring) => Box::new(Refactor(refactoring)),
             Self::QuickInfo => Box::new(input::ShowHover),
+            Self::TestExplorer => Box::new(ShowTests),
+            Self::RunAllTests => Box::new(RunTests),
+            Self::RunLastTests => Box::new(RunLastTests),
+            Self::RunFailedTests => Box::new(RunFailedTests),
         }
     }
 }
@@ -413,6 +421,42 @@ actions!([
     ToggleStepOverProperties,
     ToggleExternalCode,
 ]);
+
+// Compilar menu: only the current project, cancel and the output of MSBuild (OLARIA-064).
+actions!([BuildProject, RebuildProject, CleanProject, CancelBuild, ToggleBinaryLog]);
+
+// Gerenciador de Testes: run the ones that failed and repeat the last run (OLARIA-067).
+actions!([RunFailedTests, RunLastTests]);
+
+// Cobertura de código, testes após compilar e listas de reprodução (OLARIA-068).
+actions!([AnalyzeCoverage, ToggleRunTestsAfterBuild]);
+
+/// "Configurar Configurações de Execução": the `.runsettings` used, or none.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct UseRunSettings(pub Option<std::path::PathBuf>);
+
+/// Shows a `.playlist` in the Test Explorer.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct OpenPlaylist(pub std::path::PathBuf);
+
+// "Gerenciador de Pontos de Extremidade" (OLARIA-069).
+actions!([ShowEndpoints]);
+
+// "Contêineres" (OLARIA-070).
+actions!([ShowContainers]);
+
+// "Publicar <Projeto>" (OLARIA-065).
+actions!([PublishProject]);
+
+// "Propriedades de Depuração de <Projeto>": the launch profiles screen (OLARIA-066).
+actions!([ShowLaunchProfiles]);
+
+/// "Verbosidade da saída do build".
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetBuildVerbosity(pub olaria_core::dotnet::commands::Verbosity);
 
 // Memory, processor and profiles (OLARIA-055).
 actions!([ShowDiagnostics, ShowProfiler]);
@@ -529,6 +573,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-left", NavigateBackward, None),
         KeyBinding::new("alt-right", NavigateForward, None),
         KeyBinding::new("ctrl-shift-b", Build, None),
+        KeyBinding::new("ctrl-pause", CancelBuild, None),
         KeyBinding::new("f5", Debug, None),
         KeyBinding::new("ctrl-f5", Run, None),
         KeyBinding::new("alt-f10", Watch, None),
@@ -558,6 +603,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-alt-u", ShowDebugWindow(DebugPanelKind::Modules), None),
         KeyBinding::new("ctrl-shift-d s", ShowParallelStacks, None),
         KeyBinding::new("ctrl-shift-t", RunTests, None),
+        // Visual Studio's chords for the tests.
+        KeyBinding::new("ctrl-r a", RunTests, None),
+        KeyBinding::new("ctrl-r l", RunLastTests, None),
+        KeyBinding::new("ctrl-r f", RunFailedTests, None),
+        KeyBinding::new("ctrl-e t", ShowTests, None),
         KeyBinding::new("ctrl-shift-g", ShowGit, None),
         KeyBinding::new("f10", StepOver, None),
         KeyBinding::new("f11", StepInto, None),

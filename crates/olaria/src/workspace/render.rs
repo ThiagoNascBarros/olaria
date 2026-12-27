@@ -277,6 +277,10 @@ impl Workspace {
     /// Actions that only make sense with a solution or folder open.
     fn editor_actions(root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let root = Self::debugger_actions(root, cx);
+        let root = Self::build_actions(root, cx);
+        let root = Self::test_actions(root, cx);
+        let root = Self::endpoints_actions(root, cx);
+        let root = Self::containers_actions(root, cx);
         Self::diagnostics_actions(root, cx)
             .on_action(cx.listener(|this, action: &RunOutside, _, cx| {
                 if let Some(editor) = this.editor().cloned() {
@@ -353,6 +357,12 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &RunTests, window, cx| {
                 this.run_all_tests(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &crate::actions::RunFailedTests, window, cx| {
+                this.run_failed_tests(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &crate::actions::RunLastTests, window, cx| {
+                this.run_last_tests(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ShowGit, window, cx| {
                 if let Some(editor) = this.editor().cloned() {

@@ -14,9 +14,9 @@ use olaria_core::{
 use super::{
     Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind,
     EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExplorerCommand, ExportCsv,
-    PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel, PropertiesEvent,
-    QuickScope, ResponsePanel, RevealFile, Target, TargetKind, TerminalCommand, TerminalEvent,
-    TerminalPanel, VisualizerPanel,
+    LaunchProfilesEvent, LaunchProfilesPanel, PackagesEvent, PackagesPanel, ParallelStacksPanel,
+    ProjectPropertiesPanel, PropertiesEvent, PublishEvent, PublishPanel, QuickScope, ResponsePanel,
+    RevealFile, Target, TargetKind, TerminalCommand, TerminalEvent, TerminalPanel, VisualizerPanel,
 };
 
 impl EditorView {
@@ -326,6 +326,84 @@ impl EditorView {
         });
         self.show_panel(&panel, DockPlacement::Center, window, cx);
         (panel, true)
+    }
+
+    /// "Publicar" of a project: its page, created or brought to the front.
+    pub fn show_publish(
+        &mut self,
+        project: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<PublishPanel>, bool) {
+        let open = self.publishes.iter().find(|(panel, _)| panel.read(cx).project() == project);
+        if let Some((panel, _)) = open {
+            let panel = panel.clone();
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return (panel, false);
+        }
+        let panel = cx.new(|cx| PublishPanel::new(project, window, cx));
+        let subscription =
+            cx.subscribe_in(&panel, window, |this, panel, event: &PublishEvent, window, cx| {
+                if *event == PublishEvent::CloseRequested {
+                    this.publishes.retain(|(open, _)| open != panel);
+                    this.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+                } else {
+                    cx.emit(EditorEvent::Publish(panel.clone(), event.clone()));
+                }
+            });
+        self.publishes.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        (panel, true)
+    }
+
+    /// "Perfis de Inicialização" of a project: its screen, created or brought to the front.
+    pub fn show_launch_profiles(
+        &mut self,
+        project: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<LaunchProfilesPanel> {
+        let open = self.launch_profiles.iter().find(|(it, _)| it.read(cx).project() == project);
+        if let Some((panel, _)) = open {
+            let panel = panel.clone();
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return panel;
+        }
+        let panel = cx.new(|cx| LaunchProfilesPanel::new(project, window, cx));
+        let subscription = cx.subscribe_in(
+            &panel,
+            window,
+            |this, panel, event: &LaunchProfilesEvent, window, cx| {
+                if *event == LaunchProfilesEvent::CloseRequested {
+                    this.launch_profiles.retain(|(open, _)| open != panel);
+                    this.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+                } else {
+                    cx.emit(EditorEvent::LaunchProfiles(panel.clone(), event.clone()));
+                }
+            },
+        );
+        self.launch_profiles.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel
+    }
+
+    /// The open "Perfis de Inicialização" screens.
+    pub fn launch_profile_screens(&self) -> Vec<Entity<LaunchProfilesPanel>> {
+        self.launch_profiles.iter().map(|(panel, _)| panel.clone()).collect()
+    }
+
+    /// The open "Publicar" page of a project, for tests.
+    pub fn publish_page(&self, project: &Path, cx: &App) -> Option<Entity<PublishPanel>> {
+        let mut open = self.publishes.iter().map(|(panel, _)| panel);
+        open.find(|panel| panel.read(cx).project() == project).cloned()
     }
 
     /// Shows the designer of an `.editorconfig`.

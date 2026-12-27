@@ -160,6 +160,7 @@ impl EditorView {
             tab.project = project;
             panel.set_tab(tab, cx);
         });
+        self.color_new_document(&panel, cx);
         let subscriptions = [
             cx.subscribe(&panel, |this, panel, event: &DocumentEvent, cx| match event {
                 DocumentEvent::Activated => this.set_active_tab(DocumentTab::Document(panel), cx),

@@ -1,6 +1,7 @@
 //! "Recarga Dinâmica" with the debugger (OLARIA-054): `dotnet watch` compiles each saved change and
 //! the debugger applies it to the program.
 
+use crate::views::editor::OutputSource;
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -83,7 +84,7 @@ impl Workspace {
         let Ok(checking) = checking else { return false };
         let Some(reason) = checking.await else { return true };
         let message = format!("A Recarga Dinâmica com o depurador {reason}. Iniciando sem ela.");
-        this.update(cx, |this, cx| this.log(message, cx)).ok();
+        this.update(cx, |this, cx| this.log(OutputSource::HotReload, message, cx)).ok();
         false
     }
 
@@ -202,7 +203,11 @@ impl Workspace {
             hot.saved = None;
             if changes == before {
                 hot.is_behind = true;
-                self.log("Recarga Dinâmica: a alteração chegou antes da hora.", cx);
+                self.log(
+                    OutputSource::HotReload,
+                    "Recarga Dinâmica: a alteração chegou antes da hora.",
+                    cx,
+                );
                 self.show_hot_notice(Some(HotReloadNotice::Missed), cx);
                 return true;
             }
@@ -216,12 +221,16 @@ impl Workspace {
         let (note, notice) = match outcome {
             Outcome::Unchanged => (None, None),
             Outcome::Broken(problems) => {
-                self.log("Recarga Dinâmica: o código não compila.", cx);
+                self.log(OutputSource::HotReload, "Recarga Dinâmica: o código não compila.", cx);
                 self.show_change_problems(problems, window, cx);
                 (Some("Recarga Dinâmica: há erros no código"), None)
             }
             Outcome::NeedsRestart(problems) => {
-                self.log("Recarga Dinâmica: esta alteração exige reiniciar o programa.", cx);
+                self.log(
+                    OutputSource::HotReload,
+                    "Recarga Dinâmica: esta alteração exige reiniciar o programa.",
+                    cx,
+                );
                 self.show_change_problems(problems, window, cx);
                 (Some("Recarga Dinâmica: reinício necessário"), Some(HotReloadNotice::NeedsRestart))
             }
@@ -268,15 +277,27 @@ impl Workspace {
 
     pub(super) fn on_changed(&mut self, changed: &Changed, cx: &mut Context<Self>) {
         let Some(editor) = self.editor().cloned() else { return };
-        self.log(format!("Recarga Dinâmica: {}", changed.files.join(", ")), cx);
+        self.log(
+            OutputSource::HotReload,
+            format!("Recarga Dinâmica: {}", changed.files.join(", ")),
+            cx,
+        );
         let note = match &changed.error {
             Some(error) => {
-                self.log(format!("Não foi possível aplicar a alteração: {error}"), cx);
+                self.log(
+                    OutputSource::HotReload,
+                    format!("Não foi possível aplicar a alteração: {error}"),
+                    cx,
+                );
                 "Recarga Dinâmica não aplicada"
             }
             None => {
                 let time = changed.milliseconds;
-                self.log(format!("Recarga Dinâmica aplicada em {time} ms"), cx);
+                self.log(
+                    OutputSource::HotReload,
+                    format!("Recarga Dinâmica aplicada em {time} ms"),
+                    cx,
+                );
                 // What the last build or change complained about is solved.
                 self.run.problems.clear();
                 self.update_problems(cx);

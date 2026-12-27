@@ -5,11 +5,13 @@ mod attach;
 mod autosave;
 mod branches;
 mod breakpoints;
+mod build_actions;
 mod cleanup;
 mod clipboard;
 mod closing;
 mod compare;
 mod configs;
+mod containers;
 mod debug;
 mod debugger_actions;
 mod definitions;
@@ -18,6 +20,7 @@ mod dependencies;
 mod diagnostics;
 mod documents;
 mod editorconfig;
+mod endpoints;
 mod explorer_filter;
 mod file_history;
 mod files;
@@ -27,6 +30,7 @@ mod history;
 mod hot_reload;
 mod language;
 mod language_options;
+mod launch_profiles;
 mod marks;
 mod merging;
 mod moving;
@@ -40,6 +44,7 @@ mod preferences;
 mod problems;
 mod project_actions;
 mod project_properties;
+mod publish;
 mod pulls;
 mod refactor;
 mod rename;
@@ -52,6 +57,7 @@ mod session;
 mod solution_projects;
 mod start;
 mod startup;
+mod test_actions;
 mod testing;
 mod unloading;
 mod window_menu;
@@ -136,6 +142,10 @@ pub struct Workspace {
     new_project: Option<Open<NewProjectView>>,
     editor: Option<Open<EditorView>>,
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
+    /// CSS, HTML, JavaScript and TypeScript (OLARIA-069).
+    web: Option<(Entity<crate::integrations::language::WebLanguages>, Subscription)>,
+    /// The `docker` program; the tests put a fake one here.
+    docker: olaria_core::docker::Docker,
     run: RunState,
     git: GitState,
     connection: network::Connection,
@@ -260,6 +270,8 @@ impl Workspace {
             new_project: None,
             editor: None,
             language: None,
+            web: None,
+            docker: olaria_core::docker::Docker::default(),
             run: RunState::default(),
             git: GitState::default(),
             connection: network::Connection::new(connection),
@@ -396,7 +408,9 @@ impl Workspace {
             EditorEvent::Zoom(larger) => self.step_zoom(*larger, window, cx),
             EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
-            EditorEvent::Log(line) => self.log(line.clone(), cx),
+            EditorEvent::Log(line) => {
+                self.log(crate::views::editor::OutputSource::Packages, line.clone(), cx);
+            }
             EditorEvent::UndoReference => self.undo_reference(editor, window, cx),
             EditorEvent::SolutionPackages(event) => {
                 self.on_solution_packages_event(event.clone(), window, cx);
@@ -431,6 +445,12 @@ impl Workspace {
             EditorEvent::EditorConfig(panel, event) => {
                 self.on_editorconfig_event(editor, panel, event, window, cx);
             }
+            EditorEvent::Publish(panel, event) => self.on_publish_event(panel, event, window, cx),
+            EditorEvent::LaunchProfiles(panel, event) => {
+                self.on_launch_profiles_event(editor, panel, event, window, cx);
+            }
+            EditorEvent::Endpoints(event) => self.on_endpoints_event(editor, event, window, cx),
+            EditorEvent::Containers(event) => self.on_containers_event(event, cx),
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);
             }
@@ -440,9 +460,14 @@ impl Workspace {
     // Language
 
     /// Writes a line to the "Saída" (Output) panel.
-    fn log(&mut self, line: impl Into<SharedString>, cx: &mut Context<Self>) {
+    fn log(
+        &mut self,
+        source: crate::views::editor::OutputSource,
+        line: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(editor) = self.editor() {
-            editor.read(cx).output().clone().update(cx, |output, cx| output.push(line, cx));
+            editor.read(cx).output().clone().update(cx, |output, cx| output.push(source, line, cx));
         }
     }
 

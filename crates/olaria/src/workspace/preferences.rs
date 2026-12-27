@@ -112,6 +112,18 @@ impl Workspace {
                 .map(|it| it.read(cx).calls().iter().map(|(name, _)| name.clone()).collect())
                 .unwrap_or_default(),
             attached: self.attached.as_ref().map(|attached| attached.name.clone()),
+            is_building: self.run.building.is_some(),
+            project: self.current_project(cx).map(|project| {
+                project.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+            }),
+            playlists: self
+                .editor()
+                .map(|editor| editor.read(cx).tests().read(cx).playlists().to_vec())
+                .unwrap_or_default(),
+            run_settings: self
+                .editor()
+                .map(|editor| editor.read(cx).tests().read(cx).run_settings().to_vec())
+                .unwrap_or_default(),
         }
     }
 

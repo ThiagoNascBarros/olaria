@@ -9,12 +9,15 @@ mod breakpoints;
 mod changes;
 mod charts;
 mod configs;
+mod containers;
 pub mod context_menu;
+mod coverage;
 mod data_bars;
 mod debug;
 mod debug_location;
 mod diagnostics;
 mod document;
+mod endpoints;
 mod explorer;
 mod find;
 mod git;
@@ -87,13 +90,17 @@ use olaria_core::{
 };
 
 pub use crate::views::editorconfig::{EditorConfigEvent, EditorConfigPanel};
+pub use crate::views::launch_profiles::{LaunchProfilesEvent, LaunchProfilesPanel};
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
+pub use crate::views::publish::{PublishEvent, PublishPanel, PublishState};
 pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
 pub use attach::{Attach, AttachPanel};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
 pub use breakpoint_settings::{BreakpointSettings, BreakpointSettingsEvent};
 pub use breakpoints::{BreakpointList, BreakpointsEvent};
+pub use containers::{ContainerTab, ContainersEvent, ContainersPanel};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
+pub use coverage::{CoverageEvent, CoveragePanel};
 pub use data_bars::{MarkdownBar, SchemaBar};
 pub use debug::{DebugPanel, DebugPanelKind};
 pub use diagnostics::DiagnosticsPanel;
@@ -101,6 +108,7 @@ pub use document::{
     ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, Geometry, OverviewLines,
     SaveProblem, geometry, scroll_for,
 };
+pub use endpoints::{EndpointsEvent, EndpointsPanel};
 pub use explorer::{
     Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
 };
@@ -116,7 +124,7 @@ pub use history_tools::ResetUndo;
 pub use hot_reload::HotReloadNotice;
 pub use markdown_preview::MarkdownPreview;
 pub use modules::{ModuleList, RevealFile};
-pub use output::OutputPanel;
+pub use output::{OutputEvent, OutputPanel, OutputSource};
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use parallel_stacks::ParallelStacksPanel;
 pub use peek::{PeekEvent, PeekSource, PeekView};
@@ -217,6 +225,10 @@ pub enum EditorEvent {
     EditorConfig(Entity<EditorConfigPanel>, EditorConfigEvent),
     /// Something changed on the properties tab of a project.
     ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
+    Publish(Entity<PublishPanel>, PublishEvent),
+    LaunchProfiles(Entity<LaunchProfilesPanel>, LaunchProfilesEvent),
+    Endpoints(EndpointsEvent),
+    Containers(ContainersEvent),
     /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
     ExplorerFilter(Option<FilterRequest>),
     /// "Mostrar todos os arquivos" changed: it is kept in the session.
@@ -267,6 +279,9 @@ pub struct EditorView {
     diagnostics: Entity<Diagnostics>,
     diagnostics_panel: Option<gpui_kit::WeakEntity<DiagnosticsPanel>>,
     profiler: Option<(gpui_kit::WeakEntity<ProfilerPanel>, Subscription)>,
+    coverage: Option<(gpui_kit::WeakEntity<CoveragePanel>, Subscription)>,
+    endpoints: Option<(gpui_kit::WeakEntity<EndpointsPanel>, Subscription)>,
+    containers: Option<(gpui_kit::WeakEntity<ContainersPanel>, Subscription)>,
     debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
@@ -315,6 +330,8 @@ pub struct EditorView {
     solution_packages: Option<(Entity<SolutionPackagesPanel>, Subscription)>,
     /// One "Propriedades" tab per project.
     properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
+    publishes: Vec<(Entity<PublishPanel>, Subscription)>,
+    launch_profiles: Vec<(Entity<LaunchProfilesPanel>, Subscription)>,
     editorconfigs: Vec<(Entity<EditorConfigPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     /// "Nova Janela" tabs.
@@ -340,7 +357,7 @@ pub struct EditorView {
     attach: Option<(gpui_kit::WeakEntity<AttachPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
-    _subscriptions: [Subscription; 8],
+    _subscriptions: [Subscription; 9],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -370,7 +387,7 @@ impl EditorView {
         let output = cx.new(OutputPanel::new);
         let find = cx.new(|cx| FindPanel::new(solution.root.clone(), window, cx));
         let problems = cx.new(|cx| ProblemsPanel::new(solution.root.clone(), window, cx));
-        let tests = cx.new(TestsPanel::new);
+        let tests = cx.new(|cx| TestsPanel::new(window, cx));
         let test_result = cx.new(|cx| TestResultPanel::new(tests.clone(), cx));
         let git = cx.new(|cx| GitPanel::new(window, cx));
         let tokens = olaria_core::editing::tasks::default_tokens();
@@ -383,6 +400,10 @@ impl EditorView {
             }),
             cx.subscribe(&tests, |_, _, event: &TestsEvent, cx| {
                 cx.emit(EditorEvent::Tests(event.clone()));
+            }),
+            cx.subscribe(&output, |_, _, event: &OutputEvent, cx| {
+                let OutputEvent::Open(path, position) = event;
+                cx.emit(EditorEvent::OpenAt(path.clone(), *position));
             }),
             cx.observe(&debugger, |_, _, cx| cx.notify()),
             cx.subscribe(&problems, |_, _, event: &ProblemsEvent, cx| {
@@ -470,13 +491,16 @@ impl EditorView {
                 cx.notify();
             }
         });
-        let [a, b, c, d, e, f, g] = subscriptions;
+        let [a, b, c, d, e, f, g, h] = subscriptions;
         Self {
             solution,
             debugger,
             diagnostics,
             diagnostics_panel: None,
             profiler: None,
+            coverage: None,
+            endpoints: None,
+            containers: None,
             debug_panels: Vec::new(),
             dock,
             explorer,
@@ -512,6 +536,8 @@ impl EditorView {
             packages: None,
             solution_packages: None,
             properties: Vec::new(),
+            publishes: Vec::new(),
+            launch_profiles: Vec::new(),
             editorconfigs: Vec::new(),
             documents: Vec::new(),
             views: Vec::new(),
@@ -526,7 +552,7 @@ impl EditorView {
             attach: None,
             parallel_stacks: None,
             previews: Vec::new(),
-            _subscriptions: [a, b, c, d, e, f, g, layout],
+            _subscriptions: [a, b, c, d, e, f, g, h, layout],
         }
     }
 

@@ -57,6 +57,10 @@ impl Workspace {
             ExplorerCommand::Build => self.build_target(BuildKind::Build, target, window, cx),
             ExplorerCommand::Rebuild => self.build_target(BuildKind::Rebuild, target, window, cx),
             ExplorerCommand::Clean => self.build_target(BuildKind::Clean, target, window, cx),
+            ExplorerCommand::Publish => self.publish_target(editor, target, window, cx),
+            ExplorerCommand::ManageUserSecrets => {
+                self.manage_user_secrets(editor, target, window, cx)
+            }
             ExplorerCommand::RestorePackages => self.restore_packages(editor, target, window, cx),
             ExplorerCommand::ManagePackages => self.manage_packages(editor, target, window, cx),
             ExplorerCommand::EditProjectFile => {
@@ -96,6 +100,12 @@ impl Workspace {
             ExplorerCommand::ConvertToCentral => self.convert_to_central(window, cx),
             ExplorerCommand::CleanUp => self.clean_target(editor, target, window, cx),
             ExplorerCommand::NewEditorConfig => self.new_editorconfig(editor, target, window, cx),
+            ExplorerCommand::AddDockerSupport => {
+                self.add_docker_support(editor, target.path, false, window, cx)
+            }
+            ExplorerCommand::AddOrchestratorSupport => {
+                self.add_docker_support(editor, target.path, true, window, cx)
+            }
             ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded => {
                 self.schedule_session_save(cx)
             }

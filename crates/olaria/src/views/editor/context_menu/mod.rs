@@ -88,8 +88,10 @@ pub enum ExplorerCommand {
     Build,
     Rebuild,
     Clean,
+    Publish,
     RestorePackages,
     ManagePackages,
+    ManageUserSecrets,
     EditProjectFile,
     SetAsStartup,
     ConfigureStartup,
@@ -117,10 +119,12 @@ pub enum ExplorerCommand {
     CleanUp,
     NewEditorConfig,
     ViewHistory,
+    AddDockerSupport,
+    AddOrchestratorSupport,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 50] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -138,8 +142,10 @@ impl ExplorerCommand {
         Self::Build,
         Self::Rebuild,
         Self::Clean,
+        Self::Publish,
         Self::RestorePackages,
         Self::ManagePackages,
+        Self::ManageUserSecrets,
         Self::EditProjectFile,
         Self::SetAsStartup,
         Self::ConfigureStartup,
@@ -167,6 +173,8 @@ impl ExplorerCommand {
         Self::CleanUp,
         Self::NewEditorConfig,
         Self::ViewHistory,
+        Self::AddDockerSupport,
+        Self::AddOrchestratorSupport,
     ];
 
     pub fn label(self) -> &'static str {
@@ -187,13 +195,17 @@ impl ExplorerCommand {
             Self::CleanUp => "Executar Limpeza de Código",
             Self::NewEditorConfig => "Novo EditorConfig",
             Self::ViewHistory => "Exibir histórico",
+            Self::AddDockerSupport => "Suporte ao Docker",
+            Self::AddOrchestratorSupport => "Suporte do Orquestrador de Contêineres",
             Self::OpenInFileManager => "Abrir pasta no gerenciador de arquivos",
             Self::OpenInTerminal => "Abrir no terminal",
             Self::Build => "Compilar",
             Self::Rebuild => "Recompilar",
             Self::Clean => "Limpar",
+            Self::Publish => "Publicar...",
             Self::RestorePackages => "Restaurar pacotes NuGet",
             Self::ManagePackages => "Gerenciar pacotes NuGet...",
+            Self::ManageUserSecrets => "Gerenciar Segredos do Usuário",
             Self::EditProjectFile => "Editar arquivo de projeto",
             Self::SetAsStartup => "Definir como projeto de inicialização",
             Self::ConfigureStartup => "Configurar projetos de inicialização...",
@@ -237,8 +249,11 @@ impl ExplorerCommand {
             Self::Build => AppIcon::Wrench,
             Self::Rebuild => AppIcon::Refresh,
             Self::Clean | Self::CleanUp => AppIcon::Broom,
+            Self::Publish => AppIcon::CloudArrowUp,
+            Self::ManageUserSecrets => AppIcon::PersonKey,
             Self::NewEditorConfig => AppIcon::DocumentSettings,
             Self::ViewHistory => AppIcon::History,
+            Self::AddDockerSupport | Self::AddOrchestratorSupport => AppIcon::Box,
             Self::RestorePackages => AppIcon::ArrowDown,
             Self::ManagePackages | Self::ManageSolutionPackages | Self::ConvertToCentral => {
                 AppIcon::Cube
@@ -293,6 +308,8 @@ impl Ready {
             .with(ExplorerCommand::Build)
             .with(ExplorerCommand::Rebuild)
             .with(ExplorerCommand::Clean)
+            .with(ExplorerCommand::Publish)
+            .with(ExplorerCommand::ManageUserSecrets)
             .with(ExplorerCommand::RestorePackages)
             .with(ExplorerCommand::ManagePackages)
             .with(ExplorerCommand::EditProjectFile)
@@ -324,6 +341,8 @@ impl Ready {
             .with(ExplorerCommand::CleanUp)
             .with(ExplorerCommand::NewEditorConfig)
             .with(ExplorerCommand::ViewHistory)
+            .with(ExplorerCommand::AddDockerSupport)
+            .with(ExplorerCommand::AddOrchestratorSupport)
     }
 
     pub fn all() -> Self {
@@ -378,7 +397,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         let enabled = match command {
             Paste => ctx.has_clipboard,
             SetAsStartup => !ctx.is_startup,
-            Build | Rebuild | Clean | CleanUp | RestorePackages | UpdateAllPackages
+            Build | Rebuild | Clean | Publish | CleanUp | RestorePackages | UpdateAllPackages
             | InstallAsDirect => !ctx.is_busy,
             _ => true,
         };
@@ -416,11 +435,17 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             // A standalone project has no solution around it: no startup and nothing to remove.
             let in_solution = ctx.solution_kind == SolutionKind::Solution;
             vec![
-                commands(&[Build, Rebuild, Clean]),
+                commands(&[Build, Rebuild, Clean, Publish]),
                 analyze(),
                 commands(&[ScopeToThis]),
-                vec![add(&[NewItem, NewFolder, NewEditorConfig])],
-                commands(&[ManagePackages]),
+                vec![add(&[
+                    NewItem,
+                    NewFolder,
+                    NewEditorConfig,
+                    AddDockerSupport,
+                    AddOrchestratorSupport,
+                ])],
+                commands(&[ManagePackages, ManageUserSecrets]),
                 match in_solution && ctx.is_runnable {
                     true => commands(&[SetAsStartup, EditProjectFile]),
                     false => commands(&[EditProjectFile]),

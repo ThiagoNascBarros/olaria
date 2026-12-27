@@ -10,6 +10,7 @@ mod navigate;
 mod provider;
 mod razor;
 mod refactor;
+mod web;
 
 use std::{
     collections::HashMap,
@@ -53,6 +54,7 @@ pub use navigate::Destination;
 use provider::Provider;
 use razor::{Holes, Razor};
 pub use refactor::plan;
+pub use web::{WebEvent, WebLanguages, WebStatus};
 
 const MAX_COMPLETIONS: usize = 100;
 /// How long renaming a file waits for the server to say which references change.

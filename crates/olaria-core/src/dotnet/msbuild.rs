@@ -172,9 +172,17 @@ pub fn launch_profiles(project: &Project) -> Vec<String> {
     let settings = launch_settings(project.dir());
     let profiles = settings["profiles"].as_object().into_iter().flatten();
     profiles
-        .filter(|(_, profile)| profile["commandName"] == "Project")
+        .filter(|(_, profile)| {
+            profile["commandName"] == "Project" || profile["commandName"] == "Docker"
+        })
         .map(|(name, _)| name.clone())
         .collect()
+}
+
+/// Whether the profile runs the project in a container ("Container (Dockerfile)").
+pub fn is_container_profile(project: &Path, name: &str) -> bool {
+    let settings = launch_settings(project.parent().unwrap_or(project));
+    settings["profiles"][name]["commandName"] == "Docker"
 }
 
 static DIAGNOSTIC: LazyLock<Option<Regex>> = LazyLock::new(|| {

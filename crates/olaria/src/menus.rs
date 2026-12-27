@@ -52,6 +52,13 @@ pub struct MenuState {
     pub calls: Vec<String>,
     /// The program "Reanexar" goes back to.
     pub attached: Option<String>,
+    /// Whether a build, restore or test run is in progress: "Cancelar" works.
+    pub is_building: bool,
+    /// Name of the project "Compilar <Projeto>" acts on.
+    pub project: Option<String>,
+    /// The `.playlist` and `.runsettings` files of the solution, for the menu Testar.
+    pub playlists: Vec<std::path::PathBuf>,
+    pub run_settings: Vec<std::path::PathBuf>,
 }
 
 /// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
@@ -741,6 +748,13 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             ),
             item(AppIcon::Box, teal, "Exibição de Classes", Box::new(ShowClassView)),
             item(AppIcon::Library, clay, "Pesquisador de Objetos", Box::new(ShowObjectBrowser)),
+            item(
+                AppIcon::Globe,
+                blue,
+                "Gerenciador de Pontos de Extremidade",
+                Box::new(crate::actions::ShowEndpoints),
+            ),
+            item(AppIcon::Box, blue, "Contêineres", Box::new(crate::actions::ShowContainers)),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             Entry::Chord {
@@ -827,18 +841,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::ArrowDown, blue, "Próxima alteração", Box::new(NextChange)),
             item(AppIcon::ArrowUp, blue, "Alteração anterior", Box::new(PreviousChange)),
         ],
-        vec![
-            item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
-            item(AppIcon::Refresh, blue, "Recompilar tudo", Box::new(Rebuild)),
-            item(AppIcon::Broom, gray, "Limpar", Box::new(Clean)),
-            line(),
-            item(
-                AppIcon::Settings,
-                gray,
-                "Gerenciador de Configurações...",
-                Box::new(ConfigurationManager),
-            ),
-        ],
+        build_menu(state, &item, blue, gray, red),
         vec![
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
             item(AppIcon::PlayCircle, green, "Iniciar sem depurar", Box::new(Run)),
@@ -884,6 +887,17 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 clay,
                 "Criador de Perfil de Desempenho...",
                 Box::new(crate::actions::ShowProfiler),
+            ),
+            entry(
+                AppIcon::Settings,
+                gray,
+                &match &state.project {
+                    Some(name) => format!("Propriedades de Depuração de {name}"),
+                    None => "Propriedades de Depuração".to_owned(),
+                },
+                Box::new(crate::actions::ShowLaunchProfiles),
+                !state.has_editor || state.project.is_none(),
+                false,
             ),
             submenu(
                 AppIcon::Console,
@@ -957,8 +971,69 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             submenu(AppIcon::PanelBottom, gray, "Janelas".into(), debug_windows(state, blue, red)),
         ],
         vec![
-            item(AppIcon::Beaker, blue, "Gerenciador de Testes", Box::new(ShowTests)),
-            item(AppIcon::Play, green, "Executar todos os testes", Box::new(RunTests)),
+            chord(
+                AppIcon::Beaker,
+                blue,
+                "Gerenciador de Testes",
+                "Ctrl+E, T",
+                Chord::TestExplorer,
+                false,
+            ),
+            line(),
+            chord(
+                AppIcon::Play,
+                green,
+                "Executar todos os testes",
+                "Ctrl+R, A",
+                Chord::RunAllTests,
+                false,
+            ),
+            chord(
+                AppIcon::Refresh,
+                red,
+                "Executar os testes com falha",
+                "Ctrl+R, F",
+                Chord::RunFailedTests,
+                false,
+            ),
+            chord(
+                AppIcon::History,
+                gray,
+                "Repetir a última execução",
+                "Ctrl+R, L",
+                Chord::RunLastTests,
+                false,
+            ),
+            line(),
+            entry(
+                AppIcon::Highlight,
+                blue,
+                "Analisar Cobertura de Código para Todos os Testes",
+                Box::new(crate::actions::AnalyzeCoverage),
+                !state.has_editor,
+                false,
+            ),
+            submenu(
+                AppIcon::TextBulletList,
+                gray,
+                "Abrir lista de reprodução".into(),
+                playlist_entries(state, gray),
+            ),
+            line(),
+            submenu(
+                AppIcon::DocumentSettings,
+                gray,
+                "Configurar Configurações de Execução".into(),
+                run_settings_entries(state, gray),
+            ),
+            entry(
+                AppIcon::Wrench,
+                blue,
+                "Executar testes após compilar",
+                Box::new(crate::actions::ToggleRunTestsAfterBuild),
+                false,
+                state.settings.tests.run_after_build,
+            ),
         ],
         vec![
             item(AppIcon::Cube, clay, "Pacotes NuGet", Box::new(ManagePackages)),
@@ -1050,6 +1125,111 @@ fn chord(
         action: Box::new(MenuChord(chord)),
         disabled,
     }
+}
+
+/// Compilar, in the order of Visual Studio's Build menu.
+fn build_menu(
+    state: &MenuState,
+    item: &impl Fn(AppIcon, Hsla, &str, Box<dyn Action>) -> Entry,
+    blue: Hsla,
+    gray: Hsla,
+    red: Hsla,
+) -> Vec<Entry> {
+    use olaria_core::dotnet::commands::Verbosity;
+    let options = state.settings.build;
+    let project = state.project.as_deref();
+    let of_project = |verb: &str| match project {
+        Some(name) => format!("{verb} {name}"),
+        None => format!("{verb} projeto"),
+    };
+    let verbosity = Verbosity::ALL
+        .into_iter()
+        .map(|it| {
+            let action = Box::new(SetBuildVerbosity(it));
+            entry(AppIcon::TextBulletList, gray, it.label(), action, false, options.verbosity == it)
+        })
+        .collect();
+    let project_item = |icon, color, verb: &str, action: Box<dyn Action>| {
+        entry(icon, color, &of_project(verb), action, !state.has_editor || project.is_none(), false)
+    };
+    vec![
+        item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
+        item(AppIcon::Refresh, blue, "Recompilar solução", Box::new(Rebuild)),
+        item(AppIcon::Broom, gray, "Limpar solução", Box::new(Clean)),
+        Entry::Separator,
+        project_item(AppIcon::Wrench, blue, "Compilar", Box::new(BuildProject)),
+        project_item(AppIcon::Refresh, blue, "Recompilar", Box::new(RebuildProject)),
+        project_item(AppIcon::Broom, gray, "Limpar", Box::new(CleanProject)),
+        project_item(AppIcon::CloudArrowUp, blue, "Publicar", Box::new(PublishProject)),
+        Entry::Separator,
+        entry(AppIcon::Dismiss, red, "Cancelar", Box::new(CancelBuild), !state.is_building, false),
+        Entry::Separator,
+        Entry::Submenu {
+            icon: AppIcon::TextBulletList,
+            color: gray,
+            label: "Verbosidade da saída do build".into(),
+            entries: Rc::new(verbosity),
+        },
+        entry(
+            AppIcon::Document,
+            gray,
+            "Gerar log binário (.binlog)",
+            Box::new(ToggleBinaryLog),
+            false,
+            options.binlog,
+        ),
+        Entry::Separator,
+        item(
+            AppIcon::Settings,
+            gray,
+            "Gerenciador de Configurações...",
+            Box::new(ConfigurationManager),
+        ),
+    ]
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Testar › Abrir lista de reprodução: the `.playlist` files of the solution.
+fn playlist_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
+    if state.playlists.is_empty() {
+        let action = Box::new(crate::actions::OpenPlaylist(Default::default()));
+        return vec![entry(
+            AppIcon::TextBulletList,
+            gray,
+            "Nenhuma lista na solução",
+            action,
+            true,
+            false,
+        )];
+    }
+    let open = |path: &std::path::PathBuf| {
+        let action = Box::new(crate::actions::OpenPlaylist(path.clone()));
+        entry(AppIcon::TextBulletList, gray, &file_name(path), action, false, false)
+    };
+    state.playlists.iter().map(open).collect()
+}
+
+/// Testar › Configurar Configurações de Execução: none, or one `.runsettings` of the solution.
+fn run_settings_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
+    let chosen = state.settings.tests.run_settings.as_ref();
+    let none = Box::new(crate::actions::UseRunSettings(None));
+    let mut entries =
+        vec![entry(AppIcon::DocumentSettings, gray, "Nenhuma", none, false, chosen.is_none())];
+    entries.extend(state.run_settings.iter().map(|path| {
+        let action = Box::new(crate::actions::UseRunSettings(Some(path.clone())));
+        entry(
+            AppIcon::DocumentSettings,
+            gray,
+            &file_name(path),
+            action,
+            false,
+            chosen == Some(path),
+        )
+    }));
+    entries
 }
 
 /// Depurar › Entrar em específico.

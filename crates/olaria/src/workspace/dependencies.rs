@@ -510,8 +510,14 @@ impl Workspace {
                 folder: folder.clone(),
             })
             .collect();
-        let Some(updating) = self.execute("Atualizando pacotes...", commands, false, window, cx)
-        else {
+        let Some(updating) = self.execute(
+            "Atualizando pacotes...",
+            crate::views::editor::OutputSource::Packages,
+            commands,
+            false,
+            window,
+            cx,
+        ) else {
             return;
         };
         let editor = editor.downgrade();
