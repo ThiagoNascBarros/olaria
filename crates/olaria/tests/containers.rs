@@ -225,6 +225,13 @@ fn real_web_project(ui: &mut Ui) -> PathBuf {
         .unwrap();
     assert!(done.status.success(), "{done:?}");
     fs::write(root.join("Loja.Api/Program.cs"), MINIMAL_API).unwrap();
+    // The image is aspnet:10.0 whatever SDK made the project (the CI has newer previews).
+    let csproj = root.join("Loja.Api/Loja.Api.csproj");
+    let text = fs::read_to_string(&csproj).unwrap();
+    let start = text.find("<TargetFramework>").unwrap();
+    let end = text.find("</TargetFramework>").unwrap();
+    let pinned = format!("{}<TargetFramework>net10.0{}", &text[..start], &text[end..]);
+    fs::write(&csproj, pinned).unwrap();
     root.join("Loja.Api/Loja.Api.csproj")
 }
 
@@ -256,6 +263,14 @@ fn runs_and_debugs_the_project_in_a_container() {
     ui.wait_seconds(600, "o contêiner responder", |ui| {
         let output = ui.container_output();
         assert!(!output.contains("Erro:"), "{output}");
+        // A program that does not start stops the container: say why.
+        let docker = Docker::default();
+        let containers = docker.containers().unwrap_or_default();
+        let stopped = containers.iter().find(|it| it.name == "loja.api" && !it.is_running());
+        if let Some(stopped) = stopped {
+            let logs = docker.logs("loja.api").unwrap_or_default();
+            panic!("{output}\n{}\n{logs}", stopped.status);
+        }
         host_url("loja.api")
             .and_then(|url| get(&url))
             .is_some_and(|it| it.contains("Olá do contêiner"))

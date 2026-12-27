@@ -45,6 +45,30 @@ fn normalize(path: &Path) -> PathBuf {
     parts
 }
 
+/// The image tag for the project's `TargetFramework` (`net9.0` → `9.0`), as Visual Studio picks
+/// it. With several frameworks, the first one; without a readable one, `10.0`.
+pub fn image_version(project_text: &str) -> String {
+    let document = roxmltree::Document::parse(project_text).ok();
+    let framework = document.as_ref().and_then(|document| {
+        let node = document.descendants().find(|node| {
+            node.has_tag_name("TargetFramework") || node.has_tag_name("TargetFrameworks")
+        })?;
+        node.text().map(|text| text.split(';').next().unwrap_or_default().trim().to_owned())
+    });
+    let version = framework
+        .as_deref()
+        .and_then(|it| it.strip_prefix("net"))
+        .map(|it| it.split('-').next().unwrap_or_default());
+    match version {
+        Some(version)
+            if version.contains('.') && version.chars().all(|c| c.is_ascii_digit() || c == '.') =>
+        {
+            version.to_owned()
+        }
+        _ => "10.0".to_owned(),
+    }
+}
+
 /// Projects referenced by the project, directly or not, as absolute paths.
 pub fn references(project: &Path) -> Vec<PathBuf> {
     let mut found = BTreeSet::new();
@@ -112,6 +136,7 @@ impl DockerTarget {
     /// running and debugging from Olaria use, with the build output mounted in `/app`.
     pub fn dockerfile_text(&self, references: &[PathBuf]) -> String {
         let name = self.name();
+        let version = image_version(&fs::read_to_string(&self.project).unwrap_or_default());
         let project = relative(&self.project, &self.context);
         let folder = relative(self.folder(), &self.context);
         let (runtime, ports) = match self.is_web {
@@ -130,14 +155,14 @@ impl DockerTarget {
              # como o Visual Studio usa este Dockerfile para compilar suas imagens para uma depuração mais rápida.\n\
              \n\
              # Esta fase é usada ao executar pela Olaria no modo rápido (padrão para a configuração Debug)\n\
-             FROM mcr.microsoft.com/dotnet/{runtime}:10.0 AS base\n\
+             FROM mcr.microsoft.com/dotnet/{runtime}:{version} AS base\n\
              USER $APP_UID\n\
              WORKDIR /app\n\
              {ports}\
              \n\
              \n\
              # Esta fase é usada para compilar o projeto de serviço\n\
-             FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build\n\
+             FROM mcr.microsoft.com/dotnet/sdk:{version} AS build\n\
              ARG BUILD_CONFIGURATION=Release\n\
              WORKDIR /src\n\
              {copies}\
@@ -313,6 +338,26 @@ mod tests {
             context: root.to_path_buf(),
             is_web,
         }
+    }
+
+    #[test]
+    fn the_image_follows_the_target_framework() {
+        let project =
+            |tfm: &str| format!("<Project><PropertyGroup>{tfm}</PropertyGroup></Project>");
+        assert_eq!(image_version(&project("<TargetFramework>net9.0</TargetFramework>")), "9.0");
+        assert_eq!(
+            image_version(&project("<TargetFrameworks>net11.0;net10.0</TargetFrameworks>")),
+            "11.0"
+        );
+        assert_eq!(
+            image_version(&project("<TargetFramework>net10.0-windows</TargetFramework>")),
+            "10.0"
+        );
+        assert_eq!(
+            image_version(&project("<TargetFramework>netstandard2.0</TargetFramework>")),
+            "10.0"
+        );
+        assert_eq!(image_version(""), "10.0");
     }
 
     #[test]
