@@ -23,6 +23,13 @@ impl Workspace {
             this.build_current_project(BuildKind::Clean, window, cx);
         }))
         .on_action(cx.listener(|this, _: &CancelBuild, _, cx| this.cancel_build(cx)))
+        .on_action(cx.listener(|this, _: &PublishProject, window, cx| {
+            if let (Some(editor), Some(project)) =
+                (this.editor().cloned(), this.current_project(cx))
+            {
+                this.show_publish(&editor, project, window, cx);
+            }
+        }))
         .on_action(cx.listener(|this, action: &SetBuildVerbosity, window, cx| {
             let verbosity = action.0;
             this.change_settings(|settings| settings.build.verbosity = verbosity, window, cx);

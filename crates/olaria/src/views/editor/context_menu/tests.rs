@@ -82,6 +82,7 @@ fn project_menu_follows_visual_studio_order() {
             "Build",
             "Rebuild",
             "Clean",
+            "Publish",
             "-",
             "Analisar e Limpar Código[CleanUp]",
             "-",

@@ -15,7 +15,9 @@ use super::{
 };
 use crate::{
     actions::Save,
-    views::{editorconfig::EditorConfigEvent, project_properties::PropertiesEvent},
+    views::{
+        editorconfig::EditorConfigEvent, project_properties::PropertiesEvent, publish::PublishEvent,
+    },
 };
 
 /// A tab of the editor area.
@@ -264,6 +266,8 @@ impl EditorView {
             open.update(cx, |_, cx| cx.emit(ApiEvent::CloseRequested));
         } else if let Some((open, _)) = self.properties.iter().find(|(it, _)| is(it.entity_id())) {
             open.clone().update(cx, |_, cx| cx.emit(PropertiesEvent::CloseRequested));
+        } else if let Some((open, _)) = self.publishes.iter().find(|(it, _)| is(it.entity_id())) {
+            open.clone().update(cx, |_, cx| cx.emit(PublishEvent::CloseRequested));
         } else if let Some((open, _)) = self.editorconfigs.iter().find(|(it, _)| is(it.entity_id()))
         {
             open.clone().update(cx, |_, cx| cx.emit(EditorConfigEvent::CloseRequested));

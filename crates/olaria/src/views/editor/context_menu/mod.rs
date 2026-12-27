@@ -88,6 +88,7 @@ pub enum ExplorerCommand {
     Build,
     Rebuild,
     Clean,
+    Publish,
     RestorePackages,
     ManagePackages,
     EditProjectFile,
@@ -120,7 +121,7 @@ pub enum ExplorerCommand {
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -138,6 +139,7 @@ impl ExplorerCommand {
         Self::Build,
         Self::Rebuild,
         Self::Clean,
+        Self::Publish,
         Self::RestorePackages,
         Self::ManagePackages,
         Self::EditProjectFile,
@@ -192,6 +194,7 @@ impl ExplorerCommand {
             Self::Build => "Compilar",
             Self::Rebuild => "Recompilar",
             Self::Clean => "Limpar",
+            Self::Publish => "Publicar...",
             Self::RestorePackages => "Restaurar pacotes NuGet",
             Self::ManagePackages => "Gerenciar pacotes NuGet...",
             Self::EditProjectFile => "Editar arquivo de projeto",
@@ -237,6 +240,7 @@ impl ExplorerCommand {
             Self::Build => AppIcon::Wrench,
             Self::Rebuild => AppIcon::Refresh,
             Self::Clean | Self::CleanUp => AppIcon::Broom,
+            Self::Publish => AppIcon::CloudArrowUp,
             Self::NewEditorConfig => AppIcon::DocumentSettings,
             Self::ViewHistory => AppIcon::History,
             Self::RestorePackages => AppIcon::ArrowDown,
@@ -293,6 +297,7 @@ impl Ready {
             .with(ExplorerCommand::Build)
             .with(ExplorerCommand::Rebuild)
             .with(ExplorerCommand::Clean)
+            .with(ExplorerCommand::Publish)
             .with(ExplorerCommand::RestorePackages)
             .with(ExplorerCommand::ManagePackages)
             .with(ExplorerCommand::EditProjectFile)
@@ -378,7 +383,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
         let enabled = match command {
             Paste => ctx.has_clipboard,
             SetAsStartup => !ctx.is_startup,
-            Build | Rebuild | Clean | CleanUp | RestorePackages | UpdateAllPackages
+            Build | Rebuild | Clean | Publish | CleanUp | RestorePackages | UpdateAllPackages
             | InstallAsDirect => !ctx.is_busy,
             _ => true,
         };
@@ -416,7 +421,7 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
             // A standalone project has no solution around it: no startup and nothing to remove.
             let in_solution = ctx.solution_kind == SolutionKind::Solution;
             vec![
-                commands(&[Build, Rebuild, Clean]),
+                commands(&[Build, Rebuild, Clean, Publish]),
                 analyze(),
                 commands(&[ScopeToThis]),
                 vec![add(&[NewItem, NewFolder, NewEditorConfig])],

@@ -10,6 +10,7 @@ pub mod msbuild;
 pub mod namespaces;
 pub mod nuget;
 pub mod project;
+pub mod publish;
 pub mod solution;
 pub mod solution_edit;
 pub mod solution_filter;

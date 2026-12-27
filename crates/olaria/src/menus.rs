@@ -1078,6 +1078,7 @@ fn build_menu(
         project_item(AppIcon::Wrench, blue, "Compilar", Box::new(BuildProject)),
         project_item(AppIcon::Refresh, blue, "Recompilar", Box::new(RebuildProject)),
         project_item(AppIcon::Broom, gray, "Limpar", Box::new(CleanProject)),
+        project_item(AppIcon::CloudArrowUp, blue, "Publicar", Box::new(PublishProject)),
         Entry::Separator,
         entry(AppIcon::Dismiss, red, "Cancelar", Box::new(CancelBuild), !state.is_building, false),
         Entry::Separator,

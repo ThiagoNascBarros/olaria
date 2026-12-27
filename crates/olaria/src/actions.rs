@@ -417,6 +417,9 @@ actions!([
 // Compilar menu: only the current project, cancel and the output of MSBuild (OLARIA-064).
 actions!([BuildProject, RebuildProject, CleanProject, CancelBuild, ToggleBinaryLog]);
 
+// "Publicar <Projeto>" (OLARIA-065).
+actions!([PublishProject]);
+
 /// "Verbosidade da saída do build".
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]

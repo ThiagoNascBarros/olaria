@@ -154,6 +154,7 @@ app_icons! {
     Eye => "eye",
     Archive => "archive",
     CloudArrowDown => "cloud-arrow-down",
+    CloudArrowUp => "cloud-arrow-up",
     ArrowUpDown => "arrow-bidirectional-up-down",
     BranchFork => "branch-fork",
     Merge => "merge",
