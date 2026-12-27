@@ -88,6 +88,7 @@ use olaria_core::{
 
 pub use crate::views::editorconfig::{EditorConfigEvent, EditorConfigPanel};
 pub use crate::views::project_properties::{ProjectPropertiesPanel, PropertiesEvent};
+pub use crate::views::publish::{PublishEvent, PublishPanel, PublishState};
 pub use api_browser::{ApiBrowser, ApiEvent, ApiScope, ApiView, LibrarySymbol};
 pub use attach::{Attach, AttachPanel};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
@@ -217,6 +218,7 @@ pub enum EditorEvent {
     EditorConfig(Entity<EditorConfigPanel>, EditorConfigEvent),
     /// Something changed on the properties tab of a project.
     ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
+    Publish(Entity<PublishPanel>, PublishEvent),
     /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
     ExplorerFilter(Option<FilterRequest>),
     /// "Mostrar todos os arquivos" changed: it is kept in the session.
@@ -315,6 +317,7 @@ pub struct EditorView {
     solution_packages: Option<(Entity<SolutionPackagesPanel>, Subscription)>,
     /// One "Propriedades" tab per project.
     properties: Vec<(Entity<ProjectPropertiesPanel>, Subscription)>,
+    publishes: Vec<(Entity<PublishPanel>, Subscription)>,
     editorconfigs: Vec<(Entity<EditorConfigPanel>, Subscription)>,
     documents: Vec<(Entity<DocumentPanel>, [Subscription; 2])>,
     /// "Nova Janela" tabs.
@@ -516,6 +519,7 @@ impl EditorView {
             packages: None,
             solution_packages: None,
             properties: Vec::new(),
+            publishes: Vec::new(),
             editorconfigs: Vec::new(),
             documents: Vec::new(),
             views: Vec::new(),

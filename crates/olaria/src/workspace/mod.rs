@@ -41,6 +41,7 @@ mod preferences;
 mod problems;
 mod project_actions;
 mod project_properties;
+mod publish;
 mod pulls;
 mod refactor;
 mod rename;
@@ -434,6 +435,7 @@ impl Workspace {
             EditorEvent::EditorConfig(panel, event) => {
                 self.on_editorconfig_event(editor, panel, event, window, cx);
             }
+            EditorEvent::Publish(panel, event) => self.on_publish_event(panel, event, window, cx),
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);
             }

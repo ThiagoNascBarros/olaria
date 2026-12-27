@@ -35,7 +35,7 @@ impl Verbosity {
         }
     }
 
-    fn flag(self) -> &'static str {
+    pub fn flag(self) -> &'static str {
         match self {
             Self::Quiet => "quiet",
             Self::Minimal => "minimal",
