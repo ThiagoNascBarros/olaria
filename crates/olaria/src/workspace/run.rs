@@ -1,10 +1,11 @@
 //! Build, run, packages and terminals.
 
+use crate::views::editor::OutputSource;
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
     path::PathBuf,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
@@ -13,7 +14,8 @@ use olaria_core::{
     debug::dap::Launch,
     dotnet::{
         DotnetError,
-        commands::build_args,
+        build_summary::BuildSummary,
+        commands::{binlog_path, build_args},
         configs::BuildStep,
         msbuild::{self, parse_diagnostic},
         solution::SolutionKind,
@@ -47,6 +49,10 @@ pub(super) struct RunState {
     pub awaits_debugger: bool,
     /// HTTP request in progress.
     pub sending: Option<Task<()>>,
+    /// Where the lines of the run in progress go.
+    pub source: OutputSource,
+    /// Commands of the last run that succeeded, failed and were not started.
+    pub counts: (usize, usize, usize),
     /// Error lines already seen, since MSBuild repeats them all in the final summary.
     pub seen: HashSet<String>,
     pub problems: Vec<Problem>,
@@ -121,6 +127,10 @@ impl Building {
     pub fn new(cancel: Cancel) -> Self {
         Self(cancel)
     }
+
+    pub fn cancel(&self) {
+        self.0.cancel();
+    }
 }
 
 impl Drop for Building {
@@ -173,28 +183,54 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<bool>> {
+        let options = self.settings.build;
+        let root = self.editor().map(|editor| editor.read(cx).solution().root.clone());
+        let stamp = jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string();
         let mut commands = Vec::new();
+        let mut logs = Vec::new();
         for target in targets {
             let folder = target.parent().unwrap_or(target);
-            let steps = self.build_steps(target, cx);
-            commands.extend(steps.iter().map(|step| DotnetCommand {
-                arguments: build_args(kind, step),
-                folder: folder.to_path_buf(),
-            }));
+            for step in self.build_steps(target, cx) {
+                let log = root
+                    .as_deref()
+                    .filter(|_| options.binlog)
+                    .map(|root| binlog_path(root, &step.target, &stamp));
+                commands.push(DotnetCommand {
+                    arguments: build_args(kind, &step, options.verbosity, log.as_deref()),
+                    folder: folder.to_path_buf(),
+                });
+                logs.extend(log);
+            }
         }
         if commands.is_empty() {
             let message = "Nenhum projeto marcado para compilar nesta configuração.";
             notify_error(message, window, cx);
             return None;
         }
-        let building = self.execute("Compilando...", commands, false, window, cx)?;
+        let started = Instant::now();
+        let building =
+            self.execute("Compilando...", OutputSource::Build, commands, false, window, cx)?;
         Some(cx.spawn_in(window, async move |this, cx| {
             let result = building.await;
             let succeeded = result.is_ok();
-            this.update_in(cx, |this, window, cx| match result {
-                Ok(()) => {}
-                Err(DotnetError::Cancelled) => this.log("Compilação interrompida.", cx),
-                Err(error) => this.report_build_failure(&error, window, cx),
+            this.update_in(cx, |this, window, cx| {
+                if matches!(result, Err(DotnetError::Cancelled)) {
+                    this.log(OutputSource::Build, "Compilação cancelada.", cx);
+                }
+                let (succeeded, failed, skipped) = this.run.counts;
+                let summary =
+                    BuildSummary { kind, succeeded, failed, skipped, elapsed: started.elapsed() };
+                for log in &logs {
+                    let shown = log.display();
+                    this.log(OutputSource::Build, format!("Log binário gravado em {shown}"), cx);
+                }
+                let now = jiff::Zoned::now().strftime("%H:%M").to_string();
+                this.log(OutputSource::Build, summary.counts_line(), cx);
+                this.log(OutputSource::Build, summary.time_line(&now), cx);
+                match result {
+                    Ok(()) | Err(DotnetError::Cancelled) => {}
+                    Err(error) => this.report_build_failure(&error, window, cx),
+                }
             })
             .ok();
             succeeded
@@ -224,6 +260,7 @@ impl Workspace {
     pub(super) fn execute(
         &mut self,
         busy: &'static str,
+        source: OutputSource,
         commands: Vec<DotnetCommand>,
         debug: bool,
         window: &mut Window,
@@ -239,8 +276,13 @@ impl Workspace {
         self.run.problems.clear();
         self.run.edited.clear();
         self.run.seen.clear();
+        self.run.source = source;
+        self.run.counts = (0, 0, commands.len());
         editor.update(cx, |editor, cx| {
-            editor.output().update(cx, |output, cx| output.clear(cx));
+            editor.output().update(cx, |output, cx| {
+                output.clear_source(source, cx);
+                output.show(source, cx);
+            });
             editor.show_output(window, cx);
             editor.set_busy(Some(busy), cx);
         });
@@ -264,11 +306,19 @@ impl Workspace {
             // A thread of its own: this can take minutes, and background threads are few.
             std::thread::spawn(move || {
                 let mut result = Ok(());
+                let mut counts = (0, 0, commands.len());
                 for DotnetCommand { arguments, folder } in commands {
                     let ended = dotnet.run_until(&arguments, &folder, &cancel, &|line| {
                         sender.try_send(line).ok();
                     });
                     let is_cancelled = matches!(ended, Err(DotnetError::Cancelled));
+                    counts.2 -= 1;
+                    match &ended {
+                        Ok(()) => counts.0 += 1,
+                        // A cancelled one did not finish, as the ones after it.
+                        Err(DotnetError::Cancelled) => counts.2 += 1,
+                        Err(_) => counts.1 += 1,
+                    }
                     if is_cancelled || result.is_ok() {
                         result = ended;
                     }
@@ -276,7 +326,7 @@ impl Workspace {
                         break;
                     }
                 }
-                finished.try_send(result).ok();
+                finished.try_send((result, counts)).ok();
             });
             while let Ok(line) = lines.recv().await {
                 let mut batch = vec![line];
@@ -285,8 +335,13 @@ impl Workspace {
                 }
                 this.update_in(cx, |this, window, cx| this.on_build_lines(batch, window, cx)).ok();
             }
-            let result = outcome.recv().await.unwrap_or(Err(DotnetError::Cancelled));
-            this.update(cx, |this, cx| this.finish_build(cx)).ok();
+            let (result, counts) =
+                outcome.recv().await.unwrap_or((Err(DotnetError::Cancelled), (0, 0, 0)));
+            this.update(cx, |this, cx| {
+                this.run.counts = counts;
+                this.finish_build(cx);
+            })
+            .ok();
             result
         }))
     }
@@ -304,7 +359,7 @@ impl Workspace {
             {
                 self.run.problems.push(problem);
             }
-            self.log(line, cx);
+            self.log(self.run.source, line, cx);
         }
         if self.run.problems.len() != before {
             self.update_problems(cx);

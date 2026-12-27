@@ -116,7 +116,7 @@ pub use history_tools::ResetUndo;
 pub use hot_reload::HotReloadNotice;
 pub use markdown_preview::MarkdownPreview;
 pub use modules::{ModuleList, RevealFile};
-pub use output::OutputPanel;
+pub use output::{OutputEvent, OutputPanel, OutputSource};
 pub use packages::{PackagesEvent, PackagesPanel};
 pub use parallel_stacks::ParallelStacksPanel;
 pub use peek::{PeekEvent, PeekSource, PeekView};
@@ -340,7 +340,7 @@ pub struct EditorView {
     attach: Option<(gpui_kit::WeakEntity<AttachPanel>, Subscription)>,
     /// The open Markdown previews.
     previews: Vec<gpui_kit::WeakEntity<MarkdownPreview>>,
-    _subscriptions: [Subscription; 8],
+    _subscriptions: [Subscription; 9],
 }
 
 impl EventEmitter<EditorEvent> for EditorView {}
@@ -383,6 +383,10 @@ impl EditorView {
             }),
             cx.subscribe(&tests, |_, _, event: &TestsEvent, cx| {
                 cx.emit(EditorEvent::Tests(event.clone()));
+            }),
+            cx.subscribe(&output, |_, _, event: &OutputEvent, cx| {
+                let OutputEvent::Open(path, position) = event;
+                cx.emit(EditorEvent::OpenAt(path.clone(), *position));
             }),
             cx.observe(&debugger, |_, _, cx| cx.notify()),
             cx.subscribe(&problems, |_, _, event: &ProblemsEvent, cx| {
@@ -470,7 +474,7 @@ impl EditorView {
                 cx.notify();
             }
         });
-        let [a, b, c, d, e, f, g] = subscriptions;
+        let [a, b, c, d, e, f, g, h] = subscriptions;
         Self {
             solution,
             debugger,
@@ -526,7 +530,7 @@ impl EditorView {
             attach: None,
             parallel_stacks: None,
             previews: Vec::new(),
-            _subscriptions: [a, b, c, d, e, f, g, layout],
+            _subscriptions: [a, b, c, d, e, f, g, h, layout],
         }
     }
 

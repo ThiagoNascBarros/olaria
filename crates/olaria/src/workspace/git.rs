@@ -1,5 +1,6 @@
 //! Connects the Git panels to the repository.
 
+use crate::views::editor::OutputSource;
 use std::{path::PathBuf, pin::Pin, time::Duration};
 
 use gpui_kit::{
@@ -418,9 +419,11 @@ impl Workspace {
                 let then = this.git.then.take().filter(|_| saved && result.is_ok());
                 match result {
                     Ok(()) => {}
-                    Err(GitError::Cancelled) => this.log("Git: operação cancelada.", cx),
+                    Err(GitError::Cancelled) => {
+                        this.log(OutputSource::Git, "Git: operação cancelada.", cx)
+                    }
                     Err(error) => {
-                        this.log(format!("Git: {error}"), cx);
+                        this.log(OutputSource::Git, format!("Git: {error}"), cx);
                         match (error, switching) {
                             (GitError::WouldOverwrite(files), Some(target)) => {
                                 let blocked = Some(Blocked { target, files });

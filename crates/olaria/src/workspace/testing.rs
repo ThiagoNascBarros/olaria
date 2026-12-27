@@ -1,5 +1,6 @@
 //! Finding, running and debugging the solution's tests.
 
+use crate::views::editor::OutputSource;
 use std::{
     collections::{BTreeMap, HashSet},
     ffi::OsString,
@@ -114,7 +115,14 @@ impl Workspace {
             commands.push(DotnetCommand { arguments, folder });
         }
         self.stop_program(cx);
-        let Some(running) = self.execute("Testando...", commands, debug, window, cx) else {
+        let Some(running) = self.execute(
+            "Testando...",
+            crate::views::editor::OutputSource::Tests,
+            commands,
+            debug,
+            window,
+            cx,
+        ) else {
             return;
         };
         panel.update(cx, |panel, cx| panel.start(wanted, cx));
@@ -131,7 +139,9 @@ impl Workspace {
             this.update_in(cx, |this, window, cx| {
                 panel.update(cx, |panel, cx| panel.finish(results.unwrap_or_default(), cx));
                 match finished {
-                    Err(DotnetError::Cancelled) => this.log("Testes interrompidos.", cx),
+                    Err(DotnetError::Cancelled) => {
+                        this.log(OutputSource::Tests, "Testes interrompidos.", cx)
+                    }
                     // With a report, "failed" only means that some test failed.
                     Err(error) if !found => this.report_build_failure(&error, window, cx),
                     _ => {}

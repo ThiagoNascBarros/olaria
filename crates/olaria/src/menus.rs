@@ -52,6 +52,10 @@ pub struct MenuState {
     pub calls: Vec<String>,
     /// The program "Reanexar" goes back to.
     pub attached: Option<String>,
+    /// Whether a build, restore or test run is in progress: "Cancelar" works.
+    pub is_building: bool,
+    /// Name of the project "Compilar <Projeto>" acts on.
+    pub project: Option<String>,
 }
 
 /// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
@@ -827,18 +831,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             item(AppIcon::ArrowDown, blue, "Próxima alteração", Box::new(NextChange)),
             item(AppIcon::ArrowUp, blue, "Alteração anterior", Box::new(PreviousChange)),
         ],
-        vec![
-            item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
-            item(AppIcon::Refresh, blue, "Recompilar tudo", Box::new(Rebuild)),
-            item(AppIcon::Broom, gray, "Limpar", Box::new(Clean)),
-            line(),
-            item(
-                AppIcon::Settings,
-                gray,
-                "Gerenciador de Configurações...",
-                Box::new(ConfigurationManager),
-            ),
-        ],
+        build_menu(state, &item, blue, gray, red),
         vec![
             item(AppIcon::Play, green, "Iniciar ou continuar", Box::new(Debug)),
             item(AppIcon::PlayCircle, green, "Iniciar sem depurar", Box::new(Run)),
@@ -1050,6 +1043,66 @@ fn chord(
         action: Box::new(MenuChord(chord)),
         disabled,
     }
+}
+
+/// Compilar, in the order of Visual Studio's Build menu.
+fn build_menu(
+    state: &MenuState,
+    item: &impl Fn(AppIcon, Hsla, &str, Box<dyn Action>) -> Entry,
+    blue: Hsla,
+    gray: Hsla,
+    red: Hsla,
+) -> Vec<Entry> {
+    use olaria_core::dotnet::commands::Verbosity;
+    let options = state.settings.build;
+    let project = state.project.as_deref();
+    let of_project = |verb: &str| match project {
+        Some(name) => format!("{verb} {name}"),
+        None => format!("{verb} projeto"),
+    };
+    let verbosity = Verbosity::ALL
+        .into_iter()
+        .map(|it| {
+            let action = Box::new(SetBuildVerbosity(it));
+            entry(AppIcon::TextBulletList, gray, it.label(), action, false, options.verbosity == it)
+        })
+        .collect();
+    let project_item = |icon, color, verb: &str, action: Box<dyn Action>| {
+        entry(icon, color, &of_project(verb), action, !state.has_editor || project.is_none(), false)
+    };
+    vec![
+        item(AppIcon::Wrench, blue, "Compilar solução", Box::new(Build)),
+        item(AppIcon::Refresh, blue, "Recompilar solução", Box::new(Rebuild)),
+        item(AppIcon::Broom, gray, "Limpar solução", Box::new(Clean)),
+        Entry::Separator,
+        project_item(AppIcon::Wrench, blue, "Compilar", Box::new(BuildProject)),
+        project_item(AppIcon::Refresh, blue, "Recompilar", Box::new(RebuildProject)),
+        project_item(AppIcon::Broom, gray, "Limpar", Box::new(CleanProject)),
+        Entry::Separator,
+        entry(AppIcon::Dismiss, red, "Cancelar", Box::new(CancelBuild), !state.is_building, false),
+        Entry::Separator,
+        Entry::Submenu {
+            icon: AppIcon::TextBulletList,
+            color: gray,
+            label: "Verbosidade da saída do build".into(),
+            entries: Rc::new(verbosity),
+        },
+        entry(
+            AppIcon::Document,
+            gray,
+            "Gerar log binário (.binlog)",
+            Box::new(ToggleBinaryLog),
+            false,
+            options.binlog,
+        ),
+        Entry::Separator,
+        item(
+            AppIcon::Settings,
+            gray,
+            "Gerenciador de Configurações...",
+            Box::new(ConfigurationManager),
+        ),
+    ]
 }
 
 /// Depurar › Entrar em específico.

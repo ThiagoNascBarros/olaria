@@ -1,5 +1,6 @@
 //! C# service: startup, package restore and commands at the cursor.
 
+use crate::views::editor::OutputSource;
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Window};
@@ -39,7 +40,7 @@ impl Workspace {
             }),
             cx.subscribe(&language, move |this, _, event: &LanguageEvent, cx| match event {
                 LanguageEvent::Problems => this.update_problems(cx),
-                LanguageEvent::Log(line) => this.log(line.clone(), cx),
+                LanguageEvent::Log(line) => this.log(OutputSource::Language, line.clone(), cx),
                 LanguageEvent::NeedsRestore(projects) => this.restore(projects.clone(), cx),
             }),
         ];
@@ -94,7 +95,7 @@ impl Workspace {
         });
         cx.spawn(async move |this, cx| {
             while let Ok(line) = lines.recv().await {
-                this.update(cx, |this, cx| this.log(line, cx)).ok();
+                this.update(cx, |this, cx| this.log(OutputSource::Language, line, cx)).ok();
             }
             restoring.await;
         })

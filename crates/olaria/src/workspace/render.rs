@@ -277,6 +277,7 @@ impl Workspace {
     /// Actions that only make sense with a solution or folder open.
     fn editor_actions(root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let root = Self::debugger_actions(root, cx);
+        let root = Self::build_actions(root, cx);
         Self::diagnostics_actions(root, cx)
             .on_action(cx.listener(|this, action: &RunOutside, _, cx| {
                 if let Some(editor) = this.editor().cloned() {

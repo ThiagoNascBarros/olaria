@@ -1,5 +1,6 @@
 //! Debug: start with the debugger, step through and breakpoints.
 
+use crate::views::editor::OutputSource;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -124,7 +125,10 @@ impl Workspace {
         if tool.is_installed() {
             return true;
         }
-        this.update(cx, |this, cx| this.log("Baixando o depurador (netcoredbg)...", cx)).ok();
+        this.update(cx, |this, cx| {
+            this.log(OutputSource::Debug, "Baixando o depurador (netcoredbg)...", cx)
+        })
+        .ok();
         let Err(error) = cx.background_spawn(async move { tool.install() }).await else {
             return true;
         };
@@ -256,7 +260,7 @@ impl Workspace {
                 });
             }
             DebuggerEvent::Failed(message) => notify_error(message.clone(), window, cx),
-            DebuggerEvent::Log(line) => self.log(line.clone(), cx),
+            DebuggerEvent::Log(line) => self.log(OutputSource::Debug, line.clone(), cx),
             DebuggerEvent::Changed(changed) => self.on_changed(changed, cx),
             DebuggerEvent::Ended(session, message, detached) => {
                 self.on_session_ended(*session, message, *detached, cx);
