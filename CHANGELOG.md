@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.9.0
+
+### Build
+
+- **Build output like Visual Studio:** choose the verbosity (quiet to diagnostic), save a binary log, and read a "succeeded/failed" summary at the end. Cancel a build with `Ctrl+Break`
+- **Output per source:** pick Build, Tests, Debug, Git, Packages, Container Tools and more in "Show output from", each with its own lines
+- **Publish** a project to a folder with `.pubxml` profiles: configuration, target runtime, self-contained, single file, trimming and ReadyToRun
+
+### Running
+
+- **Launch profiles** screen for `launchSettings.json`: command line arguments, working directory, environment variables, URLs and launch browser, with the JSON kept in step
+- **Manage User Secrets** opens the project's `secrets.json`, creating the `UserSecretsId` the first time
+
+### Testing
+
+- **Test Explorer** with traits (`[Trait]`, `[Category]`, `[TestCategory]`), grouping by hierarchy, outcome or trait, state filters, search, and the result with stack trace links and standard output
+- Shortcuts: `Ctrl+R, A` runs all, `Ctrl+R, F` the failed ones, `Ctrl+R, L` repeats the last run, `Ctrl+E, T` opens the explorer
+- **Code coverage** for all tests: results by assembly, class and method, and the covered, partly covered and uncovered lines colored in the editor
+- **Playlists** (`.playlist`), **run settings** (`.runsettings`) and **run tests after build**
+
+### Web
+
+- **CSS, HTML, JavaScript and TypeScript** with errors, completion, hover and Format Document, using the VS Code language servers (installed with `npm` the first time; needs Node.js)
+- **Endpoints Explorer:** the endpoints of minimal APIs and controllers. Double click opens the code, and "Generate request" writes it to the project's `.http` file
+
+### Containers
+
+- **Add › Docker Support** writes the same `Dockerfile` Visual Studio does, the `.dockerignore` and the "Container (Dockerfile)" profile. **Container Orchestrator Support** writes `docker-compose.yml`
+- **Run and debug in a container:** with that profile, `Ctrl+F5` and `F5` run the build output on the image's `base` stage, with breakpoints, variables and stepping inside the container
+- **Containers window:** start, stop, restart and remove, with the environment, labels, ports, volumes, logs and files of each container
+
+### Install
+
+Download the `.deb` below and install it with `sudo apt install ./olaria_0.9.0_amd64.deb`. Requires Wayland with Vulkan, on Ubuntu 24.04, Debian 13 or newer, and the .NET SDK 10. Docker features need Docker Engine; web languages need Node.js. Everything else Olaria does is in the [0.1.0](https://github.com/ThiagoNascBarros/olaria/releases/tag/v0.1.0) notes.
+
 ## 0.8.0
 
 ### Git repository
