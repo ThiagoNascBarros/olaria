@@ -250,7 +250,7 @@ impl OutputPanel {
                     .selected(self.wrap)
                     .icon(Icon::new(AppIcon::TextWrap))
                     .tooltip("Quebra automática de linha")
-                    .accessibility_label("Quebra automática de linha")
+                    .accessibility_label("Quebra automática de linha na Saída")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_wrap(cx))),
             )
             .into_any_element()
