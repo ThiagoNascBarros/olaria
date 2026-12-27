@@ -4,6 +4,7 @@ pub mod configs;
 pub mod coverage;
 pub mod csproj;
 pub mod dependencies;
+pub mod endpoints;
 pub mod global_json;
 pub mod items;
 pub mod metadata;

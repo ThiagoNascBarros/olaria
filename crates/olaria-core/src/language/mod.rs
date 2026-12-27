@@ -20,3 +20,4 @@ pub mod refactoring;
 pub mod semantic;
 pub mod signature;
 pub mod style_catalog;
+pub mod web;
