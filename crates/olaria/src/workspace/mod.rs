@@ -55,6 +55,7 @@ mod session;
 mod solution_projects;
 mod start;
 mod startup;
+mod test_actions;
 mod testing;
 mod unloading;
 mod window_menu;

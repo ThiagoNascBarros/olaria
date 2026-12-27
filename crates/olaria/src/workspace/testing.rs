@@ -9,7 +9,7 @@ use std::{
 
 use gpui_kit::{AppContext as _, Context, Entity, Window};
 use olaria_core::dotnet::{
-    DotnetError,
+    DotnetError, coverage, playlist,
     testing::{self, TestId, TestResult},
 };
 
@@ -22,11 +22,20 @@ impl Workspace {
         let Some(editor) = self.editor() else { return };
         let solution = editor.read(cx).solution().clone();
         let tests = editor.read(cx).tests().downgrade();
-        let discovering = cx.background_spawn(async move { testing::discover(&solution) });
+        let discovering = cx.background_spawn(async move {
+            let files =
+                (playlist::find(&solution.root), playlist::find_run_settings(&solution.root));
+            (testing::discover(&solution), files)
+        });
         // Replacing the task drops the previous search, which is already stale.
         self.run.discovering = Some(cx.spawn(async move |_, cx| {
-            let found = discovering.await;
-            tests.update(cx, |tests, cx| tests.set_tests(found, cx)).ok();
+            let (found, (playlists, run_settings)) = discovering.await;
+            tests
+                .update(cx, |tests, cx| {
+                    tests.set_tests(found, cx);
+                    tests.set_files(playlists, run_settings, cx);
+                })
+                .ok();
         }));
     }
 
@@ -46,6 +55,9 @@ impl Workspace {
             TestsEvent::Selected => {
                 editor.update(cx, |editor, cx| editor.show_test_result(window, cx));
             }
+            TestsEvent::NewPlaylist(tests) => self.new_playlist(tests, window, cx),
+            TestsEvent::AddToPlaylist(path, tests) => self.add_to_playlist(path, tests, window, cx),
+            TestsEvent::OpenPlaylist(path) => self.open_playlist(path.clone(), window, cx),
         }
     }
 
@@ -70,10 +82,29 @@ impl Workspace {
         self.run_tests(last, false, window, cx);
     }
 
+    /// "Analisar Cobertura de Código para Todos os Testes".
+    pub(super) fn analyze_coverage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor() else { return };
+        let tests = editor.read(cx).tests().read(cx).tests();
+        let tests: Vec<_> = tests.iter().map(|test| test.id.clone()).collect();
+        self.run_tests_with(tests, false, true, window, cx);
+    }
+
     fn run_tests(
         &mut self,
         wanted: Vec<TestId>,
         debug: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_tests_with(wanted, debug, false, window, cx);
+    }
+
+    fn run_tests_with(
+        &mut self,
+        wanted: Vec<TestId>,
+        debug: bool,
+        coverage: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -86,8 +117,10 @@ impl Workspace {
         if debug && !debugger.read(cx).tool().is_installed() {
             self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
                 if Self::ensure_debugger(&this, &debugger, cx).await {
-                    this.update_in(cx, |this, window, cx| this.run_tests(wanted, true, window, cx))
-                        .ok();
+                    this.update_in(cx, |this, window, cx| {
+                        this.run_tests_with(wanted, true, coverage, window, cx);
+                    })
+                    .ok();
                 }
             }));
             return;
@@ -109,6 +142,8 @@ impl Workspace {
         };
         let mut files = Vec::new();
         let mut commands = Vec::new();
+        let run_settings = self.settings.tests.run_settings.clone().filter(|it| it.exists());
+        let coverage_folder = reports.path().join("coverage");
         for (index, (project, (total, chosen))) in projects.into_iter().enumerate() {
             let report = reports.path().join(format!("{index}.trx"));
             let folder = project.parent().unwrap_or(&project).to_path_buf();
@@ -123,6 +158,14 @@ impl Workspace {
             arguments.extend(["-nologo", "-v", "minimal"].map(Into::into));
             let logger = format!("trx;LogFileName={}", report.display());
             arguments.extend(["--logger".into(), logger.into()]);
+            if let Some(settings) = &run_settings {
+                arguments.extend(["--settings".into(), settings.clone().into_os_string()]);
+            }
+            if coverage {
+                arguments.extend(coverage::COLLECT.map(Into::into));
+                arguments.push("--results-directory".into());
+                arguments.push(coverage_folder.clone().into_os_string());
+            }
             if chosen.len() < total {
                 arguments.extend(["--filter".into(), testing::filter(&chosen).into()]);
             }
@@ -144,14 +187,24 @@ impl Workspace {
             let finished = running.await;
             let reading = cx.background_spawn(async move {
                 let results = read_reports(&files);
+                let covered = coverage.then(|| read_coverage(&coverage_folder));
                 // Only now can the folder with the reports be deleted.
                 drop(reports);
-                results
+                (results, covered)
             });
-            let results = reading.await;
+            let (results, covered) = reading.await;
             let found = results.is_some();
             this.update_in(cx, |this, window, cx| {
-                panel.update(cx, |panel, cx| panel.finish(results.unwrap_or_default(), cx));
+                let results = results.unwrap_or_default();
+                match covered.is_some() {
+                    true => panel.update(cx, |panel, cx| panel.finish_quietly(results, cx)),
+                    false => panel.update(cx, |panel, cx| panel.finish(results, cx)),
+                }
+                if let Some(covered) = covered
+                    && let Some(editor) = this.editor().cloned()
+                {
+                    editor.update(cx, |editor, cx| editor.show_coverage(covered, window, cx));
+                }
                 match finished {
                     Err(DotnetError::Cancelled) => {
                         this.log(OutputSource::Tests, "Testes interrompidos.", cx)
@@ -180,6 +233,18 @@ impl Workspace {
             debugger.update(cx, |debugger, cx| debugger.attach_to("Testes", process, false, cx));
         self.check_started(started, window, cx);
     }
+}
+
+/// The coverage of every test project, joined.
+fn read_coverage(folder: &std::path::Path) -> coverage::Coverage {
+    let mut joined = coverage::Coverage::default();
+    for report in coverage::find_reports(folder) {
+        let Ok(text) = std::fs::read_to_string(&report) else { continue };
+        if let Ok(read) = coverage::read_cobertura(&text) {
+            joined.merge(read);
+        }
+    }
+    joined
 }
 
 /// `None` if no report was generated, as when the project does not build.

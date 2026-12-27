@@ -57,6 +57,8 @@ pub struct Settings {
     pub task_tokens: Vec<crate::editing::tasks::TaskToken>,
     /// Options › Projetos e Soluções › Compilar e Executar.
     pub build: crate::dotnet::commands::BuildOptions,
+    /// Testar › Executar testes após compilar and the run settings.
+    pub tests: crate::dotnet::test_explorer::TestOptions,
 }
 
 /// Options of Visual Studio's "Ferramentas › Opções › Depuração".
@@ -359,6 +361,7 @@ impl Default for Settings {
             track_active: false,
             task_tokens: crate::editing::tasks::default_tokens(),
             build: Default::default(),
+            tests: Default::default(),
         }
     }
 }
