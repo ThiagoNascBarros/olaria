@@ -237,6 +237,7 @@ mod tests {
             id: TestId { project: "T.csproj".into(), class: "T".into(), method: method.into() },
             file: "T.cs".into(),
             line,
+            traits: Vec::new(),
         };
         let tests = [test("Soma", 3), test("Outro", 8)];
         let places = [("T.cs".into(), 5), ("T.cs".into(), 9), ("Venda.cs".into(), 3)];

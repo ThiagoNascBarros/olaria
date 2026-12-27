@@ -279,6 +279,7 @@ fn counts_references_and_tests_with_the_server() {
                 duration: Duration::from_millis(3),
                 message: String::new(),
                 stack: String::new(),
+                output: String::new(),
             });
             let results = results.collect();
             panel.finish(results, cx);
