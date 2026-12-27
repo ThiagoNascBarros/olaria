@@ -420,6 +420,9 @@ actions!([BuildProject, RebuildProject, CleanProject, CancelBuild, ToggleBinaryL
 // "Publicar <Projeto>" (OLARIA-065).
 actions!([PublishProject]);
 
+// "Propriedades de Depuração de <Projeto>": the launch profiles screen (OLARIA-066).
+actions!([ShowLaunchProfiles]);
+
 /// "Verbosidade da saída do build".
 #[derive(Debug, Clone, PartialEq, Action)]
 #[action(namespace = olaria, no_json)]

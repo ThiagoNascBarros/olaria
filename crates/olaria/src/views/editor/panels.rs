@@ -14,9 +14,9 @@ use olaria_core::{
 use super::{
     Attach, AttachPanel, BreakpointList, BreakpointsEvent, DebugPanel, DebugPanelKind,
     EditorConfigEvent, EditorConfigPanel, EditorEvent, EditorView, ExplorerCommand, ExportCsv,
-    PackagesEvent, PackagesPanel, ParallelStacksPanel, ProjectPropertiesPanel, PropertiesEvent,
-    PublishEvent, PublishPanel, QuickScope, ResponsePanel, RevealFile, Target, TargetKind,
-    TerminalCommand, TerminalEvent, TerminalPanel, VisualizerPanel,
+    LaunchProfilesEvent, LaunchProfilesPanel, PackagesEvent, PackagesPanel, ParallelStacksPanel,
+    ProjectPropertiesPanel, PropertiesEvent, PublishEvent, PublishPanel, QuickScope, ResponsePanel,
+    RevealFile, Target, TargetKind, TerminalCommand, TerminalEvent, TerminalPanel, VisualizerPanel,
 };
 
 impl EditorView {
@@ -358,6 +358,46 @@ impl EditorView {
         });
         self.show_panel(&panel, DockPlacement::Center, window, cx);
         (panel, true)
+    }
+
+    /// "Perfis de Inicialização" of a project: its screen, created or brought to the front.
+    pub fn show_launch_profiles(
+        &mut self,
+        project: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<LaunchProfilesPanel> {
+        let open = self.launch_profiles.iter().find(|(it, _)| it.read(cx).project() == project);
+        if let Some((panel, _)) = open {
+            let panel = panel.clone();
+            self.show_panel(&panel, DockPlacement::Center, window, cx);
+            return panel;
+        }
+        let panel = cx.new(|cx| LaunchProfilesPanel::new(project, window, cx));
+        let subscription = cx.subscribe_in(
+            &panel,
+            window,
+            |this, panel, event: &LaunchProfilesEvent, window, cx| {
+                if *event == LaunchProfilesEvent::CloseRequested {
+                    this.launch_profiles.retain(|(open, _)| open != panel);
+                    this.dock.update(cx, |dock, cx| dock.remove_panel(panel.clone(), window, cx));
+                } else {
+                    cx.emit(EditorEvent::LaunchProfiles(panel.clone(), event.clone()));
+                }
+            },
+        );
+        self.launch_profiles.push((panel.clone(), subscription));
+        self.dock.update(cx, |dock, cx| {
+            let handle = panel_handle(panel.clone());
+            dock.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        self.show_panel(&panel, DockPlacement::Center, window, cx);
+        panel
+    }
+
+    /// The open "Perfis de Inicialização" screens.
+    pub fn launch_profile_screens(&self) -> Vec<Entity<LaunchProfilesPanel>> {
+        self.launch_profiles.iter().map(|(panel, _)| panel.clone()).collect()
     }
 
     /// The open "Publicar" page of a project, for tests.

@@ -79,6 +79,7 @@ impl Workspace {
             this.refresh_apis(cx);
             // A comparison that uses the file shows what was saved.
             this.recompare(&path, window, cx);
+            this.on_launch_settings_saved(&path, window, cx);
         })
         .ok();
         Ok(())

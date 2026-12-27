@@ -91,6 +91,7 @@ fn project_menu_follows_visual_studio_order() {
             "Adicionar[NewItem,NewFolder,NewEditorConfig]",
             "-",
             "ManagePackages",
+            "ManageUserSecrets",
             "-",
             "SetAsStartup",
             "EditProjectFile",

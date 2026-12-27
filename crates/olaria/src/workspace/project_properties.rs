@@ -146,8 +146,7 @@ impl Workspace {
         match event {
             PropertiesEvent::OpenProjectFile => self.open_file(editor, project, None, window, cx),
             PropertiesEvent::OpenLaunchProfiles => {
-                let file = olaria_core::dotnet::csproj::launch::settings_file(&project);
-                self.open_launch_settings(editor, file, window, cx);
+                self.show_launch_profiles(editor, project, window, cx);
             }
             PropertiesEvent::CloseRequested => {}
             _ => {
@@ -158,7 +157,7 @@ impl Workspace {
     }
 
     /// Opens `launchSettings.json`, creating an empty one first if the project has none.
-    fn open_launch_settings(
+    pub(super) fn open_launch_settings(
         &mut self,
         editor: &Entity<EditorView>,
         file: PathBuf,
