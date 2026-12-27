@@ -754,6 +754,7 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 "Gerenciador de Pontos de Extremidade",
                 Box::new(crate::actions::ShowEndpoints),
             ),
+            item(AppIcon::Box, blue, "Contêineres", Box::new(crate::actions::ShowContainers)),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             Entry::Chord {

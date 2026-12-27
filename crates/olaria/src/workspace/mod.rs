@@ -11,6 +11,7 @@ mod clipboard;
 mod closing;
 mod compare;
 mod configs;
+mod containers;
 mod debug;
 mod debugger_actions;
 mod definitions;
@@ -143,6 +144,8 @@ pub struct Workspace {
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
     /// CSS, HTML, JavaScript and TypeScript (OLARIA-069).
     web: Option<(Entity<crate::integrations::language::WebLanguages>, Subscription)>,
+    /// The `docker` program; the tests put a fake one here.
+    docker: olaria_core::docker::Docker,
     run: RunState,
     git: GitState,
     connection: network::Connection,
@@ -268,6 +271,7 @@ impl Workspace {
             editor: None,
             language: None,
             web: None,
+            docker: olaria_core::docker::Docker::default(),
             run: RunState::default(),
             git: GitState::default(),
             connection: network::Connection::new(connection),
@@ -446,6 +450,7 @@ impl Workspace {
                 self.on_launch_profiles_event(editor, panel, event, window, cx);
             }
             EditorEvent::Endpoints(event) => self.on_endpoints_event(editor, event, window, cx),
+            EditorEvent::Containers(event) => self.on_containers_event(event, cx),
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);
             }

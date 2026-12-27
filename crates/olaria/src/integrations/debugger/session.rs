@@ -42,6 +42,20 @@ impl Debugger {
         self.begin(name.into(), "launch", arguments, Netcoredbg::start, cx)
     }
 
+    /// Starts the program inside a container, with the debugger that `command` reaches there.
+    pub fn start_in_container(
+        &mut self,
+        name: impl Into<SharedString>,
+        mut command: std::process::Command,
+        mut arguments: Value,
+        cx: &mut Context<Self>,
+    ) -> Result<SessionId, String> {
+        arguments["justMyCode"] = self.options.just_my_code.into();
+        arguments["enableStepFiltering"] = self.options.skip_properties.into();
+        let start = move |tool: &Netcoredbg, on_event| tool.start_remote(&mut command, on_event);
+        self.begin(name.into(), "launch", arguments, start, cx)
+    }
+
     /// Debugs a process that already exists. With `keeps`, it goes on when the session ends.
     pub fn attach_to(
         &mut self,

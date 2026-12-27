@@ -9,6 +9,7 @@ mod breakpoints;
 mod changes;
 mod charts;
 mod configs;
+mod containers;
 pub mod context_menu;
 mod coverage;
 mod data_bars;
@@ -97,6 +98,7 @@ pub use attach::{Attach, AttachPanel};
 pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRow};
 pub use breakpoint_settings::{BreakpointSettings, BreakpointSettingsEvent};
 pub use breakpoints::{BreakpointList, BreakpointsEvent};
+pub use containers::{ContainerTab, ContainersEvent, ContainersPanel};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
 pub use coverage::{CoverageEvent, CoveragePanel};
 pub use data_bars::{MarkdownBar, SchemaBar};
@@ -226,6 +228,7 @@ pub enum EditorEvent {
     Publish(Entity<PublishPanel>, PublishEvent),
     LaunchProfiles(Entity<LaunchProfilesPanel>, LaunchProfilesEvent),
     Endpoints(EndpointsEvent),
+    Containers(ContainersEvent),
     /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
     ExplorerFilter(Option<FilterRequest>),
     /// "Mostrar todos os arquivos" changed: it is kept in the session.
@@ -278,6 +281,7 @@ pub struct EditorView {
     profiler: Option<(gpui_kit::WeakEntity<ProfilerPanel>, Subscription)>,
     coverage: Option<(gpui_kit::WeakEntity<CoveragePanel>, Subscription)>,
     endpoints: Option<(gpui_kit::WeakEntity<EndpointsPanel>, Subscription)>,
+    containers: Option<(gpui_kit::WeakEntity<ContainersPanel>, Subscription)>,
     debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
@@ -496,6 +500,7 @@ impl EditorView {
             profiler: None,
             coverage: None,
             endpoints: None,
+            containers: None,
             debug_panels: Vec::new(),
             dock,
             explorer,

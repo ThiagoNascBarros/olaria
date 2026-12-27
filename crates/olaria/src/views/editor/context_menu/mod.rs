@@ -119,10 +119,12 @@ pub enum ExplorerCommand {
     CleanUp,
     NewEditorConfig,
     ViewHistory,
+    AddDockerSupport,
+    AddOrchestratorSupport,
 }
 
 impl ExplorerCommand {
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 50] = [
         Self::Open,
         Self::NewItem,
         Self::NewFolder,
@@ -171,6 +173,8 @@ impl ExplorerCommand {
         Self::CleanUp,
         Self::NewEditorConfig,
         Self::ViewHistory,
+        Self::AddDockerSupport,
+        Self::AddOrchestratorSupport,
     ];
 
     pub fn label(self) -> &'static str {
@@ -191,6 +195,8 @@ impl ExplorerCommand {
             Self::CleanUp => "Executar Limpeza de Código",
             Self::NewEditorConfig => "Novo EditorConfig",
             Self::ViewHistory => "Exibir histórico",
+            Self::AddDockerSupport => "Suporte ao Docker",
+            Self::AddOrchestratorSupport => "Suporte do Orquestrador de Contêineres",
             Self::OpenInFileManager => "Abrir pasta no gerenciador de arquivos",
             Self::OpenInTerminal => "Abrir no terminal",
             Self::Build => "Compilar",
@@ -247,6 +253,7 @@ impl ExplorerCommand {
             Self::ManageUserSecrets => AppIcon::PersonKey,
             Self::NewEditorConfig => AppIcon::DocumentSettings,
             Self::ViewHistory => AppIcon::History,
+            Self::AddDockerSupport | Self::AddOrchestratorSupport => AppIcon::Box,
             Self::RestorePackages => AppIcon::ArrowDown,
             Self::ManagePackages | Self::ManageSolutionPackages | Self::ConvertToCentral => {
                 AppIcon::Cube
@@ -334,6 +341,8 @@ impl Ready {
             .with(ExplorerCommand::CleanUp)
             .with(ExplorerCommand::NewEditorConfig)
             .with(ExplorerCommand::ViewHistory)
+            .with(ExplorerCommand::AddDockerSupport)
+            .with(ExplorerCommand::AddOrchestratorSupport)
     }
 
     pub fn all() -> Self {
@@ -429,7 +438,13 @@ pub fn menu_for(target: &Target, ctx: &MenuContext) -> Vec<MenuItem> {
                 commands(&[Build, Rebuild, Clean, Publish]),
                 analyze(),
                 commands(&[ScopeToThis]),
-                vec![add(&[NewItem, NewFolder, NewEditorConfig])],
+                vec![add(&[
+                    NewItem,
+                    NewFolder,
+                    NewEditorConfig,
+                    AddDockerSupport,
+                    AddOrchestratorSupport,
+                ])],
                 commands(&[ManagePackages, ManageUserSecrets]),
                 match in_solution && ctx.is_runnable {
                     true => commands(&[SetAsStartup, EditProjectFile]),

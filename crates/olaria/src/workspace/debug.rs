@@ -52,6 +52,9 @@ impl Workspace {
         if self.run.building.is_some() {
             return;
         }
+        if let Some(item) = Self::container_item(&starting) {
+            return self.start_in_container(item, true, window, cx);
+        }
         self.stop_program(cx);
         let projects: Vec<_> = starting.iter().map(|item| item.project.clone()).collect();
         let Some(building) = self.build_all(BuildKind::Build, &projects, window, cx) else {
