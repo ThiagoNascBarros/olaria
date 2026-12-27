@@ -41,11 +41,12 @@ pub enum OutputSource {
     Git,
     Packages,
     Language,
+    Containers,
     General,
 }
 
 impl OutputSource {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Build,
         Self::Tests,
         Self::Debug,
@@ -53,6 +54,7 @@ impl OutputSource {
         Self::Git,
         Self::Packages,
         Self::Language,
+        Self::Containers,
         Self::General,
     ];
 
@@ -65,6 +67,7 @@ impl OutputSource {
             Self::Git => "Controle do Código-Fonte - Git",
             Self::Packages => "Gerenciador de Pacotes",
             Self::Language => "Servidor de Linguagem C#",
+            Self::Containers => "Ferramentas de Contêiner",
             Self::General => "Geral",
         }
     }
@@ -311,7 +314,7 @@ mod tests {
     #[test]
     fn every_source_has_a_name() {
         let labels: Vec<_> = OutputSource::ALL.iter().map(|source| source.label()).collect();
-        assert_eq!(labels.len(), 8);
+        assert_eq!(labels.len(), 9);
         assert_eq!(labels[0], "Compilação");
     }
 }

@@ -280,6 +280,7 @@ impl Workspace {
         let root = Self::build_actions(root, cx);
         let root = Self::test_actions(root, cx);
         let root = Self::endpoints_actions(root, cx);
+        let root = Self::containers_actions(root, cx);
         Self::diagnostics_actions(root, cx)
             .on_action(cx.listener(|this, action: &RunOutside, _, cx| {
                 if let Some(editor) = this.editor().cloned() {

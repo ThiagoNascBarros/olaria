@@ -444,6 +444,9 @@ pub struct OpenPlaylist(pub std::path::PathBuf);
 // "Gerenciador de Pontos de Extremidade" (OLARIA-069).
 actions!([ShowEndpoints]);
 
+// "Contêineres" (OLARIA-070).
+actions!([ShowContainers]);
+
 // "Publicar <Projeto>" (OLARIA-065).
 actions!([PublishProject]);
 

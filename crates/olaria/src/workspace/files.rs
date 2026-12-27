@@ -100,6 +100,12 @@ impl Workspace {
             ExplorerCommand::ConvertToCentral => self.convert_to_central(window, cx),
             ExplorerCommand::CleanUp => self.clean_target(editor, target, window, cx),
             ExplorerCommand::NewEditorConfig => self.new_editorconfig(editor, target, window, cx),
+            ExplorerCommand::AddDockerSupport => {
+                self.add_docker_support(editor, target.path, false, window, cx)
+            }
+            ExplorerCommand::AddOrchestratorSupport => {
+                self.add_docker_support(editor, target.path, true, window, cx)
+            }
             ExplorerCommand::ShowUnloaded | ExplorerCommand::HideUnloaded => {
                 self.schedule_session_save(cx)
             }

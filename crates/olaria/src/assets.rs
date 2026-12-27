@@ -186,6 +186,7 @@ app_icons! {
     DataTrending => "data-trending",
     Camera => "camera",
     TopSpeed => "top-speed",
+    ArrowClockwise => "arrow-clockwise",
 }
 
 /// Olaria's icons and, where they are missing, the ones the kit's components use.

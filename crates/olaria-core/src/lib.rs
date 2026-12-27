@@ -6,6 +6,7 @@
 pub mod config;
 pub mod debug;
 pub mod diagnostics;
+pub mod docker;
 pub mod dotnet;
 pub mod editing;
 pub mod files;

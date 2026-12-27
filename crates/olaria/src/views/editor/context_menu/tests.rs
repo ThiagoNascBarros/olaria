@@ -88,7 +88,7 @@ fn project_menu_follows_visual_studio_order() {
             "-",
             "ScopeToThis",
             "-",
-            "Adicionar[NewItem,NewFolder,NewEditorConfig]",
+            "Adicionar[NewItem,NewFolder,NewEditorConfig,AddDockerSupport,AddOrchestratorSupport]",
             "-",
             "ManagePackages",
             "ManageUserSecrets",

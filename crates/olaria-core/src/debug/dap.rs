@@ -52,6 +52,11 @@ impl Netcoredbg {
         self.dir.join("netcoredbg")
     }
 
+    /// The folder with the debugger, which a container mounts to debug inside it.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn is_installed(&self) -> bool {
         self.program().is_file()
     }
@@ -132,6 +137,18 @@ impl Netcoredbg {
         let mut command = Command::new(self.program());
         DapClient::start(command.arg("--interpreter=vscode"), self.leaving.clone(), on_event)
     }
+
+    /// Starts a debugger that runs elsewhere, such as `docker exec` in a container. Its process
+    /// IDs are not this machine's, so ending the session never kills one of them here.
+    pub fn start_remote(
+        &self,
+        command: &mut Command,
+        on_event: impl Fn(DapEvent) + Send + 'static,
+    ) -> io::Result<DapClient> {
+        let client = DapClient::start(command, self.leaving.clone(), on_event)?;
+        lock(&client.shared).remote = true;
+        Ok(client)
+    }
 }
 
 fn run(command: &mut Command) -> io::Result<()> {
@@ -197,11 +214,13 @@ struct Shared {
     replies: Option<HashMap<i64, Reply>>,
     /// Debugged process, while it exists.
     debuggee: Option<Pid>,
+    /// The debugger runs elsewhere: its process IDs mean nothing here.
+    remote: bool,
 }
 
 impl Shared {
     fn new() -> Arc<Mutex<Self>> {
-        Arc::new(Mutex::new(Self { replies: Some(HashMap::new()), debuggee: None }))
+        Arc::new(Mutex::new(Self { replies: Some(HashMap::new()), debuggee: None, remote: false }))
     }
 }
 
@@ -358,7 +377,10 @@ fn receive(mut message: Value, shared: &Mutex<Shared>, on_event: &impl Fn(DapEve
         CLOSED => return on_event(DapEvent::Closed),
         "process" => {
             let id = body["systemProcessId"].as_i64().and_then(|id| i32::try_from(id).ok());
-            lock(shared).debuggee = id.and_then(Pid::from_raw);
+            let mut shared = lock(shared);
+            if !shared.remote {
+                shared.debuggee = id.and_then(Pid::from_raw);
+            }
         }
         // After this, the ID may belong to another program.
         "exited" | "terminated" => lock(shared).debuggee = None,

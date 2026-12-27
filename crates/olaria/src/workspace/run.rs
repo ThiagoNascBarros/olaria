@@ -63,6 +63,8 @@ pub(super) struct RunState {
     pub outside: Vec<Outside>,
     /// Numbers the windows.
     pub next_outside: usize,
+    /// Containers this run started, removed when it stops.
+    pub containers: Vec<String>,
     /// Whether the debugged program has stopped at least once.
     pub has_stopped: bool,
     pub _debugger: Option<Subscription>,
@@ -413,6 +415,9 @@ impl Workspace {
         if self.run.building.is_some() {
             return;
         }
+        if let Some(item) = Self::container_item(&starting) {
+            return self.start_in_container(item, false, window, cx);
+        }
         self.stop_program(cx);
         let projects: Vec<_> = starting.iter().map(|item| item.project.clone()).collect();
         let Some(building) = self.build_all(BuildKind::Build, &projects, window, cx) else {
@@ -504,6 +509,7 @@ impl Workspace {
         for outside in std::mem::take(&mut self.run.outside) {
             end_process(outside.detached);
         }
+        self.remove_containers(cx);
         self.update_running(cx);
     }
 
