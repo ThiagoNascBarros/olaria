@@ -1,5 +1,6 @@
 //! "Adicionar > Novo projeto", "Adicionar > Projeto existente" and "Remover da solução".
 
+use crate::views::editor::OutputSource;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{AppContext as _, Context, Entity, PathPromptOptions, WeakEntity, Window};
@@ -281,7 +282,7 @@ impl Workspace {
 
     fn log_lines(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
         for line in lines {
-            self.log(line, cx);
+            self.log(OutputSource::General, line, cx);
         }
     }
 

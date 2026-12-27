@@ -1,5 +1,6 @@
 //! Commands that take the program to a line (OLARIA-051).
 
+use crate::views::editor::OutputSource;
 use gpui_kit::{Context, Window};
 use olaria_core::{config::settings::DebuggerOptions, debug::step_targets::executable_lines};
 
@@ -101,7 +102,7 @@ impl Workspace {
         );
         let is_active = self.debugger(cx).is_some_and(|debugger| debugger.read(cx).is_active());
         if needs_restart && is_active {
-            self.log("A opção vale a partir da próxima depuração.", cx);
+            self.log(OutputSource::Debug, "A opção vale a partir da próxima depuração.", cx);
         }
     }
 }

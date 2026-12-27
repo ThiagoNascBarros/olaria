@@ -414,6 +414,14 @@ actions!([
     ToggleExternalCode,
 ]);
 
+// Compilar menu: only the current project, cancel and the output of MSBuild (OLARIA-064).
+actions!([BuildProject, RebuildProject, CleanProject, CancelBuild, ToggleBinaryLog]);
+
+/// "Verbosidade da saída do build".
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct SetBuildVerbosity(pub olaria_core::dotnet::commands::Verbosity);
+
 // Memory, processor and profiles (OLARIA-055).
 actions!([ShowDiagnostics, ShowProfiler]);
 
@@ -529,6 +537,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("alt-left", NavigateBackward, None),
         KeyBinding::new("alt-right", NavigateForward, None),
         KeyBinding::new("ctrl-shift-b", Build, None),
+        KeyBinding::new("ctrl-pause", CancelBuild, None),
         KeyBinding::new("f5", Debug, None),
         KeyBinding::new("ctrl-f5", Run, None),
         KeyBinding::new("alt-f10", Watch, None),

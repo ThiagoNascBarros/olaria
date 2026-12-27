@@ -5,6 +5,7 @@ mod attach;
 mod autosave;
 mod branches;
 mod breakpoints;
+mod build_actions;
 mod cleanup;
 mod clipboard;
 mod closing;
@@ -396,7 +397,9 @@ impl Workspace {
             EditorEvent::Zoom(larger) => self.step_zoom(*larger, window, cx),
             EditorEvent::Git(event) => self.on_git_event(editor, event, window, cx),
             EditorEvent::Tests(event) => self.on_tests_event(editor, event, window, cx),
-            EditorEvent::Log(line) => self.log(line.clone(), cx),
+            EditorEvent::Log(line) => {
+                self.log(crate::views::editor::OutputSource::Packages, line.clone(), cx);
+            }
             EditorEvent::UndoReference => self.undo_reference(editor, window, cx),
             EditorEvent::SolutionPackages(event) => {
                 self.on_solution_packages_event(event.clone(), window, cx);
@@ -440,9 +443,14 @@ impl Workspace {
     // Language
 
     /// Writes a line to the "Saída" (Output) panel.
-    fn log(&mut self, line: impl Into<SharedString>, cx: &mut Context<Self>) {
+    fn log(
+        &mut self,
+        source: crate::views::editor::OutputSource,
+        line: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(editor) = self.editor() {
-            editor.read(cx).output().clone().update(cx, |output, cx| output.push(line, cx));
+            editor.read(cx).output().clone().update(cx, |output, cx| output.push(source, line, cx));
         }
     }
 

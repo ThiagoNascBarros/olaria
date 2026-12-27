@@ -235,10 +235,12 @@ impl Workspace {
                 return this.leave_new_project(window, cx);
             };
             editor.read(cx).output().clone().update(cx, |output, cx| {
+                use crate::views::editor::OutputSource::General;
                 for line in log {
-                    output.push(line, cx);
+                    output.push(General, line, cx);
                 }
-                output.push(message, cx);
+                output.push(General, message, cx);
+                output.show(General, cx);
             });
             if let Some(main) = main {
                 this.open_file(&editor, main, None, window, cx);

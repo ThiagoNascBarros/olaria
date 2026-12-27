@@ -61,9 +61,14 @@ impl Workspace {
     ) {
         let folder = target.path.parent().unwrap_or(&target.path).to_path_buf();
         let command = DotnetCommand { arguments: restore_args(&target.path), folder };
-        let Some(restoring) =
-            self.execute("Restaurando pacotes...", vec![command], false, window, cx)
-        else {
+        let Some(restoring) = self.execute(
+            "Restaurando pacotes...",
+            crate::views::editor::OutputSource::Packages,
+            vec![command],
+            false,
+            window,
+            cx,
+        ) else {
             return;
         };
         let editor = editor.downgrade();

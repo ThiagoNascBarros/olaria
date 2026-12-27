@@ -1,3 +1,4 @@
+pub mod build_summary;
 pub mod commands;
 pub mod configs;
 pub mod csproj;

@@ -1,5 +1,6 @@
 //! Debugging programs that are already running (OLARIA-052).
 
+use crate::views::editor::OutputSource;
 use std::time::Duration;
 
 use gpui_kit::{AppContext as _, Context, Window};
@@ -52,7 +53,11 @@ impl Workspace {
                 let started = debugger
                     .update(cx, |debugger, cx| debugger.attach_to(name.clone(), process, true, cx));
                 if this.check_started(started, window, cx).is_some() {
-                    this.log(format!("Depurador anexado ao processo [{process}] {name}"), cx);
+                    this.log(
+                        OutputSource::Debug,
+                        format!("Depurador anexado ao processo [{process}] {name}"),
+                        cx,
+                    );
                 }
                 this.update_running(cx);
             })

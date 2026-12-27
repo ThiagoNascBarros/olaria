@@ -1,6 +1,7 @@
 //! Limpeza de Código (OLARIA-044): the broom on the document, on saving, and on a project or the
 //! whole solution.
 
+use crate::views::editor::OutputSource;
 use std::{path::PathBuf, time::Duration};
 
 use anyhow::{Result, anyhow};
@@ -191,12 +192,19 @@ impl Workspace {
         let cancel = Cancel::default();
         self.run.building = Some(Building::new(cancel.clone()));
         editor.update(cx, |editor, cx| {
-            editor.output().update(cx, |output, cx| output.clear(cx));
+            editor.output().update(cx, |output, cx| {
+                output.clear_source(OutputSource::General, cx);
+                output.show(OutputSource::General, cx);
+            });
             editor.show_output(window, cx);
             editor.set_busy(Some("Limpando código..."), cx);
         });
         let fixers = self.settings.language.cleanup.active().to_vec();
-        self.log(format!("Limpeza de Código (Perfil {})", self.cleanup_profile()), cx);
+        self.log(
+            OutputSource::General,
+            format!("Limpeza de Código (Perfil {})", self.cleanup_profile()),
+            cx,
+        );
         let editor = editor.downgrade();
         self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
             let files = cx.background_spawn(async move {
@@ -235,7 +243,7 @@ impl Workspace {
                 if line.ends_with("(alterado)") {
                     changed.push(path.clone());
                 }
-                this.update(cx, |this, cx| this.log(line, cx)).ok();
+                this.update(cx, |this, cx| this.log(OutputSource::General, line, cx)).ok();
             }
             let end = match cancel.is_cancelled() {
                 true => "Limpeza cancelada",
@@ -250,7 +258,7 @@ impl Workspace {
                 count => format!(", {count} com erro"),
             };
             this.update(cx, |this, cx| {
-                this.log(format!("{end}: {count}{failed}."), cx);
+                this.log(OutputSource::General, format!("{end}: {count}{failed}."), cx);
                 if let Some((language, _)) = &this.language {
                     language.read(cx).did_change_files(&changed);
                 }
