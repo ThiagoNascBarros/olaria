@@ -428,6 +428,19 @@ actions!([BuildProject, RebuildProject, CleanProject, CancelBuild, ToggleBinaryL
 // Gerenciador de Testes: run the ones that failed and repeat the last run (OLARIA-067).
 actions!([RunFailedTests, RunLastTests]);
 
+// Cobertura de código, testes após compilar e listas de reprodução (OLARIA-068).
+actions!([AnalyzeCoverage, ToggleRunTestsAfterBuild]);
+
+/// "Configurar Configurações de Execução": the `.runsettings` used, or none.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct UseRunSettings(pub Option<std::path::PathBuf>);
+
+/// Shows a `.playlist` in the Test Explorer.
+#[derive(Debug, Clone, PartialEq, Action)]
+#[action(namespace = olaria, no_json)]
+pub struct OpenPlaylist(pub std::path::PathBuf);
+
 // "Publicar <Projeto>" (OLARIA-065).
 actions!([PublishProject]);
 

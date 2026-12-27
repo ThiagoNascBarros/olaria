@@ -10,6 +10,7 @@ mod changes;
 mod charts;
 mod configs;
 pub mod context_menu;
+mod coverage;
 mod data_bars;
 mod debug;
 mod debug_location;
@@ -96,6 +97,7 @@ pub use bookmarks_panel::{BookmarksEvent, BookmarksPanel, Selected as BookmarkRo
 pub use breakpoint_settings::{BreakpointSettings, BreakpointSettingsEvent};
 pub use breakpoints::{BreakpointList, BreakpointsEvent};
 pub use context_menu::{ExplorerCommand, Ready, Target, TargetKind};
+pub use coverage::{CoverageEvent, CoveragePanel};
 pub use data_bars::{MarkdownBar, SchemaBar};
 pub use debug::{DebugPanel, DebugPanelKind};
 pub use diagnostics::DiagnosticsPanel;
@@ -271,6 +273,7 @@ pub struct EditorView {
     diagnostics: Entity<Diagnostics>,
     diagnostics_panel: Option<gpui_kit::WeakEntity<DiagnosticsPanel>>,
     profiler: Option<(gpui_kit::WeakEntity<ProfilerPanel>, Subscription)>,
+    coverage: Option<(gpui_kit::WeakEntity<CoveragePanel>, Subscription)>,
     debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
@@ -487,6 +490,7 @@ impl EditorView {
             diagnostics,
             diagnostics_panel: None,
             profiler: None,
+            coverage: None,
             debug_panels: Vec::new(),
             dock,
             explorer,

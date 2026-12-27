@@ -27,6 +27,7 @@ use gpui_kit::{
     px, uniform_list,
 };
 use olaria_core::dotnet::{
+    playlist,
     test_explorer::{self, GroupBy, Node, NodeKey, View},
     testing::{Outcome, TestId, TestMethod, TestResult, stack_frames},
 };
@@ -43,6 +44,10 @@ pub enum TestsEvent {
     Open(PathBuf, u32),
     /// Another test was selected, and its result should appear.
     Selected,
+    /// "Nova lista de reprodução" with these tests.
+    NewPlaylist(Vec<TestId>),
+    AddToPlaylist(PathBuf, Vec<TestId>),
+    OpenPlaylist(PathBuf),
 }
 
 #[derive(Debug, Clone)]
@@ -64,6 +69,11 @@ pub struct TestsPanel {
     collapsed: HashSet<NodeKey>,
     selected: Option<NodeKey>,
     rows: Vec<Row>,
+    /// The `.playlist` and `.runsettings` files of the solution.
+    playlists: Vec<PathBuf>,
+    run_settings: Vec<PathBuf>,
+    /// The playlist shown, with the full names of its tests.
+    playlist: Option<(PathBuf, HashSet<String>)>,
     focus_handle: FocusHandle,
     _search: Subscription,
 }
@@ -116,6 +126,9 @@ impl TestsPanel {
             collapsed: HashSet::new(),
             selected: None,
             rows: Vec::new(),
+            playlists: Vec::new(),
+            run_settings: Vec::new(),
+            playlist: None,
             focus_handle: cx.focus_handle(),
             _search: subscription,
         }
@@ -141,6 +154,45 @@ impl TestsPanel {
     pub fn shown_rows(&self) -> Vec<String> {
         let row = |row: &Row| format!("{}{}", "  ".repeat(row.node.depth), row.node.label);
         self.rows.iter().map(row).collect()
+    }
+
+    pub fn playlists(&self) -> &[PathBuf] {
+        &self.playlists
+    }
+
+    pub fn run_settings(&self) -> &[PathBuf] {
+        &self.run_settings
+    }
+
+    pub fn set_files(
+        &mut self,
+        playlists: Vec<PathBuf>,
+        run_settings: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.playlists = playlists;
+        self.run_settings = run_settings;
+        cx.notify();
+    }
+
+    pub fn playlist(&self) -> Option<&std::path::Path> {
+        self.playlist.as_ref().map(|(path, _)| path.as_path())
+    }
+
+    /// Shows only the tests of a playlist, or all of them again with `None`.
+    pub fn set_playlist(
+        &mut self,
+        playlist: Option<(PathBuf, Vec<String>)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.playlist = playlist.map(|(path, names)| (path, names.into_iter().collect()));
+        self.rebuild(cx);
+    }
+
+    /// The tests of the selected row, for a playlist.
+    fn selected_tests(&self) -> Vec<TestId> {
+        let row = self.rows.iter().find(|row| Some(&row.node.key) == self.selected.as_ref());
+        row.map(|row| row.node.tests.clone()).unwrap_or_default()
     }
 
     pub fn set_tests(&mut self, tests: Vec<TestMethod>, cx: &mut Context<Self>) {
@@ -180,12 +232,18 @@ impl TestsPanel {
     }
 
     pub fn finish(&mut self, results: Vec<TestResult>, cx: &mut Context<Self>) {
+        self.finish_quietly(results, cx);
+        cx.emit(TestsEvent::Selected);
+    }
+
+    /// Like [`Self::finish`], without bringing the result panel forward: a run with coverage
+    /// shows its own results.
+    pub fn finish_quietly(&mut self, results: Vec<TestResult>, cx: &mut Context<Self>) {
         self.running.clear();
         for result in results {
             self.results.entry(result.id.clone()).or_default().push(result);
         }
         self.rebuild(cx);
-        cx.emit(TestsEvent::Selected);
     }
 
     /// Methods by status: passed, failed and skipped.
@@ -224,8 +282,20 @@ impl TestsPanel {
     }
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let nodes =
-            test_explorer::build(&self.tests, |id| self.outcome(id), &self.view, &self.collapsed);
+        let in_playlist: Vec<TestMethod>;
+        let tests = match &self.playlist {
+            Some((_, names)) => {
+                in_playlist = self
+                    .tests
+                    .iter()
+                    .filter(|test| names.contains(&playlist::test_name(&test.id)))
+                    .cloned()
+                    .collect();
+                &in_playlist
+            }
+            None => &self.tests,
+        };
+        let nodes = test_explorer::build(tests, |id| self.outcome(id), &self.view, &self.collapsed);
         self.rows = nodes
             .into_iter()
             .map(|node| {
@@ -445,8 +515,32 @@ impl TestsPanel {
                     .child(counter("show-skipped", Some(Outcome::Skipped), skipped, filter.skipped))
                     .child(counter("show-not-run", None, not_run, filter.not_run))
                     .child(div().flex_1())
+                    .child(self.render_playlists(cx))
                     .child(grouping),
             )
+            .children(self.playlist.as_ref().map(|(path, _)| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                h_flex()
+                    .px_2()
+                    .pb_1()
+                    .gap_1()
+                    .text_xs()
+                    .child(Icon::new(AppIcon::TextBulletList).xsmall())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("Lista de reprodução: {name}")),
+                    )
+                    .child(
+                        Button::new("show-all-tests")
+                            .link()
+                            .xsmall()
+                            .label("Mostrar todos os testes")
+                            .on_click(cx.listener(|this, _, _, cx| this.set_playlist(None, cx))),
+                    )
+            }))
             .child(
                 div().px_1().pb_1().child(
                     Input::new(&self.search)
@@ -457,6 +551,57 @@ impl TestsPanel {
                         .cleanable(true),
                 ),
             )
+            .into_any_element()
+    }
+}
+
+impl TestsPanel {
+    /// "Lista de reprodução": a new one with the selected tests, adding to one, or opening one.
+    fn render_playlists(&self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.entity();
+        let selected = self.selected_tests();
+        let playlists = self.playlists.clone();
+        Button::new("test-playlists")
+            .ghost()
+            .xsmall()
+            .icon(AppIcon::TextBulletList)
+            .tooltip("Lista de reprodução")
+            .accessibility_label("Lista de reprodução")
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                let name = |path: &PathBuf| {
+                    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+                };
+                let emit = |event: TestsEvent| {
+                    let this = this.clone();
+                    move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
+                        this.update(cx, |_, cx| cx.emit(event.clone()));
+                    }
+                };
+                let new = PopupMenuItem::new("Nova lista de reprodução com o selecionado")
+                    .disabled(selected.is_empty())
+                    .on_click(emit(TestsEvent::NewPlaylist(selected.clone())));
+                menu = menu.item(new);
+                for path in &playlists {
+                    let add =
+                        PopupMenuItem::new(format!("Adicionar o selecionado a {}", name(path)))
+                            .disabled(selected.is_empty())
+                            .on_click(emit(TestsEvent::AddToPlaylist(
+                                path.clone(),
+                                selected.clone(),
+                            )));
+                    menu = menu.item(add);
+                }
+                if !playlists.is_empty() {
+                    menu = menu.separator();
+                }
+                for path in &playlists {
+                    let open = PopupMenuItem::new(format!("Abrir {}", name(path)))
+                        .on_click(emit(TestsEvent::OpenPlaylist(path.clone())));
+                    menu = menu.item(open);
+                }
+                menu
+            })
             .into_any_element()
     }
 }

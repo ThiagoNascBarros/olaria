@@ -116,6 +116,14 @@ impl Workspace {
             project: self.current_project(cx).map(|project| {
                 project.file_stem().unwrap_or_default().to_string_lossy().into_owned()
             }),
+            playlists: self
+                .editor()
+                .map(|editor| editor.read(cx).tests().read(cx).playlists().to_vec())
+                .unwrap_or_default(),
+            run_settings: self
+                .editor()
+                .map(|editor| editor.read(cx).tests().read(cx).run_settings().to_vec())
+                .unwrap_or_default(),
         }
     }
 

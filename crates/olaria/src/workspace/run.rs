@@ -389,9 +389,13 @@ impl Workspace {
         let Some(target) = target else {
             return notify_error("Não há um projeto para compilar nesta pasta.", window, cx);
         };
+        let then_test = kind != BuildKind::Clean && self.settings.tests.run_after_build;
         if let Some(building) = self.build(kind, target, window, cx) {
-            self.run.task = Some(cx.background_spawn(async move {
-                building.await;
+            self.run.task = Some(cx.spawn_in(window, async move |this, cx| {
+                // "Executar testes após compilar", as in Visual Studio.
+                if building.await && then_test {
+                    this.update_in(cx, |this, window, cx| this.run_all_tests(window, cx)).ok();
+                }
             }));
         }
     }

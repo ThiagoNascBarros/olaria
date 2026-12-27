@@ -56,6 +56,9 @@ pub struct MenuState {
     pub is_building: bool,
     /// Name of the project "Compilar <Projeto>" acts on.
     pub project: Option<String>,
+    /// The `.playlist` and `.runsettings` files of the solution, for the menu Testar.
+    pub playlists: Vec<std::path::PathBuf>,
+    pub run_settings: Vec<std::path::PathBuf>,
 }
 
 /// Editar › Avançado, in the order of Visual Studio's Edit › Advanced.
@@ -994,6 +997,36 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
                 Chord::RunLastTests,
                 false,
             ),
+            line(),
+            entry(
+                AppIcon::Highlight,
+                blue,
+                "Analisar Cobertura de Código para Todos os Testes",
+                Box::new(crate::actions::AnalyzeCoverage),
+                !state.has_editor,
+                false,
+            ),
+            submenu(
+                AppIcon::TextBulletList,
+                gray,
+                "Abrir lista de reprodução".into(),
+                playlist_entries(state, gray),
+            ),
+            line(),
+            submenu(
+                AppIcon::DocumentSettings,
+                gray,
+                "Configurar Configurações de Execução".into(),
+                run_settings_entries(state, gray),
+            ),
+            entry(
+                AppIcon::Wrench,
+                blue,
+                "Executar testes após compilar",
+                Box::new(crate::actions::ToggleRunTestsAfterBuild),
+                false,
+                state.settings.tests.run_after_build,
+            ),
         ],
         vec![
             item(AppIcon::Cube, clay, "Pacotes NuGet", Box::new(ManagePackages)),
@@ -1146,6 +1179,50 @@ fn build_menu(
             Box::new(ConfigurationManager),
         ),
     ]
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Testar › Abrir lista de reprodução: the `.playlist` files of the solution.
+fn playlist_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
+    if state.playlists.is_empty() {
+        let action = Box::new(crate::actions::OpenPlaylist(Default::default()));
+        return vec![entry(
+            AppIcon::TextBulletList,
+            gray,
+            "Nenhuma lista na solução",
+            action,
+            true,
+            false,
+        )];
+    }
+    let open = |path: &std::path::PathBuf| {
+        let action = Box::new(crate::actions::OpenPlaylist(path.clone()));
+        entry(AppIcon::TextBulletList, gray, &file_name(path), action, false, false)
+    };
+    state.playlists.iter().map(open).collect()
+}
+
+/// Testar › Configurar Configurações de Execução: none, or one `.runsettings` of the solution.
+fn run_settings_entries(state: &MenuState, gray: Hsla) -> Vec<Entry> {
+    let chosen = state.settings.tests.run_settings.as_ref();
+    let none = Box::new(crate::actions::UseRunSettings(None));
+    let mut entries =
+        vec![entry(AppIcon::DocumentSettings, gray, "Nenhuma", none, false, chosen.is_none())];
+    entries.extend(state.run_settings.iter().map(|path| {
+        let action = Box::new(crate::actions::UseRunSettings(Some(path.clone())));
+        entry(
+            AppIcon::DocumentSettings,
+            gray,
+            &file_name(path),
+            action,
+            false,
+            chosen == Some(path),
+        )
+    }));
+    entries
 }
 
 /// Depurar › Entrar em específico.

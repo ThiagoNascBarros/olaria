@@ -7,6 +7,16 @@ use std::{
 
 use crate::dotnet::testing::{Outcome, TestId, TestMethod};
 
+/// Options › Teste: what runs by itself and with which settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct TestOptions {
+    /// "Executar testes após compilar": a build that succeeds runs the tests.
+    pub run_after_build: bool,
+    /// The `.runsettings` chosen in "Configurar Configurações de Execução".
+    pub run_settings: Option<PathBuf>,
+}
+
 /// How the tree is grouped ("Agrupar por").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum GroupBy {

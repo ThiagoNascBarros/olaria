@@ -1,6 +1,7 @@
 pub mod build_summary;
 pub mod commands;
 pub mod configs;
+pub mod coverage;
 pub mod csproj;
 pub mod dependencies;
 pub mod global_json;
@@ -9,6 +10,7 @@ pub mod metadata;
 pub mod msbuild;
 pub mod namespaces;
 pub mod nuget;
+pub mod playlist;
 pub mod project;
 pub mod publish;
 pub mod solution;

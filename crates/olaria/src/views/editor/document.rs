@@ -182,6 +182,8 @@ pub struct DocumentPanel {
     overview: overview::Overview,
     /// What differs from the staged version, in the margin.
     pub(super) changes: Changes,
+    /// Lines colored by the last run with coverage.
+    pub(super) coverage_marks: Option<gpui_kit::component::input::RangeDecorationCollection>,
     minimap: minimap::Minimap,
     pub(super) outline: super::outline::Outline,
     /// Lines of the text before the last edit, to tell the navigation history what moved.
@@ -308,6 +310,7 @@ impl DocumentPanel {
         let mut this = Self {
             overview,
             changes,
+            coverage_marks: None,
             minimap: minimap::Minimap::new(),
             visuals: Visuals::new(language, style.column_guides()),
             menu_position: None,
