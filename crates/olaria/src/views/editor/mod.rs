@@ -16,6 +16,7 @@ mod debug;
 mod debug_location;
 mod diagnostics;
 mod document;
+mod endpoints;
 mod explorer;
 mod find;
 mod git;
@@ -105,6 +106,7 @@ pub use document::{
     ConflictChoice, DocumentEvent, DocumentPanel, FindElsewhere, Geometry, OverviewLines,
     SaveProblem, geometry, scroll_for,
 };
+pub use endpoints::{EndpointsEvent, EndpointsPanel};
 pub use explorer::{
     Clip, ExplorerEvent, ExplorerPanel, FilterRequest, NamePlace, NameRequest, OnName, Only,
 };
@@ -223,6 +225,7 @@ pub enum EditorEvent {
     ProjectProperties(Entity<ProjectPropertiesPanel>, PropertiesEvent),
     Publish(Entity<PublishPanel>, PublishEvent),
     LaunchProfiles(Entity<LaunchProfilesPanel>, LaunchProfilesEvent),
+    Endpoints(EndpointsEvent),
     /// The tree's search or filter: compute it in the background. `None`: nothing to compute.
     ExplorerFilter(Option<FilterRequest>),
     /// "Mostrar todos os arquivos" changed: it is kept in the session.
@@ -274,6 +277,7 @@ pub struct EditorView {
     diagnostics_panel: Option<gpui_kit::WeakEntity<DiagnosticsPanel>>,
     profiler: Option<(gpui_kit::WeakEntity<ProfilerPanel>, Subscription)>,
     coverage: Option<(gpui_kit::WeakEntity<CoveragePanel>, Subscription)>,
+    endpoints: Option<(gpui_kit::WeakEntity<EndpointsPanel>, Subscription)>,
     debug_panels: Vec<(Entity<DebugPanel>, [Subscription; 2])>,
     dock: Entity<DockArea>,
     explorer: Entity<ExplorerPanel>,
@@ -491,6 +495,7 @@ impl EditorView {
             diagnostics_panel: None,
             profiler: None,
             coverage: None,
+            endpoints: None,
             debug_panels: Vec::new(),
             dock,
             explorer,

@@ -19,6 +19,7 @@ mod dependencies;
 mod diagnostics;
 mod documents;
 mod editorconfig;
+mod endpoints;
 mod explorer_filter;
 mod file_history;
 mod files;
@@ -140,6 +141,8 @@ pub struct Workspace {
     new_project: Option<Open<NewProjectView>>,
     editor: Option<Open<EditorView>>,
     language: Option<(Entity<CSharp>, [Subscription; 2])>,
+    /// CSS, HTML, JavaScript and TypeScript (OLARIA-069).
+    web: Option<(Entity<crate::integrations::language::WebLanguages>, Subscription)>,
     run: RunState,
     git: GitState,
     connection: network::Connection,
@@ -264,6 +267,7 @@ impl Workspace {
             new_project: None,
             editor: None,
             language: None,
+            web: None,
             run: RunState::default(),
             git: GitState::default(),
             connection: network::Connection::new(connection),
@@ -441,6 +445,7 @@ impl Workspace {
             EditorEvent::LaunchProfiles(panel, event) => {
                 self.on_launch_profiles_event(editor, panel, event, window, cx);
             }
+            EditorEvent::Endpoints(event) => self.on_endpoints_event(editor, event, window, cx),
             EditorEvent::ProjectProperties(panel, event) => {
                 self.on_properties_event(editor, panel, event, window, cx);
             }

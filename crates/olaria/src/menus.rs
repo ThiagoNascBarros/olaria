@@ -748,6 +748,12 @@ pub fn definitions(state: &MenuState, cx: &App) -> Vec<MenuDefinition> {
             ),
             item(AppIcon::Box, teal, "Exibição de Classes", Box::new(ShowClassView)),
             item(AppIcon::Library, clay, "Pesquisador de Objetos", Box::new(ShowObjectBrowser)),
+            item(
+                AppIcon::Globe,
+                blue,
+                "Gerenciador de Pontos de Extremidade",
+                Box::new(crate::actions::ShowEndpoints),
+            ),
             item(AppIcon::DocumentText, gray, "Saída", Box::new(ToggleOutput)),
             item(AppIcon::Error, red, "Lista de erros", Box::new(ShowProblems)),
             Entry::Chord {

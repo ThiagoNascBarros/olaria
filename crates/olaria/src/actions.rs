@@ -441,6 +441,9 @@ pub struct UseRunSettings(pub Option<std::path::PathBuf>);
 #[action(namespace = olaria, no_json)]
 pub struct OpenPlaylist(pub std::path::PathBuf);
 
+// "Gerenciador de Pontos de Extremidade" (OLARIA-069).
+actions!([ShowEndpoints]);
+
 // "Publicar <Projeto>" (OLARIA-065).
 actions!([PublishProject]);
 

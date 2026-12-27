@@ -14,7 +14,9 @@ use olaria_core::{
 
 use super::{Workspace, notify_error};
 use crate::{
-    integrations::language::{CSharp, FileEdits, LanguageEvent, LanguageStatus, OpenTexts},
+    integrations::language::{
+        CSharp, FileEdits, LanguageEvent, LanguageStatus, OpenTexts, WebEvent, WebLanguages,
+    },
     views::editor::{DocumentPanel, EditorView},
 };
 
@@ -45,6 +47,13 @@ impl Workspace {
             }),
         ];
         self.language = Some((language, subscriptions));
+        let root = editor.upgrade().map(|editor| editor.read(cx).solution().root.clone());
+        let tools = self.dirs.tools_dir();
+        let web = cx.new(|_| WebLanguages::new(&tools, root.unwrap_or_default()));
+        let subscription = cx.subscribe(&web, |this, _, event: &WebEvent, cx| match event {
+            WebEvent::Log(line) => this.log(OutputSource::Language, line.clone(), cx),
+        });
+        self.web = Some((web, subscription));
     }
 
     pub(super) fn attach_language(
@@ -54,6 +63,9 @@ impl Workspace {
     ) {
         if let Some((language, _)) = &self.language {
             language.update(cx, |language, cx| language.attach(panel, cx));
+        }
+        if let Some((web, _)) = &self.web {
+            web.update(cx, |web, cx| web.attach(panel, cx));
         }
         crate::integrations::data::DataSupport::attach(panel, cx);
         if let Some(editor) = self.editor() {
@@ -160,9 +172,34 @@ impl Workspace {
             }
             return;
         }
+        // CSS, HTML, JavaScript and TypeScript go to their own servers.
+        let web = self.web.as_ref().map(|(web, _)| web.clone());
+        let active = self.editor().and_then(|editor| editor.read(cx).active().cloned());
+        if let (Some(web), Some(panel)) = (web, active)
+            && web.read(cx).handles(panel.read(cx).document().path())
+        {
+            let indent = panel.read(cx).indent(cx);
+            let request = web.update(cx, |web, cx| web.format(&panel, indent, cx));
+            if let Some(request) = request {
+                self.apply_format(panel, request, window, cx);
+            }
+            return;
+        }
         let Some((language, panel)) = self.language_target(window, cx) else { return };
         let indent = panel.read(cx).indent(cx);
         let Some(request) = language.read(cx).format(&panel, indent, cx) else { return };
+        self.apply_format(panel, request, window, cx);
+    }
+
+    fn apply_format(
+        &mut self,
+        panel: Entity<DocumentPanel>,
+        request: impl std::future::Future<
+            Output = anyhow::Result<Vec<olaria_core::editing::edits::PositionEdit>>,
+        > + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let before = panel.read(cx).text(cx);
         cx.spawn_in(window, async move |_, cx| {
             let result = request.await;
